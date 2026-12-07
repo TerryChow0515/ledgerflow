@@ -1,0 +1,90 @@
+name: Build iOS Native App (.ipa)
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: 'LedgerFlow Worker API Base URL'
+        required: false
+        default: 'https://ledgerflow-api.terry-hk-app.workers.dev'
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/web/**'
+      - 'packages/shared/**'
+      - '.github/workflows/build-ios-ipa.yml'
+
+jobs:
+  build-ios-ipa:
+    name: Build Unsigned iOS IPA (SideStore / AltStore / Sideloadly)
+    runs-on: macos-15
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Build shared package
+        run: npm run build --workspace=@ledgerflow/shared
+
+      - name: Build native web assets (offline bundle)
+        env:
+          VITE_API_BASE_URL: ${{ github.event.inputs.api_base_url || 'https://ledgerflow-api.terry-hk-app.workers.dev' }}
+        run: npm run build:native --workspace=@ledgerflow/web
+
+      - name: Sync Capacitor iOS project & CocoaPods
+        working-directory: apps/web
+        run: npx cap sync ios
+
+      - name: Verify CocoaPods workspace
+        working-directory: apps/web/ios/App
+        run: |
+          if [ ! -d "App.xcworkspace" ]; then
+            pod install --repo-update
+          fi
+
+      - name: Build Release App.app (Unsigned for Sideloading)
+        working-directory: apps/web/ios/App
+        run: |
+          xcodebuild \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath ../DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            clean build
+
+      - name: Package LedgerFlow-iOS.ipa
+        working-directory: apps/web/ios
+        run: |
+          APP_PATH="DerivedData/Build/Products/Release-iphoneos/App.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Error: Built App.app not found at $APP_PATH"
+            exit 1
+          fi
+          rm -rf Payload LedgerFlow-iOS-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/App.app
+          zip -r -y LedgerFlow-iOS-unsigned.ipa Payload
+          ls -lh LedgerFlow-iOS-unsigned.ipa
+
+      - name: Upload LedgerFlow-iOS-unsigned.ipa Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LedgerFlow-iOS-unsigned-ipa
+          path: apps/web/ios/LedgerFlow-iOS-unsigned.ipa
+          retention-days: 30

@@ -1,0 +1,31 @@
+{
+  "name": "ledgerflow",
+  "version": "1.0.0",
+  "private": true,
+  "description": "智帳通 LedgerFlow — 香港零月費複式記帳 PWA",
+  "workspaces": [
+    "packages/shared",
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,web -c cyan,magenta \"npm run dev:api\" \"npm run dev:web\"",
+    "dev:api": "npm run dev --workspace=@ledgerflow/api",
+    "dev:api:worker": "npm run dev:worker --workspace=@ledgerflow/api",
+    "dev:web": "npm run dev --workspace=@ledgerflow/web",
+    "db:migrate": "npm run db:migrate --workspace=@ledgerflow/api",
+    "db:seed": "npm run db:seed --workspace=@ledgerflow/api",
+    "db:setup": "npm run db:migrate && npm run db:seed",
+    "build": "npm run build --workspace=@ledgerflow/shared && npm run build --workspace=@ledgerflow/api && npm run build --workspace=@ledgerflow/web",
+    "typecheck": "npm run typecheck --workspace=@ledgerflow/shared && npm run typecheck --workspace=@ledgerflow/api && npm run typecheck --workspace=@ledgerflow/web",
+    "test": "npm run test --workspace=@ledgerflow/api"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.8.2"
+  },
+  "dependencies": {
+    "@neon/config": "^1.14.17",
+    "@neon/env": "^2.1.20"
+  }
+}

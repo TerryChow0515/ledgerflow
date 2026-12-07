@@ -1,0 +1,823 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  Bell,
+  Check,
+  Compass,
+  Copy,
+  Download,
+  FileJson,
+  FileSpreadsheet,
+  Info,
+  Lock,
+  Smartphone,
+  Sparkles,
+  SunMoon,
+  Trash2,
+  Zap,
+} from 'lucide-react';
+import {
+  centsToDecimalString,
+  formatHkd,
+  parseHkdStringToCents,
+  type QuickTemplateDto,
+  type SettingsResponseDto,
+} from '@ledgerflow/shared';
+import { api, type RefreshScope } from '../../lib/api';
+import {
+  getDailyReminderEnabled,
+  requestNotificationPermissionIfNeeded,
+  setDailyReminderEnabled,
+} from '../../lib/notifications';
+import type { AppLockConfig } from '../../lib/app-lock';
+import { applyThemeMode, getSavedThemeMode, type ThemeMode } from '../../lib/theme';
+import { SinkingFundsSection } from '../SinkingFundsSection';
+import { SettingsNativeAndPushSection } from './SettingsNativeAndPushSection';
+
+interface SettingsGeneralTabProps {
+  settings: SettingsResponseDto;
+  templates: QuickTemplateDto[];
+  saving: boolean;
+  setSaving: (v: boolean) => void;
+  setError: (msg: string | null) => void;
+  showToast: (msg: string) => void;
+  onUpdated: (scope?: RefreshScope) => void;
+  onTemplatesChanged?: () => void;
+  onOpenCsvImport?: () => void;
+  onOpenJsonRestore: () => void;
+  onOpenOnboarding?: () => void;
+  onAppLockChanged?: (cfg: AppLockConfig | null) => void;
+  onLockNow?: () => void;
+  onNativeUnpaired?: () => void;
+}
+
+export function SettingsGeneralTab({
+  settings,
+  templates,
+  saving,
+  setSaving,
+  setError,
+  showToast,
+  onUpdated,
+  onTemplatesChanged,
+  onOpenCsvImport,
+  onOpenJsonRestore,
+  onOpenOnboarding,
+  onAppLockChanged,
+  onLockNow,
+  onNativeUnpaired,
+}: SettingsGeneralTabProps) {
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => getSavedThemeMode());
+  const [dailyReminder, setDailyReminder] = useState<boolean>(() => getDailyReminderEnabled());
+  const [reminderHint, setReminderHint] = useState<string | null>(null);
+  const [payday, setPayday] = useState('7');
+  const [savingsGoal, setSavingsGoal] = useState('0.00');
+  const [reservedFund, setReservedFund] = useState('0.00');
+  const [envelopeDrafts, setEnvelopeDrafts] = useState<Record<string, string>>({});
+
+  const [exportScope, setExportScope] = useState<'all' | 'cycle'>('all');
+  const [exporting, setExporting] = useState<'csv' | 'json' | null>(null);
+  const [cleaningOrphans, setCleaningOrphans] = useState(false);
+  const [cleanupSummary, setCleanupSummary] = useState<string | null>(null);
+
+  const [tplIcon, setTplIcon] = useState('⚡');
+  const [tplTitle, setTplTitle] = useState('');
+  const [tplAmount, setTplAmount] = useState('');
+  const [tplCatId, setTplCatId] = useState('');
+  const [tplAccId, setTplAccId] = useState('');
+
+  const [showWebhookDocs, setShowWebhookDocs] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  const sinkingFundsSectionRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    setPayday(String(settings.budgetSettings.paydayOfMonth));
+    setSavingsGoal(centsToDecimalString(settings.budgetSettings.monthlySavingsGoalCents));
+    setReservedFund(centsToDecimalString(settings.budgetSettings.reservedFundCents));
+
+    const drafts: Record<string, string> = {};
+    for (const env of settings.envelopes) {
+      drafts[env.expenseAccountId] = centsToDecimalString(env.allocatedCents);
+    }
+    setEnvelopeDrafts(drafts);
+
+    const visibleCats = settings.expenseAccounts.filter((a) => a.name !== '待分類');
+    if (!tplCatId && visibleCats[0]) setTplCatId(visibleCats[0].id);
+    if (!tplAccId && settings.paymentAccounts[0]) setTplAccId(settings.paymentAccounts[0].id);
+  }, [settings]);
+
+  const visibleExpenseAccounts = settings.expenseAccounts.filter((a) => a.name !== '待分類');
+  const sinkingFunds = settings.sinkingFunds ?? [];
+  const hasSinkingFunds = sinkingFunds.length > 0;
+
+  function handleThemeChange(mode: ThemeMode) {
+    setThemeMode(mode);
+    applyThemeMode(mode);
+  }
+
+  async function handleToggleDailyReminder() {
+    setReminderHint(null);
+    if (dailyReminder) {
+      setDailyReminderEnabled(false);
+      setDailyReminder(false);
+      showToast('已關閉每日待辦通知提醒');
+      return;
+    }
+
+    const perm = await requestNotificationPermissionIfNeeded();
+    if (perm === 'unsupported') {
+      setDailyReminderEnabled(false);
+      setDailyReminder(false);
+      setReminderHint('此瀏覽器或主畫面模式暫不支援 Web 通知（仍支援圖示未讀角標）。');
+      return;
+    }
+    if (perm === 'denied') {
+      setDailyReminderEnabled(false);
+      setDailyReminder(false);
+      setReminderHint('瀏覽器已封鎖通知權限，請於系統設定中允許通知後再試。');
+      return;
+    }
+    if (perm === 'granted') {
+      setDailyReminderEnabled(true);
+      setDailyReminder(true);
+      showToast('已開啟每日待辦通知提醒');
+    } else {
+      setReminderHint('尚未授予通知權限。');
+    }
+  }
+
+  async function handleSaveBudgetAndEnvelopes(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+
+    try {
+      const paydayNum = Number(payday);
+      if (!Number.isInteger(paydayNum) || paydayNum < 1 || paydayNum > 31) {
+        throw new Error('出糧日必須為 1 至 31 之間的整數');
+      }
+      const monthlySavingsGoalCents = parseHkdStringToCents(savingsGoal);
+      const reservedFundCents = hasSinkingFunds
+        ? settings.budgetSettings.reservedFundCents
+        : parseHkdStringToCents(reservedFund);
+      if (monthlySavingsGoalCents < 0 || reservedFundCents < 0) {
+        throw new Error('儲蓄目標與預留基金不可為負數');
+      }
+
+      const envelopes = settings.envelopes.map((env) => ({
+        expenseAccountId: env.expenseAccountId,
+        monthKey: settings.monthKey,
+        icon: env.icon,
+        allocatedCents: parseHkdStringToCents(envelopeDrafts[env.expenseAccountId] ?? '0'),
+        isEssential: env.isEssential,
+      }));
+
+      setSaving(true);
+      await api.updateSettings({
+        budgetSettings: {
+          paydayOfMonth: paydayNum,
+          monthlySavingsGoalCents,
+          reservedFundCents,
+        },
+        envelopes,
+      });
+      onUpdated('settings');
+      showToast('已儲存出糧週期與信封預算設定');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '儲存失敗');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleCleanupOrphanReceipts() {
+    if (cleaningOrphans) return;
+    setError(null);
+    setCleaningOrphans(true);
+    try {
+      const res = await api.cleanupOrphanReceipts({ dryRun: false });
+      const msg = `已掃描 ${res.scannedCount} 張收據，清理 ${res.deletedCount} 張無關聯過期收據，保留 ${res.skippedRecentCount} 張近期暫存`;
+      setCleanupSummary(msg);
+      showToast(
+        res.deletedCount > 0
+          ? `已清理 ${res.deletedCount} 張孤兒收據`
+          : '沒有需要清理的過期孤兒收據',
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '清理孤兒收據失敗');
+    } finally {
+      setCleaningOrphans(false);
+    }
+  }
+
+  const webhookUrl = `${window.location.origin}/api/transactions/webhook`;
+  const ingestTextUrl = `${window.location.origin}/api/transactions/ingest-text`;
+  const shortcutJson = JSON.stringify(
+    {
+      merchantName: '譚仔三哥',
+      amount: 'HK$64.00',
+      accountName: 'Mox 信用卡',
+    },
+    null,
+    2,
+  );
+
+  async function copyText(key: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      setCopiedKey(key);
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopiedKey(null);
+      }, 1800);
+    } catch {
+      // ignore clipboard errors on insecure context
+    }
+  }
+
+  return (
+    <div className="space-y-5 animate-tab-enter">
+      {/* 外觀主題 */}
+      <section className="ios-card p-4">
+        <div className="mb-3 flex items-center gap-2">
+          <SunMoon className="h-4 w-4 text-[#007AFF] dark:text-[#0A84FF]" />
+          <h3 className="text-[15px] font-semibold text-[#1D1D1F] dark:text-white">深淺色外觀</h3>
+        </div>
+        <div className="ios-segmented grid grid-cols-3">
+          {(
+            [
+              { key: 'system', label: '跟隨系統' },
+              { key: 'light', label: '淺色模式' },
+              { key: 'dark', label: '深色模式' },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => handleThemeChange(item.key)}
+              className={`py-1.5 text-[12px] font-semibold transition ${
+                themeMode === item.key
+                  ? 'ios-segmented-item-active'
+                  : 'text-[#6E6E73] dark:text-[#98989D]'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* 新手引導 & PWA 每日提醒 */}
+      <section className="ios-card space-y-3 p-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FF9500]/12 text-[#FF9500] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]">
+              <Bell className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[14px] font-semibold text-[#1D1D1F] dark:text-white">
+                每日待辦提醒通知
+              </p>
+              <p className="text-[11px] text-[#8E8E93]">
+                有待確認交易、AA 未收款或信用卡臨近到期時每日提醒一次
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={dailyReminder}
+            aria-label="切換每日待辦提醒通知"
+            onClick={() => void handleToggleDailyReminder()}
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition ${
+              dailyReminder
+                ? 'bg-[#34C759] dark:bg-[#30D158]'
+                : 'bg-[#767680]/30 dark:bg-[#39393D]'
+            }`}
+          >
+            <span
+              className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-xs transition ${
+                dailyReminder ? 'translate-x-5.5' : 'translate-x-0.5'
+              }`}
+            />
+          </button>
+        </div>
+
+        {reminderHint && (
+          <p className="rounded-xl bg-[#FF9500]/12 px-3 py-2 text-[11px] font-medium text-[#C93400] dark:bg-[#FF9F0A]/18 dark:text-[#FF9F0A]">
+            {reminderHint}
+          </p>
+        )}
+
+        {onOpenOnboarding && (
+          <div className="border-t border-black/[0.06] pt-3 dark:border-white/[0.08]">
+            <button
+              type="button"
+              onClick={onOpenOnboarding}
+              className="flex w-full items-center justify-center gap-1.5 rounded-[12px] bg-[#007AFF]/10 py-2.5 text-[12px] font-semibold text-[#007AFF] transition active:opacity-75 dark:bg-[#0A84FF]/18 dark:text-[#0A84FF]"
+            >
+              <Compass className="h-3.5 w-3.5" />
+              重新開啟 1 分鐘新手引導
+            </button>
+          </div>
+        )}
+      </section>
+
+      {/* v2.0: 真背景推播通知、Face ID 安全鎖與原生 iPhone App 配對 */}
+      <SettingsNativeAndPushSection
+        showToast={showToast}
+        setError={setError}
+        onAppLockChanged={onAppLockChanged}
+        onLockNow={onLockNow}
+        onNativeUnpaired={onNativeUnpaired}
+      />
+
+      {/* 出糧日、儲蓄目標、儲蓄罐鎖定與信封預算 */}
+      <form onSubmit={handleSaveBudgetAndEnvelopes} className="ios-card space-y-4 p-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-[15px] font-semibold text-[#1D1D1F] dark:text-white">
+            出糧週期與 Safe-to-Spend 參數
+          </h3>
+          <span className="rounded-full bg-[#34C759]/12 px-2.5 py-0.5 text-[10px] font-semibold text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]">
+            {settings.cycleLabel}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
+              每月出糧日
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={31}
+              value={payday}
+              onChange={(e) => setPayday(e.target.value)}
+              className="w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7]/60 px-3 py-2 text-[14px] font-medium tabular-nums text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF]"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
+              每月儲蓄目標 (HK$)
+            </label>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={savingsGoal}
+              onChange={(e) => setSavingsGoal(e.target.value)}
+              className="w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7]/60 px-3 py-2 text-[14px] font-medium tabular-nums text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF]"
+            />
+          </div>
+        </div>
+
+        {hasSinkingFunds ? (
+          <div className="flex items-center justify-between gap-3 rounded-2xl bg-[#F2F2F7] px-3.5 py-2.5 dark:bg-[#2C2C2E]">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
+                <Lock className="h-3 w-3 text-[#007AFF] dark:text-[#0A84FF]" />
+                <span>儲蓄罐鎖定總額（唯讀同步）</span>
+              </div>
+              <p className="mt-0.5 text-[15px] font-bold tabular-nums text-[#1D1D1F] dark:text-white">
+                {formatHkd(settings.budgetSettings.reservedFundCents)}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                sinkingFundsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              }
+              className="shrink-0 rounded-full bg-[#007AFF]/12 px-3 py-1.5 text-[11px] font-semibold text-[#007AFF] active:opacity-75 dark:bg-[#0A84FF]/20 dark:text-[#0A84FF]"
+            >
+              管理儲蓄罐
+            </button>
+          </div>
+        ) : (
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
+              預留基金 (HK$)
+            </label>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={reservedFund}
+              onChange={(e) => setReservedFund(e.target.value)}
+              className="w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7]/60 px-3 py-2 text-[14px] font-medium tabular-nums text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF]"
+            />
+          </div>
+        )}
+
+        <div className="border-t border-black/[0.06] pt-3 dark:border-white/[0.08]">
+          <h4 className="mb-2.5 text-[12px] font-semibold text-[#6E6E73] dark:text-[#98989D]">
+            本週期信封預算快速調整（{settings.cycleLabel}）
+          </h4>
+          <div className="space-y-2">
+            {settings.envelopes
+              .filter((e) => e.expenseAccountName !== '待分類')
+              .map((env) => (
+                <div key={env.id} className="flex items-center justify-between gap-3">
+                  <span className="text-[13px] font-medium text-[#1D1D1F] dark:text-white">
+                    {env.icon} {env.expenseAccountName}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[12px] text-[#8E8E93]">HK$</span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={envelopeDrafts[env.expenseAccountId] ?? '0.00'}
+                      onChange={(e) =>
+                        setEnvelopeDrafts((prev) => ({
+                          ...prev,
+                          [env.expenseAccountId]: e.target.value,
+                        }))
+                      }
+                      className="w-28 rounded-xl border border-black/[0.08] bg-[#F2F2F7]/60 px-2.5 py-1.5 text-right text-[13px] font-semibold tabular-nums text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF]"
+                    />
+                  </div>
+                </div>
+              ))}
+          </div>
+        </div>
+
+        <button
+          type="submit"
+          disabled={saving}
+          className="w-full rounded-[14px] bg-[#007AFF] py-3 text-[14px] font-semibold text-white transition active:opacity-80 disabled:opacity-50 dark:bg-[#0A84FF]"
+        >
+          {saving ? '儲存中...' : '儲存週期與預算設定'}
+        </button>
+      </form>
+
+      {/* 大額目標儲蓄罐管理 */}
+      <div ref={sinkingFundsSectionRef}>
+        <SinkingFundsSection
+          funds={sinkingFunds}
+          reservedFundCents={settings.budgetSettings.reservedFundCents}
+          showInactive={true}
+          onChanged={() => onUpdated('settings')}
+        />
+      </div>
+
+      {/* 資料備份、JSON 還原、CSV 匯入與收據清理 */}
+      <section className="ios-card space-y-3 p-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Download className="h-4 w-4 text-[#007AFF] dark:text-[#0A84FF]" />
+            <h3 className="text-[15px] font-semibold text-[#1D1D1F] dark:text-white">
+              資料備份、還原與維護
+            </h3>
+          </div>
+          <div className="ios-segmented inline-flex text-[11px] font-semibold">
+            <button
+              type="button"
+              onClick={() => setExportScope('all')}
+              className={`px-2 py-0.5 transition ${
+                exportScope === 'all' ? 'ios-segmented-item-active' : 'text-[#6E6E73] dark:text-[#98989D]'
+              }`}
+            >
+              全部
+            </button>
+            <button
+              type="button"
+              onClick={() => setExportScope('cycle')}
+              className={`px-2 py-0.5 transition ${
+                exportScope === 'cycle' ? 'ios-segmented-item-active' : 'text-[#6E6E73] dark:text-[#98989D]'
+              }`}
+            >
+              本週期
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            disabled={exporting !== null}
+            onClick={async () => {
+              setError(null);
+              setExporting('csv');
+              try {
+                const fn = await api.downloadExport('csv', exportScope);
+                showToast(`已下載 ${fn}`);
+              } catch (err) {
+                setError(err instanceof Error ? err.message : '匯出 CSV 失敗');
+              } finally {
+                setExporting(null);
+              }
+            }}
+            className="inline-flex items-center justify-center gap-1.5 rounded-[12px] bg-[#007AFF]/10 py-2.5 text-[12px] font-semibold text-[#007AFF] transition active:opacity-70 disabled:opacity-50 dark:bg-[#0A84FF]/18 dark:text-[#0A84FF]"
+          >
+            <Download className="h-3.5 w-3.5" />
+            {exporting === 'csv' ? '匯出中...' : '匯出 CSV (Excel)'}
+          </button>
+
+          <button
+            type="button"
+            disabled={exporting !== null}
+            onClick={async () => {
+              setError(null);
+              setExporting('json');
+              try {
+                const fn = await api.downloadExport('json', exportScope);
+                showToast(`已下載 ${fn}`);
+              } catch (err) {
+                setError(err instanceof Error ? err.message : '匯出 JSON 失敗');
+              } finally {
+                setExporting(null);
+              }
+            }}
+            className="inline-flex items-center justify-center gap-1.5 rounded-[12px] bg-[#767680]/12 py-2.5 text-[12px] font-semibold text-[#1D1D1F] transition active:opacity-70 disabled:opacity-50 dark:bg-[#767680]/28 dark:text-white"
+          >
+            <Download className="h-3.5 w-3.5" />
+            {exporting === 'json' ? '備份中...' : '完整 JSON 備份'}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2">
+          <button
+            type="button"
+            onClick={onOpenJsonRestore}
+            className="flex w-full items-center justify-center gap-1.5 rounded-[12px] bg-[#FF9500]/12 py-2.5 text-[12px] font-semibold text-[#C93400] transition active:opacity-70 dark:bg-[#FF9F0A]/18 dark:text-[#FF9F0A]"
+          >
+            <FileJson className="h-3.5 w-3.5" />
+            從完整 JSON 備份一鍵還原
+          </button>
+
+          {onOpenCsvImport && (
+            <button
+              type="button"
+              onClick={onOpenCsvImport}
+              className="flex w-full items-center justify-center gap-1.5 rounded-[12px] bg-[#34C759]/12 py-2.5 text-[12px] font-semibold text-[#248A3D] transition active:opacity-70 dark:bg-[#30D158]/20 dark:text-[#30D158]"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              批次匯入銀行 / 電子錢包 CSV 帳單
+            </button>
+          )}
+
+          <button
+            type="button"
+            disabled={cleaningOrphans}
+            onClick={() => void handleCleanupOrphanReceipts()}
+            className="flex w-full items-center justify-center gap-1.5 rounded-[12px] bg-[#767680]/12 py-2.5 text-[12px] font-semibold text-[#1D1D1F] transition active:opacity-70 disabled:opacity-50 dark:bg-[#767680]/28 dark:text-white"
+          >
+            <Sparkles className="h-3.5 w-3.5 text-[#007AFF] dark:text-[#0A84FF]" />
+            {cleaningOrphans ? '清理掃描中...' : '立即清理孤兒收據'}
+          </button>
+        </div>
+
+        {cleanupSummary && (
+          <p className="rounded-xl bg-[#F2F2F7] px-3 py-2 text-[11px] text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#98989D]">
+            {cleanupSummary}
+          </p>
+        )}
+      </section>
+
+      {/* 常用快捷範本管理（1 秒入帳） */}
+      <section className="ios-card space-y-3 p-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Zap className="h-4 w-4 text-[#FF9500] dark:text-[#FF9F0A]" />
+            <h3 className="text-[15px] font-semibold text-[#1D1D1F] dark:text-white">
+              常用快捷範本（{templates.length}）
+            </h3>
+          </div>
+          <span className="text-[11px] text-[#8E8E93]">顯示於 + 記帳頂部</span>
+        </div>
+
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!tplTitle.trim()) return;
+            setError(null);
+            try {
+              const amountCents = tplAmount.trim() ? parseHkdStringToCents(tplAmount) : null;
+              if (amountCents !== null && amountCents <= 0) {
+                throw new Error('預設金額須大於 HK$0.00（或留空）');
+              }
+              setSaving(true);
+              await api.createTemplate({
+                title: tplTitle.trim(),
+                icon: tplIcon.trim() || '⚡',
+                txKind: 'expense',
+                merchantName: tplTitle.trim(),
+                amountCents,
+                accountId: tplAccId || null,
+                expenseAccountId: tplCatId || null,
+              });
+              setTplTitle('');
+              setTplAmount('');
+              onTemplatesChanged?.();
+              showToast('已新增常用範本');
+            } catch (err) {
+              setError(err instanceof Error ? err.message : '新增範本失敗');
+            } finally {
+              setSaving(false);
+            }
+          }}
+          className="space-y-2 rounded-2xl bg-[#F2F2F7] p-2.5 dark:bg-[#2C2C2E]"
+        >
+          <div className="flex gap-1.5">
+            <input
+              type="text"
+              value={tplIcon}
+              onChange={(e) => setTplIcon(e.target.value)}
+              maxLength={8}
+              className="w-10 rounded-xl bg-white px-1.5 py-1.5 text-center text-sm dark:bg-[#1C1C1E]"
+              title="圖示"
+            />
+            <input
+              type="text"
+              value={tplTitle}
+              onChange={(e) => setTplTitle(e.target.value)}
+              placeholder="範本名稱 (例：買咖啡)"
+              className="min-w-0 flex-1 rounded-xl bg-white px-2.5 py-1.5 text-xs text-[#1D1D1F] dark:bg-[#1C1C1E] dark:text-white"
+            />
+            <input
+              type="text"
+              inputMode="decimal"
+              value={tplAmount}
+              onChange={(e) => setTplAmount(e.target.value)}
+              placeholder="金額(選填)"
+              className="w-20 rounded-xl bg-white px-2 py-1.5 text-right text-xs tabular-nums text-[#1D1D1F] dark:bg-[#1C1C1E] dark:text-white"
+            />
+          </div>
+          <div className="flex gap-1.5">
+            <select
+              value={tplCatId}
+              onChange={(e) => setTplCatId(e.target.value)}
+              className="min-w-0 flex-1 rounded-xl bg-white px-2 py-1.5 text-xs text-[#1D1D1F] dark:bg-[#1C1C1E] dark:text-white"
+            >
+              {visibleExpenseAccounts.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={tplAccId}
+              onChange={(e) => setTplAccId(e.target.value)}
+              className="min-w-0 flex-1 rounded-xl bg-white px-2 py-1.5 text-xs text-[#1D1D1F] dark:bg-[#1C1C1E] dark:text-white"
+            >
+              {settings.paymentAccounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded-xl bg-[#007AFF] px-3 py-1.5 text-xs font-semibold text-white active:opacity-80 dark:bg-[#0A84FF]"
+            >
+              新增
+            </button>
+          </div>
+        </form>
+
+        <div className="divide-y divide-black/[0.06] dark:divide-white/[0.08]">
+          {templates.map((tpl) => (
+            <div key={tpl.id} className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13px] font-semibold text-[#1D1D1F] dark:text-white">
+                  {tpl.icon} {tpl.title}
+                  {tpl.amountCents ? (
+                    <span className="ml-1.5 text-[12px] font-medium tabular-nums text-[#007AFF] dark:text-[#0A84FF]">
+                      {formatHkd(tpl.amountCents)}
+                    </span>
+                  ) : null}
+                </p>
+                <p className="truncate text-[11px] text-[#8E8E93]">
+                  {tpl.expenseAccountName ?? tpl.counterAccountName ?? tpl.txKind}
+                  {tpl.accountName ? ` · ${tpl.accountName}` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await api.deleteTemplate(tpl.id);
+                    onTemplatesChanged?.();
+                    showToast(`已刪除範本「${tpl.title}」`);
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : '刪除範本失敗');
+                  }
+                }}
+                aria-label={`刪除範本 ${tpl.title}`}
+                className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg p-2 text-[#8E8E93] hover:bg-[#FF3B30]/10 hover:text-[#FF3B30]"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* 進階：Webhook 與 API 端點（預設摺疊保持畫面清爽） */}
+      <section className="ios-card p-4">
+        <button
+          type="button"
+          onClick={() => setShowWebhookDocs((v) => !v)}
+          className="flex w-full items-center justify-between text-left"
+        >
+          <div className="flex items-center gap-2">
+            <Smartphone className="h-4 w-4 text-[#34C759] dark:text-[#30D158]" />
+            <h3 className="text-[14px] font-bold text-[#1D1D1F] dark:text-white">
+              自動匯入 API 端點（進階）
+            </h3>
+          </div>
+          <span className="rounded-full bg-[#767680]/12 px-2.5 py-0.5 text-[11px] font-semibold text-[#6E6E73] dark:bg-[#767680]/28 dark:text-[#98989D]">
+            {showWebhookDocs ? '收合' : '展開'}
+          </span>
+        </button>
+
+        {showWebhookDocs && (
+          <div className="mt-3 space-y-2.5 animate-fade-in">
+            <p className="text-xs leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
+              Webhook 支援自動清洗 <code>HK$</code>、逗號與空白，並回傳 <code>merchant</code>、
+              <code>amountDisplay</code>、<code>dailyAllowanceDisplay</code>。
+            </p>
+            <div className="rounded-xl bg-[#1C1C1E] p-3 text-[11px] text-[#F2F2F7] dark:bg-black">
+              <div className="mb-1 flex items-center justify-between text-[#98989D]">
+                <span>Apple Pay Webhook (POST)</span>
+                <button
+                  type="button"
+                  onClick={() => void copyText('url', webhookUrl)}
+                  className="inline-flex items-center gap-1 text-[#30D158] hover:underline"
+                >
+                  {copiedKey === 'url' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                  {copiedKey === 'url' ? '已複製' : '複製'}
+                </button>
+              </div>
+              <code className="break-all font-mono">{webhookUrl}</code>
+            </div>
+
+            <div className="rounded-xl bg-[#1C1C1E] p-3 text-[11px] text-[#F2F2F7] dark:bg-black">
+              <div className="mb-1 flex items-center justify-between text-[#98989D]">
+                <span>Email / SMS 純文字解析 (POST)</span>
+                <button
+                  type="button"
+                  onClick={() => void copyText('ingest', ingestTextUrl)}
+                  className="inline-flex items-center gap-1 text-[#30D158] hover:underline"
+                >
+                  {copiedKey === 'ingest' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                  {copiedKey === 'ingest' ? '已複製' : '複製'}
+                </button>
+              </div>
+              <code className="break-all font-mono">{ingestTextUrl}</code>
+            </div>
+
+            <div className="rounded-xl bg-[#1C1C1E] p-3 text-[11px] text-[#F2F2F7] dark:bg-black">
+              <div className="mb-1 flex items-center justify-between text-[#98989D]">
+                <span>JSON Body 範例</span>
+                <button
+                  type="button"
+                  onClick={() => void copyText('json', shortcutJson)}
+                  className="inline-flex items-center gap-1 text-[#30D158] hover:underline"
+                >
+                  {copiedKey === 'json' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                  {copiedKey === 'json' ? '已複製' : '複製'}
+                </button>
+              </div>
+              <pre className="overflow-x-auto font-mono">{shortcutJson}</pre>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* 平台功能邊界說明（PWA vs 原生 App） */}
+      <section className="ios-card space-y-2.5 p-4">
+        <div className="flex items-center gap-2">
+          <Info className="h-4 w-4 text-[#5856D6] dark:text-[#5E5CE6]" />
+          <h3 className="text-[14px] font-bold text-[#1D1D1F] dark:text-white">
+            平台功能邊界說明（PWA vs 原生 App）
+          </h3>
+        </div>
+        <div className="space-y-2 text-[12px] leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
+          <p>
+            智帳通採用跨平台 Web PWA 架構（加至 iOS／Android 主畫面即可全螢幕運作，並支援離線記帳與長按圖示快捷入口「一秒記帳」「AI 財務助手」），但受限於瀏覽器沙盒與系統權限，以下兩類功能屬於原生 App／銀行牌照邊界：
+          </p>
+          <ul className="list-disc space-y-1 pl-4">
+            <li>
+              <strong className="text-[#1D1D1F] dark:text-white">iOS 鎖定畫面／桌面 Widget（WidgetKit）：</strong>
+              Safari PWA 無法直接註冊原生 iOS WidgetKit 小工具；建議配合「主畫面捷徑」及 iOS「捷徑自動化」達致一秒開啟記帳。
+            </li>
+            <li>
+              <strong className="text-[#1D1D1F] dark:text-white">Open Banking 銀行直連同步：</strong>
+              香港銀行開放 API 需持牌機構與雙重認證授權，本工具不會收集或代存銀行網銀密碼；可透過「iOS 捷徑 Apple Pay 自動入帳」「電郵／SMS 純文字解析」或「CSV 帳單匯入」安全取代。
+            </li>
+          </ul>
+        </div>
+      </section>
+    </div>
+  );
+}

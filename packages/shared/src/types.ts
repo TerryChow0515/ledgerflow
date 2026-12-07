@@ -1,0 +1,545 @@
+export type AccountKind = 'asset' | 'liability' | 'expense' | 'revenue' | 'equity';
+
+export type AccountSubType =
+  | 'bank'
+  | 'ewallet'
+  | 'octopus'
+  | 'cash'
+  | 'credit_card'
+  | 'adjustment'
+  | 'general';
+
+export type TransactionKind = 'expense' | 'income' | 'transfer' | 'refund' | 'adjustment';
+
+export type TransactionSource =
+  | 'ios_shortcut'
+  | 'csv_import'
+  | 'email_worker'
+  | 'manual'
+  | 'reconcile';
+
+export type TransactionStatus = 'confirmed' | 'pending_review' | 'reconciled';
+
+export type JournalSide = 'debit' | 'credit';
+
+export interface AccountDto {
+  id: string;
+  name: string;
+  kind: AccountKind;
+  subType: AccountSubType;
+  currency: string;
+  icon: string;
+  sortOrder: number;
+  balanceCents: number;
+  isActive: boolean;
+  statementDay?: number | null;
+  paymentDueDay?: number | null;
+  createdAt: string;
+}
+
+export interface EnvelopeDto {
+  id: string;
+  expenseAccountId: string;
+  expenseAccountName: string;
+  monthKey: string;
+  icon: string;
+  allocatedCents: number;
+  spentCents: number;
+  remainingCents: number;
+  isEssential: boolean;
+}
+
+export interface MerchantRuleDto {
+  id: string;
+  keyword: string;
+  expenseAccountId: string;
+  expenseAccountName?: string;
+  priority: number;
+  isActive: boolean;
+}
+
+export interface RecurringRuleDto {
+  id: string;
+  title: string;
+  merchantPattern: string | null;
+  amountCents: number;
+  lastAmountCents: number | null;
+  dayOfMonth: number;
+  expenseAccountId: string | null;
+  expenseAccountName?: string | null;
+  accountId?: string | null;
+  accountName?: string | null;
+  lastGeneratedCycle?: string | null;
+  isActive: boolean;
+  isPaidThisMonth?: boolean;
+}
+
+export interface BudgetSettingsDto {
+  paydayOfMonth: number;
+  monthlySavingsGoalCents: number;
+  reservedFundCents: number;
+  updatedAt: string;
+}
+
+export interface JournalLineDto {
+  id: string;
+  entryId: string;
+  accountId: string;
+  accountName: string;
+  accountKind: AccountKind;
+  side: JournalSide;
+  deltaCents: number;
+  note: string | null;
+}
+
+export interface JournalEntryDto {
+  id: string;
+  txKind: TransactionKind;
+  merchantName: string;
+  amountCents: number;
+  originalCurrency: string;
+  originalAmountCents: number | null;
+  fxRate: number;
+  receiptKey: string | null;
+  note: string | null;
+  source: TransactionSource;
+  status: TransactionStatus;
+  isRecurring: boolean;
+  excludeFromBudget: boolean;
+  isUserLocked: boolean;
+  isSplit: boolean;
+  occurredAt: string;
+  createdAt: string;
+  tags?: string[];
+  lines: JournalLineDto[];
+}
+
+export type AlertType = 'POSSIBLE_DUPLICATE' | 'SUBSCRIPTION_HIKE' | 'CREDIT_CARD_DUE';
+
+export interface DashboardAlertDto {
+  id: string;
+  type: AlertType;
+  severity: 'warning' | 'danger';
+  title: string;
+  message: string;
+  entryId: string;
+  merchantName: string;
+  amountCents: number;
+  previousAmountCents?: number;
+  occurredAt: string;
+  accountId?: string;
+  daysUntilDue?: number;
+  dueDateKey?: string;
+}
+
+export type AaReceivableStatus = 'open' | 'settled';
+
+export interface AaReceivableDto {
+  id: string;
+  sourceEntryId: string | null;
+  counterpartyName: string;
+  merchantName: string;
+  totalCents: number;
+  settledCents: number;
+  remainingCents: number;
+  expenseAccountId: string | null;
+  expenseAccountName?: string | null;
+  status: AaReceivableStatus;
+  note: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TagForeignTotalDto {
+  currency: string;
+  expenseOriginalCents: number;
+  refundOriginalCents: number;
+  netOriginalCents: number;
+}
+
+export interface TagBreakdownDto {
+  tag: string;
+  expenseCents: number;
+  refundCents: number;
+  netSpentCents: number;
+  txCount: number;
+  foreignTotals: TagForeignTotalDto[];
+}
+
+export interface ForeignCurrencySummaryItemDto {
+  currency: string;
+  expenseOriginalCents: number;
+  refundOriginalCents: number;
+  netOriginalCents: number;
+  hkdEquivalentCents: number;
+  txCount: number;
+}
+
+export type PacingStatus = 'healthy' | 'caution' | 'fast';
+
+export interface DashboardSummaryDto {
+  monthKey: string;
+  cycleLabel: string;
+  cycleStartDate: string;
+  cycleEndDate: string;
+  cycleDates: string[];
+  asOfHkDate: string;
+  safeToSpend: {
+    liquidAssetsCents: number;
+    creditDebtCents: number;
+    netLiquidAssetsCents: number;
+    remainingFixedBillsCents: number;
+    monthlySavingsGoalCents: number;
+    reservedFundCents: number;
+    safeToSpendCents: number;
+    daysUntilNextPayday: number;
+    dailyAllowanceCents: number;
+  };
+  pacing: {
+    netVariableSpendCents: number;
+    variableBudgetTotalCents: number;
+    elapsedDays: number;
+    totalDaysInMonth: number;
+    spendProgress: number;
+    timeProgress: number;
+    pacingIndex: number;
+    status: PacingStatus;
+  };
+  pendingReviewCount: number;
+  envelopes: EnvelopeDto[];
+  upcomingBills: RecurringRuleDto[];
+  alerts: DashboardAlertDto[];
+  sinkingFunds?: SinkingFundDto[];
+  aaReceivables?: AaReceivableDto[];
+  aaReceivablesSummary?: {
+    openCount: number;
+    totalPendingCents: number;
+  };
+}
+
+export interface LedgerResponseDto {
+  assetAccounts: AccountDto[];
+  liabilityAccounts: AccountDto[];
+  archivedAccounts: AccountDto[];
+  expenseAccounts: AccountDto[];
+  revenueAccounts: AccountDto[];
+  liquidAssetsCents: number;
+  creditDebtCents: number;
+  netWorthCents: number;
+  totalCount: number;
+  availableTags?: string[];
+  entries: JournalEntryDto[];
+}
+
+export interface SettingsResponseDto {
+  budgetSettings: BudgetSettingsDto;
+  monthKey: string;
+  cycleLabel: string;
+  envelopes: EnvelopeDto[];
+  merchantRules: MerchantRuleDto[];
+  recurringRules: RecurringRuleDto[];
+  expenseAccounts: AccountDto[];
+  allExpenseAccounts: AccountDto[];
+  paymentAccounts: AccountDto[];
+  allPaymentAccounts: AccountDto[];
+  sinkingFunds?: SinkingFundDto[];
+}
+
+export interface AnalyticsCategorySliceDto {
+  expenseAccountId: string;
+  expenseAccountName: string;
+  icon: string;
+  spentCents: number;
+  allocatedCents: number;
+  percentage: number;
+  txCount: number;
+}
+
+export interface AnalyticsTrendPointDto {
+  cycleOffset: number;
+  cycleKey: string;
+  cycleLabel: string;
+  shortLabel: string;
+  expenseCents: number;
+  incomeCents: number;
+  netCashflowCents: number;
+}
+
+export interface AnalyticsResponseDto {
+  cycleOffset: number;
+  cycleKey: string;
+  cycleLabel: string;
+  cycleStartDate: string;
+  cycleEndDate: string;
+  totalExpenseCents: number;
+  totalIncomeCents: number;
+  netCashflowCents: number;
+  prevCycleExpenseCents: number;
+  expenseDeltaCents: number;
+  expenseDeltaPercent: number | null;
+  categoryBreakdown: AnalyticsCategorySliceDto[];
+  trend: AnalyticsTrendPointDto[];
+  topExpenses: JournalEntryDto[];
+  tagBreakdown?: TagBreakdownDto[];
+  foreignCurrencySummary?: ForeignCurrencySummaryItemDto[];
+}
+
+export interface QuickTemplateDto {
+  id: string;
+  title: string;
+  icon: string;
+  txKind: Exclude<TransactionKind, 'adjustment'>;
+  merchantName: string;
+  amountCents: number | null;
+  accountId: string | null;
+  accountName?: string | null;
+  counterAccountId: string | null;
+  counterAccountName?: string | null;
+  expenseAccountId: string | null;
+  expenseAccountName?: string | null;
+  note: string | null;
+  excludeFromBudget: boolean;
+  sortOrder: number;
+  createdAt: string;
+}
+
+export interface FxRatesResponseDto {
+  base: 'HKD';
+  source: 'live' | 'fallback';
+  updatedAt: string;
+  /** 每 1 單位外幣兌換港幣 HKD 的匯率（例如 JPY: 0.051） */
+  ratesToHkd: Record<string, number>;
+}
+
+export interface CsvImportPreviewRowDto {
+  rowIndex: number;
+  occurredAt: string;
+  merchantName: string;
+  txKind: 'expense' | 'income' | 'refund';
+  amountCents: number;
+  expenseAccountId: string | null;
+  expenseAccountName: string | null;
+  matchedKeyword: string | null;
+  isDuplicate: boolean;
+  note: string | null;
+}
+
+export interface CsvImportPreviewResponseDto {
+  totalParsed: number;
+  duplicateCount: number;
+  skippedCount: number;
+  detectedFormat: string;
+  rows: CsvImportPreviewRowDto[];
+}
+
+// --- R1: AI Receipt OCR ---
+export interface ReceiptOcrSplitItemDto {
+  name: string;
+  amountCents: number;
+  expenseAccountId: string;
+  expenseAccountName: string;
+  note: string | null;
+}
+
+export interface ReceiptOcrDraftDto {
+  receiptKey: string;
+  receiptType: 'restaurant' | 'supermarket' | 'travel' | 'general';
+  merchantName: string;
+  occurredAt: string;
+  originalCurrency: string;
+  originalAmountCents: number;
+  fxRate: number;
+  amountCents: number;
+  suggestedExpenseAccountId: string;
+  suggestedExpenseAccountName: string;
+  suggestedSplits: ReceiptOcrSplitItemDto[];
+  note: string | null;
+  confidence: 'high' | 'medium' | 'low';
+  warnings: string[];
+}
+
+// --- R2: Cantonese & Natural-Language AI Financial Assistant ---
+export interface AiTransactionDraftItemDto {
+  txKind: 'expense' | 'income' | 'transfer' | 'refund';
+  merchantName: string;
+  amountCents: number;
+  originalCurrency: string;
+  originalAmountCents: number | null;
+  fxRate: number;
+  accountId: string;
+  accountName: string;
+  counterAccountId: string | null;
+  counterAccountName: string | null;
+  expenseAccountId: string | null;
+  expenseAccountName: string | null;
+  revenueAccountId: string | null;
+  excludeFromBudget: boolean;
+  occurredAt: string;
+  note: string | null;
+  tags?: string[];
+  splits?: Array<{
+    expenseAccountId: string;
+    expenseAccountName: string;
+    amountCents: number;
+    note: string | null;
+  }>;
+}
+
+export interface AiAssistantResponseDto {
+  intent: 'entry_draft' | 'qa_answer';
+  answer: string;
+  drafts: AiTransactionDraftItemDto[];
+  requiresConfirmation: boolean;
+  referencedCycleLabel?: string;
+}
+
+// --- R3: Sinking Funds ---
+export interface SinkingFundEventDto {
+  id: string;
+  fundId: string;
+  eventType: 'contribution' | 'withdrawal';
+  amountCents: number;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface SinkingFundDto {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  targetAmountCents: number;
+  currentAmountCents: number;
+  remainingAmountCents: number;
+  completionPercent: number;
+  targetDate: string | null;
+  isActive: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+  recentEvents?: SinkingFundEventDto[];
+}
+
+// --- R4-A: Annual Financial Summary ---
+export interface AnnualCyclePointDto {
+  cycleOffset: number;
+  cycleKey: string;
+  cycleLabel: string;
+  shortLabel: string;
+  incomeCents: number;
+  expenseCents: number;
+  netSavingsCents: number;
+  savingsRatePercent: number | null;
+  netWorthCents?: number;
+}
+
+export interface AnnualCategoryRankDto {
+  expenseAccountId: string;
+  expenseAccountName: string;
+  icon: string;
+  spentCents: number;
+  percentage: number;
+  txCount: number;
+  avgPerCycleCents: number;
+}
+
+export interface AnnualSummaryResponseDto {
+  endOffset: number;
+  cycleCount: 12;
+  paydayOfMonth: number;
+  startDate: string;
+  endDate: string;
+  totalIncomeCents: number;
+  totalExpenseCents: number;
+  netSavingsCents: number;
+  savingsRatePercent: number | null;
+  avgMonthlyIncomeCents: number;
+  avgMonthlyExpenseCents: number;
+  cycles: AnnualCyclePointDto[];
+  categoryRankings: AnnualCategoryRankDto[];
+  largestExpenses: JournalEntryDto[];
+  currentNetWorthCents?: number;
+  netWorthChangeCents?: number;
+  foreignCurrencySummary?: ForeignCurrencySummaryItemDto[];
+}
+
+// --- R4-B: Atomic JSON Backup Restore ---
+export interface BackupRestorePreviewDto {
+  valid: true;
+  version: string;
+  exportedAt: string;
+  scope: 'all';
+  counts: {
+    accounts: number;
+    envelopes: number;
+    merchantRules: number;
+    recurringRules: number;
+    quickTemplates: number;
+    sinkingFunds: number;
+    entries: number;
+    aaReceivables?: number;
+    entryTags?: number;
+  };
+  dateRange: {
+    earliest: string | null;
+    latest: string | null;
+  };
+  totalLiquidAssetsCents: number;
+  totalCreditDebtCents: number;
+  currentCounts: {
+    accounts: number;
+    entries: number;
+    sinkingFunds: number;
+  };
+}
+
+export interface BackupRestoreCommitResultDto {
+  restored: true;
+  counts: BackupRestorePreviewDto['counts'];
+}
+
+// --- R5: Orphan Receipt Cleanup ---
+export interface OrphanReceiptCleanupResultDto {
+  scannedCount: number;
+  referencedCount: number;
+  orphanCount: number;
+  deletedCount: number;
+  skippedRecentCount: number;
+  deletedKeys: string[];
+  dryRun: boolean;
+}
+
+// --- v2.0: Native Mobile Device Auth & Real Web Push ---
+export type DevicePlatform = 'ios' | 'android' | 'web';
+
+export interface DeviceTokenDto {
+  id: string;
+  name: string;
+  platform: DevicePlatform;
+  tokenPrefix: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+export interface PairDeviceResponseDto {
+  device: DeviceTokenDto;
+  /** 僅於配對建立當下回傳一次的完整裝置權杖，伺服器只保存 SHA-256 雜湊 */
+  token: string;
+  /** 可直接複製貼到原生 App 配對頁的編碼字串 */
+  pairingCode: string;
+  apiBaseUrl: string;
+}
+
+export interface PushStatusDto {
+  configured: boolean;
+  publicKey: string | null;
+  subscriptionCount: number;
+}
+
+export interface PushTestResultDto {
+  sent: number;
+  failed: number;
+  removed: number;
+  message: string;
+}

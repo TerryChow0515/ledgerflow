@@ -1,0 +1,386 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  FileSpreadsheet,
+  Upload,
+  X,
+} from 'lucide-react';
+import {
+  formatHkDateTime,
+  formatHkd,
+  type AccountDto,
+  type CsvImportPreviewResponseDto,
+  type CsvImportPreviewRowDto,
+} from '@ledgerflow/shared';
+import { api } from '../lib/api';
+import { ModalSheet } from './ModalSheet';
+
+interface CsvImportModalProps {
+  open: boolean;
+  onClose: () => void;
+  onSuccess: () => void;
+  assetAccounts: AccountDto[];
+  liabilityAccounts: AccountDto[];
+  expenseAccounts: AccountDto[];
+}
+
+interface EditableImportRow extends CsvImportPreviewRowDto {
+  selected: boolean;
+}
+
+export function CsvImportModal({
+  open,
+  onClose,
+  onSuccess,
+  assetAccounts,
+  liabilityAccounts,
+  expenseAccounts,
+}: CsvImportModalProps) {
+  const paymentAccounts = useMemo(
+    () => [...assetAccounts, ...liabilityAccounts],
+    [assetAccounts, liabilityAccounts],
+  );
+  const visibleCategories = useMemo(
+    () => expenseAccounts.filter((a) => a.name !== '待分類'),
+    [expenseAccounts],
+  );
+
+  const [accountId, setAccountId] = useState('');
+  const [csvText, setCsvText] = useState('');
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [preview, setPreview] = useState<CsvImportPreviewResponseDto | null>(null);
+  const [rows, setRows] = useState<EditableImportRow[]>([]);
+  const [loadingPreview, setLoadingPreview] = useState(false);
+  const [committing, setCommitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setError(null);
+    setPreview(null);
+    setRows([]);
+    setCsvText('');
+    setFileName(null);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (!accountId && paymentAccounts[0]) {
+      setAccountId(paymentAccounts[0].id);
+    }
+  }, [open, accountId, paymentAccounts]);
+
+  if (!open) return null;
+
+  const selectedRows = rows.filter((r) => r.selected);
+
+  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError(null);
+    try {
+      const text = await file.text();
+      setCsvText(text);
+      setFileName(file.name);
+    } catch {
+      setError('讀取 CSV 檔案失敗，請確認檔案編碼為 UTF-8');
+    }
+  }
+
+  async function handlePreview() {
+    if (!accountId) {
+      setError('請先選擇要匯入的目標帳戶');
+      return;
+    }
+    if (!csvText.trim()) {
+      setError('請先上傳 CSV 檔案或貼上 CSV 內容');
+      return;
+    }
+    setError(null);
+    setLoadingPreview(true);
+    try {
+      const res = await api.previewCsvImport({ accountId, csvText });
+      setPreview(res);
+      setRows(
+        res.rows.map((r) => ({
+          ...r,
+          selected: !r.isDuplicate,
+        })),
+      );
+      if (res.rows.length === 0) {
+        setError('找不到可辨識的交易列，請檢查 CSV 是否包含日期、商戶與金額欄');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '解析 CSV 失敗');
+    } finally {
+      setLoadingPreview(false);
+    }
+  }
+
+  async function handleCommit() {
+    if (selectedRows.length === 0) {
+      setError('請至少勾選 1 筆交易進行匯入');
+      return;
+    }
+    setError(null);
+    setCommitting(true);
+    try {
+      await api.commitCsvImport({
+        accountId,
+        rows: selectedRows.map((r) => ({
+          occurredAt: r.occurredAt,
+          merchantName: r.merchantName,
+          txKind: r.txKind,
+          amountCents: r.amountCents,
+          expenseAccountId: r.expenseAccountId,
+          excludeFromBudget: false,
+          note: r.note,
+        })),
+      });
+      onSuccess();
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '寫入匯入交易失敗');
+    } finally {
+      setCommitting(false);
+    }
+  }
+
+  return (
+    <ModalSheet
+      open={open}
+      onClose={onClose}
+      ariaLabel="銀行 / 錢包 CSV 批次匯入"
+      panelClassName="flex max-h-[94dvh] flex-col overflow-hidden"
+    >
+      <div className="flex shrink-0 items-center justify-between border-b border-black/[0.06] px-5 pb-3 pt-2.5 dark:border-white/[0.08] sm:pt-4">
+        <div className="flex items-center gap-2">
+          <FileSpreadsheet className="h-5 w-5 text-[#007AFF] dark:text-[#0A84FF]" />
+          <div>
+            <h2 className="text-[17px] font-bold text-[#1D1D1F] dark:text-white">
+              銀行 / 錢包 CSV 批次匯入
+            </h2>
+            <p className="text-[11px] text-[#8E8E93]">自動套用商戶分類規則並偵測重複紀錄</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="關閉"
+          className="flex h-10 w-10 items-center justify-center rounded-full bg-[#767680]/14 text-[#6E6E73] transition active:scale-95 dark:bg-[#767680]/28 dark:text-[#AEAEB2]"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+        <div className="flex-1 space-y-3.5 overflow-y-auto px-4 py-4 safe-bottom">
+          {/* 步驟 1：選擇目標帳戶與 CSV 檔案 */}
+          {!preview ? (
+            <>
+              <div className="ios-card space-y-3 p-4">
+                <div>
+                  <label className="mb-1 block text-[12px] font-semibold text-[#6E6E73] dark:text-[#98989D]">
+                    匯入至哪個帳戶？
+                  </label>
+                  <select
+                    value={accountId}
+                    onChange={(e) => setAccountId(e.target.value)}
+                    className="w-full rounded-xl bg-[#F2F2F7] px-3 py-2.5 text-[14px] font-semibold text-[#1D1D1F] outline-none dark:bg-[#2C2C2E] dark:text-white"
+                  >
+                    {paymentAccounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.icon ? `${acc.icon} ` : ''}
+                        {acc.name} {acc.kind === 'liability' ? '(信用卡)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-[12px] font-semibold text-[#6E6E73] dark:text-[#98989D]">
+                    上傳 CSV 帳單檔案
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => fileRef.current?.click()}
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-[#007AFF]/40 bg-[#007AFF]/6 py-5 text-[13px] font-semibold text-[#007AFF] transition active:opacity-75 dark:border-[#0A84FF]/40 dark:bg-[#0A84FF]/12 dark:text-[#0A84FF]"
+                  >
+                    <Upload className="h-4 w-4" />
+                    {fileName ? `已選取：${fileName}` : '選擇 .csv 檔案（銀行／PayMe／AlipayHK）'}
+                  </button>
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    accept=".csv,text/csv,text/plain"
+                    className="hidden"
+                    onChange={(e) => void handleFileChange(e)}
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[12px] font-semibold text-[#6E6E73] dark:text-[#98989D]">
+                    或直接貼上 CSV 文字
+                  </label>
+                  <textarea
+                    rows={5}
+                    value={csvText}
+                    onChange={(e) => setCsvText(e.target.value)}
+                    placeholder={`日期,商戶,金額,備註\n2026-12-05,譚仔三哥,64.00,午餐\n2026-12-06,MTR 港鐵,14.50,上班`}
+                    className="w-full rounded-xl bg-[#F2F2F7] p-3 font-mono text-[11px] text-[#1D1D1F] outline-none dark:bg-[#2C2C2E] dark:text-white"
+                  />
+                </div>
+              </div>
+
+              {error && (
+                <div className="rounded-2xl bg-[#FF3B30]/12 px-3.5 py-2.5 text-xs font-medium text-[#FF3B30] dark:bg-[#FF453A]/18 dark:text-[#FF453A]">
+                  {error}
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={loadingPreview || !csvText.trim()}
+                onClick={() => void handlePreview()}
+                className="w-full rounded-[14px] bg-[#007AFF] py-3 text-[15px] font-semibold text-white transition active:opacity-80 disabled:opacity-45 dark:bg-[#0A84FF]"
+              >
+                {loadingPreview ? '解析與自動分類中...' : '預覽並自動配對分類'}
+              </button>
+            </>
+          ) : (
+            /* 步驟 2：預覽勾選與分類微調 */
+            <>
+              <div className="ios-card space-y-2 p-3.5 text-[12px]">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-[#1D1D1F] dark:text-white">
+                    {preview.detectedFormat}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPreview(null);
+                      setRows([]);
+                      setError(null);
+                    }}
+                    className="font-semibold text-[#007AFF] dark:text-[#0A84FF]"
+                  >
+                    重新選檔
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#8E8E93]">
+                  <span className="inline-flex items-center gap-1 text-[#34C759] dark:text-[#30D158]">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    解析 {preview.totalParsed} 筆
+                  </span>
+                  <span>· 已勾選 {selectedRows.length} 筆</span>
+                  {preview.duplicateCount > 0 && (
+                    <span className="inline-flex items-center gap-1 text-[#FF9500] dark:text-[#FF9F0A]">
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      {preview.duplicateCount} 筆疑似重複（已自動取消勾選）
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="ios-card max-h-[45dvh] divide-y divide-black/[0.06] overflow-y-auto dark:divide-white/[0.08]">
+                {rows.map((row, idx) => (
+                  <div
+                    key={`${row.rowIndex}-${idx}`}
+                    className={`flex items-start gap-2.5 px-3.5 py-2.5 ${
+                      row.selected ? '' : 'opacity-50'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={row.selected}
+                      onChange={(e) =>
+                        setRows((prev) =>
+                          prev.map((r, i) =>
+                            i === idx ? { ...r, selected: e.target.checked } : r,
+                          ),
+                        )
+                      }
+                      className="mt-1 h-4 w-4 rounded accent-[#007AFF]"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-[13px] font-semibold text-[#1D1D1F] dark:text-white">
+                          {row.merchantName}
+                        </span>
+                        <span
+                          className={`shrink-0 text-[13px] font-semibold tabular-nums ${
+                            row.txKind === 'income' || row.txKind === 'refund'
+                              ? 'text-[#34C759] dark:text-[#30D158]'
+                              : 'text-[#1D1D1F] dark:text-white'
+                          }`}
+                        >
+                          {row.txKind === 'expense' ? '-' : '+'}
+                          {formatHkd(row.amountCents)}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span className="text-[11px] text-[#8E8E93]">
+                          {formatHkDateTime(row.occurredAt)}
+                          {row.isDuplicate && (
+                            <span className="ml-1.5 rounded bg-[#FF9500]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#FF9500]">
+                              疑似重複
+                            </span>
+                          )}
+                        </span>
+
+                        {row.txKind !== 'income' ? (
+                          <select
+                            value={row.expenseAccountId ?? ''}
+                            onChange={(e) =>
+                              setRows((prev) =>
+                                prev.map((r, i) =>
+                                  i === idx
+                                    ? { ...r, expenseAccountId: e.target.value || null }
+                                    : r,
+                                ),
+                              )
+                            }
+                            className="rounded-lg bg-[#F2F2F7] px-2 py-0.5 text-[11px] font-medium text-[#1D1D1F] outline-none dark:bg-[#2C2C2E] dark:text-white"
+                          >
+                            <option value="">待分類</option>
+                            {visibleCategories.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.icon ? `${c.icon} ` : ''}
+                                {c.name}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="rounded bg-[#34C759]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[#34C759]">
+                            收入
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {error && (
+                <div className="rounded-2xl bg-[#FF3B30]/12 px-3.5 py-2.5 text-xs font-medium text-[#FF3B30] dark:bg-[#FF453A]/18 dark:text-[#FF453A]">
+                  {error}
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={committing || selectedRows.length === 0}
+                onClick={() => void handleCommit()}
+                className="w-full rounded-[14px] bg-[#007AFF] py-3 text-[15px] font-semibold text-white transition active:opacity-80 disabled:opacity-45 dark:bg-[#0A84FF]"
+              >
+                {committing ? '批次寫入帳本中...' : `確認匯入 ${selectedRows.length} 筆交易`}
+              </button>
+            </>
+          )}
+        </div>
+    </ModalSheet>
+  );
+}

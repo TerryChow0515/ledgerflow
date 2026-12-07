@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+.env
+.env.local
+.neon
+.ledgerflow-pglite/
+coverage/
+*.log
+.DS_Store
+Thumbs.db
+apps/web/ios/App/Pods/
+apps/web/ios/App/App/public/
+apps/web/ios/DerivedData/
+*.ipa
+*.xcarchive

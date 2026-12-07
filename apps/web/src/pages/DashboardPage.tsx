@@ -1,0 +1,938 @@
+import { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  CalendarClock,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  Layers,
+  PiggyBank,
+  ShieldAlert,
+  Users,
+} from 'lucide-react';
+import {
+  formatForeignAmount,
+  formatHkDayGroupLabel,
+  formatHkTimeOnly,
+  getHkDateKey,
+  resolveCategoryIcon,
+  type AccountDto,
+  type DashboardSummaryDto,
+  type JournalEntryDto,
+} from '@ledgerflow/shared';
+import { AaReceivablesSection } from '../components/AaReceivablesSection';
+import { SinkingFundsSection } from '../components/SinkingFundsSection';
+import { displayHkd } from '../lib/privacy';
+
+type PlanningDrawerKey = 'envelopes' | 'sinkingFunds' | 'aa' | 'bills';
+
+interface DashboardPageProps {
+  summary: DashboardSummaryDto | null;
+  recentEntries: JournalEntryDto[];
+  loading: boolean;
+  hideAmounts: boolean;
+  paymentAccounts?: AccountDto[];
+  onAaReceivablesChanged?: () => void;
+  onRepayCreditCard?: (accountId: string, amountCents: number) => void;
+  onGoToReview: () => void;
+  onGoToLedger: () => void;
+  onEditEntry: (entry: JournalEntryDto) => void;
+  onOpenAiAssistant?: () => void;
+  onSinkingFundsChanged?: () => void;
+}
+
+export function DashboardPage({
+  summary,
+  recentEntries,
+  loading,
+  hideAmounts,
+  paymentAccounts = [],
+  onAaReceivablesChanged,
+  onRepayCreditCard,
+  onGoToReview,
+  onGoToLedger,
+  onEditEntry,
+  onSinkingFundsChanged,
+}: DashboardPageProps) {
+  const [showBreakdown, setShowBreakdown] = useState(false);
+  const [expandedDrawer, setExpandedDrawer] = useState<PlanningDrawerKey | null>(null);
+  const [showAllEnvelopes, setShowAllEnvelopes] = useState(false);
+  const [showAllAlerts, setShowAllAlerts] = useState(false);
+
+  const iconByCategoryId = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const env of summary?.envelopes ?? []) {
+      map.set(env.expenseAccountId, env.icon);
+    }
+    return map;
+  }, [summary?.envelopes]);
+
+  // 預設只顯示最新 5 筆交易，讓首頁維持 Apple Wallet 級清爽視野
+  const groupedRecent = useMemo(() => {
+    const todayKey = summary?.asOfHkDate;
+    const sliced = recentEntries.slice(0, 5);
+    const groups = new Map<string, { items: JournalEntryDto[]; netSpendCents: number }>();
+    for (const entry of sliced) {
+      const key = getHkDateKey(entry.occurredAt);
+      const bucket = groups.get(key) ?? { items: [], netSpendCents: 0 };
+      bucket.items.push(entry);
+      if (!entry.excludeFromBudget) {
+        if (entry.txKind === 'expense') bucket.netSpendCents += entry.amountCents;
+        else if (entry.txKind === 'refund') bucket.netSpendCents -= entry.amountCents;
+      }
+      groups.set(key, bucket);
+    }
+    return Array.from(groups.entries()).map(([dateKey, bucket]) => ({
+      dateKey,
+      label: formatHkDayGroupLabel(dateKey, todayKey),
+      items: bucket.items,
+      netSpendCents: bucket.netSpendCents,
+    }));
+  }, [recentEntries, summary?.asOfHkDate]);
+
+  if (loading && !summary) {
+    return (
+      <div className="space-y-5">
+        <div className="h-52 animate-pulse rounded-[24px] bg-black/5 dark:bg-white/10" />
+        <div className="h-44 animate-pulse rounded-[20px] bg-black/5 dark:bg-white/10" />
+        <div className="h-48 animate-pulse rounded-[20px] bg-black/5 dark:bg-white/10" />
+      </div>
+    );
+  }
+
+  if (!summary) {
+    return (
+      <div className="ios-card p-6 text-center text-sm text-[#8E8E93]">
+        無法載入儀表板資料，請稍後重試。
+      </div>
+    );
+  }
+
+  const { safeToSpend, pacing, envelopes, upcomingBills, alerts, pendingReviewCount } = summary;
+  const isNegativeAllowance = safeToSpend.dailyAllowanceCents < 0;
+
+  const visibleEnvelopes = envelopes.filter((e) => e.allocatedCents > 0 || e.spentCents !== 0);
+  const displayedEnvelopes = showAllEnvelopes ? visibleEnvelopes : visibleEnvelopes.slice(0, 4);
+  const overBudgetCount = visibleEnvelopes.filter(
+    (e) => e.allocatedCents > 0 && e.spentCents > e.allocatedCents,
+  ).length;
+
+  const activeFunds = (summary.sinkingFunds ?? []).filter((f) => f.isActive);
+  const totalFundsTargetCents = activeFunds.reduce((sum, f) => sum + f.targetAmountCents, 0);
+  const fundsOverallPct =
+    totalFundsTargetCents > 0
+      ? Math.min(100, Math.round((safeToSpend.reservedFundCents / totalFundsTargetCents) * 100))
+      : null;
+
+  const openAaReceivables = summary.aaReceivables ?? [];
+  const aaPendingCents = summary.aaReceivablesSummary?.totalPendingCents ?? 0;
+
+  const unpaidBillsCount = upcomingBills.filter((b) => !b.isPaidThisMonth).length;
+  const displayedAlerts = showAllAlerts ? alerts : alerts.slice(0, 1);
+
+  const pacingStyle =
+    pacing.status === 'healthy'
+      ? {
+          text: '節奏健康',
+          barColor: 'bg-[#34C759] dark:bg-[#30D158]',
+          pillClass: 'bg-[#34C759]/12 text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]',
+        }
+      : pacing.status === 'caution'
+        ? {
+            text: '貼近進度',
+            barColor: 'bg-[#FF9500] dark:bg-[#FF9F0A]',
+            pillClass: 'bg-[#FF9500]/12 text-[#C93400] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]',
+          }
+        : {
+            text: '消費偏快',
+            barColor: 'bg-[#FF3B30] dark:bg-[#FF453A]',
+            pillClass: 'bg-[#FF3B30]/12 text-[#D70015] dark:bg-[#FF453A]/20 dark:text-[#FF453A]',
+          };
+
+  const spendPercent = Math.min(100, Math.round(pacing.spendProgress * 100));
+  const timePercent = Math.min(100, Math.round(pacing.timeProgress * 100));
+
+  function toggleDrawer(key: PlanningDrawerKey) {
+    setExpandedDrawer((prev) => (prev === key ? null : key));
+  }
+
+  function resolveEntryAvatar(entry: JournalEntryDto): { emoji: string; bgCls: string } {
+    if (entry.txKind === 'income') {
+      return { emoji: '💰', bgCls: 'bg-[#34C759]/12 dark:bg-[#30D158]/20' };
+    }
+    if (entry.txKind === 'transfer') {
+      return {
+        emoji: '⇄',
+        bgCls: 'bg-[#007AFF]/12 text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#0A84FF]',
+      };
+    }
+    if (entry.txKind === 'adjustment') {
+      return { emoji: '⚖️', bgCls: 'bg-[#FF9500]/12 dark:bg-[#FF9F0A]/20' };
+    }
+    const expLines = entry.lines.filter((l) => l.accountKind === 'expense');
+    if (entry.isSplit || expLines.length >= 2) {
+      return { emoji: '✂️', bgCls: 'bg-[#5856D6]/12 dark:bg-[#5E5CE6]/22' };
+    }
+    const firstExp = expLines[0];
+    const icon = firstExp
+      ? resolveCategoryIcon(firstExp.accountName, iconByCategoryId.get(firstExp.accountId))
+      : entry.txKind === 'refund'
+        ? '↩️'
+        : '🧾';
+    return {
+      emoji: icon,
+      bgCls:
+        entry.txKind === 'refund'
+          ? 'bg-[#34C759]/12 dark:bg-[#30D158]/20'
+          : 'bg-[#F2F2F7] dark:bg-[#2C2C2E]',
+    };
+  }
+
+  return (
+    <div className="space-y-5">
+      {/* 1. Apple Card 主卡（整合每日可支配額度 ＋ 流動/卡數 ＋ 內嵌消費節奏條） */}
+      <section className="apple-card-hero p-5">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <p className="text-[13px] font-semibold text-[#6E6E73] dark:text-[#98989D]">
+              每日可支配額度
+            </p>
+            <p
+              className={`mt-1 text-[38px] font-bold leading-none tracking-[-0.03em] tabular-nums ${
+                isNegativeAllowance && !hideAmounts
+                  ? 'text-[#FF3B30] dark:text-[#FF453A]'
+                  : 'text-[#1D1D1F] dark:text-white'
+              }`}
+            >
+              {displayHkd(safeToSpend.dailyAllowanceCents, hideAmounts)}
+            </p>
+          </div>
+          <span className="shrink-0 rounded-full bg-[#007AFF]/10 px-3 py-1 text-[12px] font-semibold text-[#007AFF] dark:bg-[#0A84FF]/18 dark:text-[#0A84FF]">
+            距出糧 {safeToSpend.daysUntilNextPayday} 天
+          </span>
+        </div>
+
+        {/* 流動資產 / 未還卡數 精簡雙欄 */}
+        <div className="mt-4 grid grid-cols-2 gap-3 border-t border-black/[0.06] pt-3.5 dark:border-white/[0.08]">
+          <div>
+            <p className="text-[11px] font-medium text-[#8E8E93]">流動資產</p>
+            <p className="mt-0.5 text-[15px] font-semibold tabular-nums text-[#1D1D1F] dark:text-white">
+              {displayHkd(safeToSpend.liquidAssetsCents, hideAmounts)}
+            </p>
+          </div>
+          <div className="border-l border-black/[0.06] pl-3 dark:border-white/[0.08]">
+            <p className="text-[11px] font-medium text-[#8E8E93]">未還卡數</p>
+            <p
+              className={`mt-0.5 text-[15px] font-semibold tabular-nums ${
+                safeToSpend.creditDebtCents > 0
+                  ? 'text-[#FF3B30] dark:text-[#FF453A]'
+                  : 'text-[#1D1D1F] dark:text-white'
+              }`}
+            >
+              {displayHkd(safeToSpend.creditDebtCents, hideAmounts)}
+            </p>
+          </div>
+        </div>
+
+        {/* 內嵌消費節奏條（原獨立卡片濃縮成一行清爽進度條） */}
+        <div className="mt-3.5 border-t border-black/[0.06] pt-3 dark:border-white/[0.08]">
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-medium text-[#8E8E93]">消費節奏</span>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums ${pacingStyle.pillClass}`}
+              >
+                {pacingStyle.text} · {pacing.pacingIndex.toFixed(2)}x
+              </span>
+            </div>
+            <span className="text-[11px] font-medium tabular-nums text-[#6E6E73] dark:text-[#98989D]">
+              {displayHkd(pacing.netVariableSpendCents, hideAmounts, {
+                showPrefix: false,
+                hideZeroCents: true,
+              })}
+              <span className="text-[#8E8E93]">
+                {' / '}
+                {displayHkd(pacing.variableBudgetTotalCents, hideAmounts, {
+                  showPrefix: false,
+                  hideZeroCents: true,
+                })}
+              </span>
+            </span>
+          </div>
+          <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-[#767680]/15 dark:bg-[#767680]/30">
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${pacingStyle.barColor}`}
+              style={{ width: `${spendPercent}%` }}
+            />
+            <div
+              className="absolute top-0 h-full w-0.5 bg-[#1D1D1F]/70 dark:bg-white/85"
+              style={{ left: `${timePercent}%` }}
+              title={`本週期時間進度 ${timePercent}%`}
+            />
+          </div>
+        </div>
+
+        {/* 安全餘額 ＋ 展開詳細算式 */}
+        <div className="mt-3 flex items-center justify-between border-t border-black/[0.06] pt-3 text-[13px] dark:border-white/[0.08]">
+          <span className="text-[#6E6E73] dark:text-[#98989D]">
+            本期安全餘額
+            <strong className="ml-1.5 font-semibold tabular-nums text-[#1D1D1F] dark:text-white">
+              {displayHkd(safeToSpend.safeToSpendCents, hideAmounts)}
+            </strong>
+          </span>
+          <button
+            type="button"
+            onClick={() => setShowBreakdown((v) => !v)}
+            className="inline-flex items-center gap-0.5 font-medium text-[#007AFF] active:opacity-60 dark:text-[#0A84FF]"
+          >
+            {showBreakdown ? '收合' : '明細'}
+            {showBreakdown ? (
+              <ChevronUp className="h-4 w-4" />
+            ) : (
+              <ChevronDown className="h-4 w-4" />
+            )}
+          </button>
+        </div>
+
+        {showBreakdown && (
+          <div className="mt-3 space-y-2 rounded-2xl bg-[#F2F2F7]/90 p-3.5 text-[12px] animate-fade-in dark:bg-black/40">
+            <div className="flex justify-between">
+              <span className="text-[#6E6E73] dark:text-[#98989D]">流動資產總額</span>
+              <span className="font-semibold tabular-nums text-[#34C759] dark:text-[#30D158]">
+                {displayHkd(safeToSpend.liquidAssetsCents, hideAmounts)}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-[#6E6E73] dark:text-[#98989D]">減：未還信用卡負債</span>
+              <span className="font-semibold tabular-nums text-[#FF3B30] dark:text-[#FF453A]">
+                -{displayHkd(safeToSpend.creditDebtCents, hideAmounts)}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-[#6E6E73] dark:text-[#98989D]">減：本週期未扣固定開支</span>
+              <span className="font-medium tabular-nums text-[#1D1D1F] dark:text-white">
+                -{displayHkd(safeToSpend.remainingFixedBillsCents, hideAmounts)}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-[#6E6E73] dark:text-[#98989D]">減：每月儲蓄目標</span>
+              <span className="font-medium tabular-nums text-[#1D1D1F] dark:text-white">
+                -{displayHkd(safeToSpend.monthlySavingsGoalCents, hideAmounts)}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-[#6E6E73] dark:text-[#98989D]">減：儲蓄罐鎖定基金</span>
+              <span className="font-medium tabular-nums text-[#1D1D1F] dark:text-white">
+                -{displayHkd(safeToSpend.reservedFundCents, hideAmounts)}
+              </span>
+            </div>
+            <div className="flex justify-between border-t border-black/[0.08] pt-2 font-semibold text-[#1D1D1F] dark:border-white/[0.1] dark:text-white">
+              <span>Safe-to-Spend ÷ {safeToSpend.daysUntilNextPayday} 天</span>
+              <span className="tabular-nums text-[#007AFF] dark:text-[#0A84FF]">
+                {displayHkd(safeToSpend.dailyAllowanceCents, hideAmounts)} / 日
+              </span>
+            </div>
+            <div className="flex justify-between text-[11px] text-[#8E8E93]">
+              <span>帳期 {summary.cycleLabel}</span>
+              <span className="tabular-nums">
+                第 {pacing.elapsedDays} / {pacing.totalDaysInMonth} 天（時間 {timePercent}% · 支出{' '}
+                {spendPercent}%）
+              </span>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* 2. 緊急／待辦提醒（僅喺有待確認或異常時先顯示） */}
+      {(pendingReviewCount > 0 || alerts.length > 0) && (
+        <section className="space-y-2">
+          {pendingReviewCount > 0 && (
+            <button
+              type="button"
+              onClick={onGoToReview}
+              className="ios-card flex w-full items-center justify-between px-4 py-3 text-left transition active:scale-[0.99]"
+            >
+              <div className="flex items-center gap-3">
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FF9500] text-[12px] font-bold text-white">
+                  {pendingReviewCount}
+                </span>
+                <div>
+                  <p className="text-[14px] font-semibold text-[#1D1D1F] dark:text-white">
+                    有 {pendingReviewCount} 筆待確認交易
+                  </p>
+                  <p className="text-[11px] text-[#8E8E93]">點擊一鍵歸類並記住商戶規則</p>
+                </div>
+              </div>
+              <ChevronRight className="h-4 w-4 text-[#C7C7CC] dark:text-[#48484A]" />
+            </button>
+          )}
+
+          {displayedAlerts.map((alert) => {
+            const isDanger = alert.severity === 'danger';
+            return (
+              <div
+                key={alert.id}
+                className={`rounded-[18px] p-3.5 ${
+                  isDanger
+                    ? 'bg-[#FF3B30]/10 dark:bg-[#FF453A]/15'
+                    : 'bg-[#FF9500]/10 dark:bg-[#FF9F0A]/15'
+                }`}
+              >
+                <div className="flex items-start gap-2.5">
+                  {isDanger ? (
+                    <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#FF3B30] dark:text-[#FF453A]" />
+                  ) : (
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#FF9500] dark:text-[#FF9F0A]" />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p
+                      className={`text-[13px] font-semibold ${
+                        isDanger
+                          ? 'text-[#D70015] dark:text-[#FF453A]'
+                          : 'text-[#C93400] dark:text-[#FF9F0A]'
+                      }`}
+                    >
+                      {alert.title}
+                    </p>
+                    <p className="mt-0.5 text-[12px] leading-relaxed text-[#6E6E73] dark:text-[#AEAEB2]">
+                      {alert.message}
+                    </p>
+                    {alert.type === 'CREDIT_CARD_DUE' &&
+                      alert.accountId &&
+                      onRepayCreditCard && (
+                        <button
+                          type="button"
+                          onClick={() => onRepayCreditCard(alert.accountId!, alert.amountCents)}
+                          className="mt-2 inline-flex items-center gap-1 rounded-full bg-[#007AFF] px-3 py-1 text-[11px] font-semibold text-white transition active:scale-95 dark:bg-[#0A84FF]"
+                        >
+                          立即還卡數（{displayHkd(alert.amountCents, hideAmounts)}）
+                        </button>
+                      )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+
+          {alerts.length > 1 && (
+            <button
+              type="button"
+              onClick={() => setShowAllAlerts((v) => !v)}
+              className="flex w-full items-center justify-center gap-1 rounded-2xl bg-[#767680]/10 py-2 text-[12px] font-semibold text-[#6E6E73] transition active:opacity-70 dark:bg-[#767680]/22 dark:text-[#AEAEB2]"
+            >
+              {showAllAlerts ? (
+                <>
+                  收合提示 <ChevronUp className="h-3.5 w-3.5" />
+                </>
+              ) : (
+                <>
+                  查看其餘 {alerts.length - 1} 則提醒 <ChevronDown className="h-3.5 w-3.5" />
+                </>
+              )}
+            </button>
+          )}
+        </section>
+      )}
+
+      {/* 3. 精簡「理財摘要」可摺疊清單（一點原地展開，平時只佔 1 張清爽卡片） */}
+      <section>
+        <div className="mb-2 flex items-center justify-between px-1.5">
+          <h2 className="text-[13px] font-semibold text-[#6E6E73] dark:text-[#8E8E93]">
+            理財摘要
+          </h2>
+          <span className="text-[11px] text-[#8E8E93]">點擊項目展開明細</span>
+        </div>
+
+        <div className="ios-card overflow-hidden">
+          {/* Row A: 信封預算 */}
+          <div>
+            <button
+              type="button"
+              onClick={() => toggleDrawer('envelopes')}
+              aria-expanded={expandedDrawer === 'envelopes'}
+              className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition active:bg-black/[0.04] dark:active:bg-white/[0.05]"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-[#007AFF]/12 text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#0A84FF]">
+                  <Layers className="h-4.5 w-4.5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[15px] font-semibold text-[#1D1D1F] dark:text-white">
+                    信封預算
+                  </p>
+                  <p
+                    className={`mt-0.5 truncate text-[12px] ${
+                      overBudgetCount > 0
+                        ? 'font-medium text-[#FF3B30] dark:text-[#FF453A]'
+                        : 'text-[#8E8E93]'
+                    }`}
+                  >
+                    {visibleEnvelopes.length === 0
+                      ? '尚未設定分類預算'
+                      : overBudgetCount > 0
+                        ? `${overBudgetCount} 項超支 · 共 ${visibleEnvelopes.length} 項`
+                        : `共 ${visibleEnvelopes.length} 項 · 全部正常`}
+                  </p>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <span className="text-[14px] font-semibold tabular-nums text-[#1D1D1F] dark:text-white">
+                  已用 {spendPercent}%
+                </span>
+                {expandedDrawer === 'envelopes' ? (
+                  <ChevronUp className="h-4 w-4 text-[#8E8E93]" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 text-[#C7C7CC] dark:text-[#48484A]" />
+                )}
+              </div>
+            </button>
+
+            {expandedDrawer === 'envelopes' && (
+              <div className="border-t border-black/[0.05] bg-[#F2F2F7]/50 px-3.5 py-3 animate-fade-in dark:border-white/[0.07] dark:bg-black/30">
+                {visibleEnvelopes.length === 0 ? (
+                  <p className="py-3 text-center text-[12px] text-[#8E8E93]">
+                    尚未設定分類預算，可在「設定 → 分類」配置每月額度。
+                  </p>
+                ) : (
+                  <div className="overflow-hidden rounded-2xl bg-white dark:bg-[#1C1C1E]">
+                    {displayedEnvelopes.map((env, idx) => {
+                      const ratio =
+                        env.allocatedCents > 0
+                          ? Math.max(0, env.spentCents) / env.allocatedCents
+                          : 0;
+                      const pct = Math.min(100, Math.round(ratio * 100));
+                      const isOver = env.allocatedCents > 0 && env.spentCents > env.allocatedCents;
+                      const remainCents = env.allocatedCents - env.spentCents;
+
+                      return (
+                        <div key={env.id}>
+                          <div className="flex items-center gap-3 px-3.5 py-2.5">
+                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-[#F2F2F7] text-[16px] dark:bg-[#2C2C2E]">
+                              {env.icon}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="mb-1 flex items-baseline justify-between gap-2">
+                                <div className="flex min-w-0 items-center gap-1.5">
+                                  <span className="truncate text-[13px] font-semibold text-[#1D1D1F] dark:text-white">
+                                    {env.expenseAccountName}
+                                  </span>
+                                  {env.allocatedCents > 0 && (
+                                    <span
+                                      className={`shrink-0 text-[11px] font-medium tabular-nums ${
+                                        isOver
+                                          ? 'text-[#FF3B30] dark:text-[#FF453A]'
+                                          : 'text-[#8E8E93]'
+                                      }`}
+                                    >
+                                      {isOver
+                                        ? `超支 ${displayHkd(Math.abs(remainCents), hideAmounts, {
+                                            showPrefix: false,
+                                            hideZeroCents: true,
+                                          })}`
+                                        : `剩 ${displayHkd(remainCents, hideAmounts, {
+                                            showPrefix: false,
+                                            hideZeroCents: true,
+                                          })}`}
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="shrink-0 text-[12px] tabular-nums">
+                                  <strong
+                                    className={
+                                      isOver
+                                        ? 'font-semibold text-[#FF3B30] dark:text-[#FF453A]'
+                                        : 'font-semibold text-[#1D1D1F] dark:text-white'
+                                    }
+                                  >
+                                    {displayHkd(env.spentCents, hideAmounts, {
+                                      hideZeroCents: true,
+                                    })}
+                                  </strong>
+                                  <span className="text-[11px] text-[#8E8E93]">
+                                    {' / '}
+                                    {displayHkd(env.allocatedCents, hideAmounts, {
+                                      hideZeroCents: true,
+                                    })}
+                                  </span>
+                                </span>
+                              </div>
+                              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#767680]/15 dark:bg-[#767680]/30">
+                                <div
+                                  className={`h-full rounded-full transition-all duration-300 ${
+                                    isOver
+                                      ? 'bg-[#FF3B30] dark:bg-[#FF453A]'
+                                      : ratio > 0.85
+                                        ? 'bg-[#FF9500] dark:bg-[#FF9F0A]'
+                                        : 'bg-[#007AFF] dark:bg-[#0A84FF]'
+                                  }`}
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                          {idx < displayedEnvelopes.length - 1 && (
+                            <div className="ml-[56px] border-b border-black/[0.06] dark:border-white/[0.08]" />
+                          )}
+                        </div>
+                      );
+                    })}
+
+                    {visibleEnvelopes.length > 4 && (
+                      <>
+                        <div className="border-b border-black/[0.06] dark:border-white/[0.08]" />
+                        <button
+                          type="button"
+                          onClick={() => setShowAllEnvelopes((v) => !v)}
+                          className="flex w-full items-center justify-center gap-1 py-2.5 text-[12px] font-medium text-[#007AFF] transition active:bg-black/[0.03] dark:text-[#0A84FF] dark:active:bg-white/[0.04]"
+                        >
+                          {showAllEnvelopes ? (
+                            <>
+                              收合分類 <ChevronUp className="h-3.5 w-3.5" />
+                            </>
+                          ) : (
+                            <>
+                              顯示全部（共 {visibleEnvelopes.length} 項）{' '}
+                              <ChevronDown className="h-3.5 w-3.5" />
+                            </>
+                          )}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="ml-[64px] border-b border-black/[0.06] dark:border-white/[0.08]" />
+
+          {/* Row B: 大額目標儲蓄罐 */}
+          <div>
+            <button
+              type="button"
+              onClick={() => toggleDrawer('sinkingFunds')}
+              aria-expanded={expandedDrawer === 'sinkingFunds'}
+              className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition active:bg-black/[0.04] dark:active:bg-white/[0.05]"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-[#34C759]/12 text-[#34C759] dark:bg-[#30D158]/20 dark:text-[#30D158]">
+                  <PiggyBank className="h-4.5 w-4.5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[15px] font-semibold text-[#1D1D1F] dark:text-white">
+                    目標儲蓄罐
+                  </p>
+                  <p className="mt-0.5 truncate text-[12px] text-[#8E8E93]">
+                    {activeFunds.length > 0
+                      ? `${activeFunds.length} 個目標${fundsOverallPct !== null ? ` · 總進度 ${fundsOverallPct}%` : ''}`
+                      : '預留交稅／旅行／備用金'}
+                  </p>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <span className="text-[14px] font-semibold tabular-nums text-[#1D1D1F] dark:text-white">
+                  {displayHkd(safeToSpend.reservedFundCents, hideAmounts, { hideZeroCents: true })}
+                </span>
+                {expandedDrawer === 'sinkingFunds' ? (
+                  <ChevronUp className="h-4 w-4 text-[#8E8E93]" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 text-[#C7C7CC] dark:text-[#48484A]" />
+                )}
+              </div>
+            </button>
+
+            {expandedDrawer === 'sinkingFunds' && (
+              <div className="border-t border-black/[0.05] bg-[#F2F2F7]/50 px-3.5 py-3 animate-fade-in dark:border-white/[0.07] dark:bg-black/30">
+                <SinkingFundsSection
+                  funds={summary.sinkingFunds ?? []}
+                  reservedFundCents={safeToSpend.reservedFundCents}
+                  hideAmounts={hideAmounts}
+                  embedded={true}
+                  onChanged={() => onSinkingFundsChanged?.()}
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Row C: AA 待收款（僅在有未收齊項目時顯示） */}
+          {openAaReceivables.length > 0 && (
+            <>
+              <div className="ml-[64px] border-b border-black/[0.06] dark:border-white/[0.08]" />
+              <div>
+                <button
+                  type="button"
+                  onClick={() => toggleDrawer('aa')}
+                  aria-expanded={expandedDrawer === 'aa'}
+                  className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition active:bg-black/[0.04] dark:active:bg-white/[0.05]"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-[#FF9500]/12 text-[#FF9500] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]">
+                      <Users className="h-4.5 w-4.5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[15px] font-semibold text-[#1D1D1F] dark:text-white">
+                        AA 待收款
+                      </p>
+                      <p className="mt-0.5 truncate text-[12px] text-[#8E8E93]">
+                        {openAaReceivables.length} 筆待追數
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <span className="text-[14px] font-semibold tabular-nums text-[#FF9500] dark:text-[#FF9F0A]">
+                      {displayHkd(aaPendingCents, hideAmounts, { hideZeroCents: true })}
+                    </span>
+                    {expandedDrawer === 'aa' ? (
+                      <ChevronUp className="h-4 w-4 text-[#8E8E93]" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4 text-[#C7C7CC] dark:text-[#48484A]" />
+                    )}
+                  </div>
+                </button>
+
+                {expandedDrawer === 'aa' && (
+                  <div className="border-t border-black/[0.05] bg-[#F2F2F7]/50 px-3.5 py-3 animate-fade-in dark:border-white/[0.07] dark:bg-black/30">
+                    <AaReceivablesSection
+                      receivables={openAaReceivables}
+                      totalPendingCents={aaPendingCents}
+                      paymentAccounts={paymentAccounts}
+                      hideAmounts={hideAmounts}
+                      embedded={true}
+                      onChanged={() => onAaReceivablesChanged?.()}
+                    />
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+
+          <div className="ml-[64px] border-b border-black/[0.06] dark:border-white/[0.08]" />
+
+          {/* Row D: 固定帳單與訂閱 */}
+          <div>
+            <button
+              type="button"
+              onClick={() => toggleDrawer('bills')}
+              aria-expanded={expandedDrawer === 'bills'}
+              className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition active:bg-black/[0.04] dark:active:bg-white/[0.05]"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-[#5856D6]/12 text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]">
+                  <CalendarClock className="h-4.5 w-4.5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[15px] font-semibold text-[#1D1D1F] dark:text-white">
+                    固定帳單與訂閱
+                  </p>
+                  <p className="mt-0.5 truncate text-[12px] text-[#8E8E93]">
+                    {upcomingBills.length === 0
+                      ? '尚未設定固定訂閱'
+                      : unpaidBillsCount > 0
+                        ? `待扣 ${unpaidBillsCount} 項 · 共 ${upcomingBills.length} 項`
+                        : `共 ${upcomingBills.length} 項 · 本期已全部扣數`}
+                  </p>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <span className="text-[14px] font-semibold tabular-nums text-[#1D1D1F] dark:text-white">
+                  {safeToSpend.remainingFixedBillsCents > 0
+                    ? `待扣 ${displayHkd(safeToSpend.remainingFixedBillsCents, hideAmounts, {
+                        showPrefix: false,
+                        hideZeroCents: true,
+                      })}`
+                    : '已清'}
+                </span>
+                {expandedDrawer === 'bills' ? (
+                  <ChevronUp className="h-4 w-4 text-[#8E8E93]" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 text-[#C7C7CC] dark:text-[#48484A]" />
+                )}
+              </div>
+            </button>
+
+            {expandedDrawer === 'bills' && (
+              <div className="border-t border-black/[0.05] bg-[#F2F2F7]/50 px-3.5 py-3 animate-fade-in dark:border-white/[0.07] dark:bg-black/30">
+                {upcomingBills.length === 0 ? (
+                  <p className="py-3 text-center text-[12px] text-[#8E8E93]">
+                    尚未設定固定訂閱項目，可在「設定 → 訂閱」頁新增。
+                  </p>
+                ) : (
+                  <div className="overflow-hidden rounded-2xl bg-white dark:bg-[#1C1C1E]">
+                    {upcomingBills.map((bill, idx) => (
+                      <div key={bill.id}>
+                        <div className="flex items-center justify-between px-3.5 py-2.5">
+                          <div className="flex items-center gap-3">
+                            <div className="flex h-8 w-8 flex-col items-center justify-center rounded-[10px] bg-[#F2F2F7] text-[9px] font-semibold text-[#8E8E93] dark:bg-[#2C2C2E]">
+                              <span>每月</span>
+                              <span className="text-[12px] font-bold leading-none text-[#1D1D1F] dark:text-white">
+                                {bill.dayOfMonth}
+                              </span>
+                            </div>
+                            <div>
+                              <p className="text-[13px] font-semibold text-[#1D1D1F] dark:text-white">
+                                {bill.title}
+                              </p>
+                              <p className="text-[11px] text-[#8E8E93]">
+                                {bill.expenseAccountName ?? '固定開支'}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="text-right">
+                            <p className="text-[13px] font-semibold tabular-nums text-[#1D1D1F] dark:text-white">
+                              {displayHkd(bill.amountCents, hideAmounts)}
+                            </p>
+                            {bill.isPaidThisMonth ? (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-[#34C759] dark:text-[#30D158]">
+                                <CheckCircle2 className="h-3 w-3" /> 已扣數
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-medium text-[#FF9500] dark:text-[#FF9F0A]">
+                                待扣款
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        {idx < upcomingBills.length - 1 && (
+                          <div className="ml-[56px] border-b border-black/[0.06] dark:border-white/[0.08]" />
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* 4. Apple Wallet 風格近期交易（預設精選最新 5 筆） */}
+      <section>
+        <div className="mb-2 flex items-center justify-between px-1.5">
+          <h2 className="text-[13px] font-semibold text-[#6E6E73] dark:text-[#8E8E93]">
+            近期交易
+          </h2>
+          <button
+            type="button"
+            onClick={onGoToLedger}
+            className="text-[13px] font-medium text-[#007AFF] active:opacity-60 dark:text-[#0A84FF]"
+          >
+            查看全部
+          </button>
+        </div>
+
+        {groupedRecent.length === 0 ? (
+          <div className="ios-card px-4 py-8 text-center text-[13px] text-[#8E8E93]">
+            暫未有交易紀錄，點底部中央「+」即可即時記帳。
+          </div>
+        ) : (
+          <div className="space-y-3.5">
+            {groupedRecent.map((group) => (
+              <div key={group.dateKey}>
+                <div className="mb-1.5 flex items-center justify-between px-2">
+                  <span className="text-[12px] font-semibold text-[#8E8E93]">{group.label}</span>
+                  {group.netSpendCents > 0 && (
+                    <span className="text-[11px] font-medium tabular-nums text-[#8E8E93]">
+                      支出 {displayHkd(group.netSpendCents, hideAmounts, { hideZeroCents: true })}
+                    </span>
+                  )}
+                </div>
+
+                <div className="ios-card overflow-hidden">
+                  {group.items.map((entry, idx) => {
+                    const avatar = resolveEntryAvatar(entry);
+                    const expenseLines = entry.lines.filter((l) => l.accountKind === 'expense');
+                    const isSplitEntry = entry.isSplit || expenseLines.length >= 2;
+                    const categorySummary =
+                      expenseLines.length > 0
+                        ? expenseLines.map((l) => l.accountName).join(' + ')
+                        : '';
+                    const paymentLine = entry.lines.find(
+                      (l) => l.accountKind === 'asset' || l.accountKind === 'liability',
+                    );
+                    const amountColor =
+                      entry.txKind === 'income' || entry.txKind === 'refund'
+                        ? 'text-[#34C759] dark:text-[#30D158]'
+                        : entry.txKind === 'transfer' || entry.txKind === 'adjustment'
+                          ? 'text-[#8E8E93]'
+                          : 'text-[#1D1D1F] dark:text-white';
+                    const signPrefix =
+                      entry.txKind === 'income' || entry.txKind === 'refund'
+                        ? '+'
+                        : entry.txKind === 'expense'
+                          ? '-'
+                          : '';
+
+                    return (
+                      <div key={entry.id}>
+                        <button
+                          type="button"
+                          onClick={() => onEditEntry(entry)}
+                          className="flex w-full items-center gap-3 px-4 py-3 text-left transition active:bg-black/[0.04] dark:active:bg-white/[0.05]"
+                        >
+                          <div
+                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] text-[17px] font-semibold ${avatar.bgCls}`}
+                          >
+                            {avatar.emoji}
+                          </div>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate text-[15px] font-semibold tracking-[-0.01em] text-[#1D1D1F] dark:text-white">
+                                {entry.merchantName}
+                              </span>
+                              {isSplitEntry && (
+                                <span className="shrink-0 rounded-md bg-[#5856D6]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]">
+                                  拆帳
+                                </span>
+                              )}
+                              {entry.originalCurrency !== 'HKD' &&
+                                entry.originalAmountCents !== null && (
+                                  <span className="shrink-0 rounded-md bg-[#007AFF]/10 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-[#007AFF] dark:bg-[#0A84FF]/18 dark:text-[#64D2FF]">
+                                    {formatForeignAmount(
+                                      entry.originalAmountCents,
+                                      entry.originalCurrency,
+                                    )}
+                                  </span>
+                                )}
+                              {entry.receiptKey && (
+                                <span className="shrink-0 text-[11px]" title="附有收據圖片">
+                                  📎
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-0.5 truncate text-[12px] text-[#8E8E93]">
+                              {formatHkTimeOnly(entry.occurredAt)}
+                              {categorySummary ? ` · ${categorySummary}` : ''}
+                              {paymentLine ? ` · ${paymentLine.accountName}` : ''}
+                              {entry.excludeFromBudget ? ' · 不計收支' : ''}
+                            </p>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-1">
+                            <span
+                              className={`text-[15px] font-semibold tabular-nums ${amountColor}`}
+                            >
+                              {hideAmounts
+                                ? 'HK$••••'
+                                : `${signPrefix}${displayHkd(entry.amountCents, false)}`}
+                            </span>
+                            <ChevronRight className="h-4 w-4 text-[#C7C7CC] dark:text-[#48484A]" />
+                          </div>
+                        </button>
+                        {idx < group.items.length - 1 && (
+                          <div className="ml-[64px] border-b border-black/[0.06] dark:border-white/[0.08]" />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

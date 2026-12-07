@@ -1,0 +1,874 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { CalendarDays, ChevronRight, CreditCard, List, Users, Wallet } from 'lucide-react';
+import {
+  getHkDateKey,
+  parseHkdStringToCents,
+  type AccountDto,
+  type DashboardSummaryDto,
+  type JournalEntryDto,
+  type LedgerResponseDto,
+  type TransactionKind,
+} from '@ledgerflow/shared';
+import { AaReceivablesSection } from '../components/AaReceivablesSection';
+import { LedgerAccountsSection } from '../components/ledger/LedgerAccountsSection';
+import { LedgerDialogs, type BatchActionDialog } from '../components/ledger/LedgerDialogs';
+import { LedgerEntryList } from '../components/ledger/LedgerEntryList';
+import { LedgerFilterBar } from '../components/ledger/LedgerFilterBar';
+import { LedgerHeatmap } from '../components/ledger/LedgerHeatmap';
+import { api, type FetchLedgerParams, type RefreshScope } from '../lib/api';
+import { displayHkd } from '../lib/privacy';
+import { useToast } from '../lib/useToast';
+
+interface LedgerPageProps {
+  ledger: LedgerResponseDto | null;
+  summary: DashboardSummaryDto | null;
+  loading: boolean;
+  hideAmounts: boolean;
+  onToggleHideAmounts: () => void;
+  onReconcile: (account: AccountDto) => void;
+  onEditEntry: (entry: JournalEntryDto) => void;
+  onOpenCsvImport?: () => void;
+  onRepayCreditCard?: (accountId: string, amountCents: number) => void;
+  onChanged: (scope?: RefreshScope) => void;
+}
+
+const PAGE_SIZE = 100;
+
+function parseFilterAmountInput(raw: string): {
+  cents: number | undefined;
+  invalid: boolean;
+} {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === '.') {
+    return { cents: undefined, invalid: false };
+  }
+  const normalized = /^\d+\.$/.test(trimmed) ? trimmed.slice(0, -1) : trimmed;
+  try {
+    const cents = parseHkdStringToCents(normalized);
+    if (cents < 0) {
+      return { cents: undefined, invalid: true };
+    }
+    return { cents, invalid: false };
+  } catch {
+    return { cents: undefined, invalid: true };
+  }
+}
+
+export function LedgerPage({
+  ledger,
+  summary,
+  loading,
+  hideAmounts,
+  onReconcile,
+  onEditEntry,
+  onOpenCsvImport,
+  onRepayCreditCard,
+  onChanged,
+}: LedgerPageProps) {
+  const [viewMode, setViewMode] = useState<'list' | 'accounts' | 'heatmap'>('list');
+  const [showAaHistory, setShowAaHistory] = useState(false);
+  const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [pendingDeleteEntry, setPendingDeleteEntry] = useState<JournalEntryDto | null>(null);
+  const [pendingArchiveAccount, setPendingArchiveAccount] = useState<AccountDto | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const { toast, showToast } = useToast(2600);
+
+  // Account management state
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [editingAccount, setEditingAccount] = useState<AccountDto | null>(null);
+  const [manageAccountsMode, setManageAccountsMode] = useState(false);
+  const [showArchivedAccounts, setShowArchivedAccounts] = useState(false);
+  const [accountBusyId, setAccountBusyId] = useState<string | null>(null);
+
+  // Search & multi-filter state (isolated from App.tsx unfiltered ledger)
+  const [searchInput, setSearchInput] = useState('');
+  const [debouncedQ, setDebouncedQ] = useState('');
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [txKindFilter, setTxKindFilter] = useState<'' | TransactionKind>('');
+  const [accountFilter, setAccountFilter] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [budgetFilter, setBudgetFilter] = useState<'all' | 'included' | 'excluded'>('all');
+  const [splitFilter, setSplitFilter] = useState<'all' | 'split' | 'single'>('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [tagFilter, setTagFilter] = useState('');
+  const [minAmountText, setMinAmountText] = useState('');
+  const [maxAmountText, setMaxAmountText] = useState('');
+  const [debouncedMinAmountText, setDebouncedMinAmountText] = useState('');
+  const [debouncedMaxAmountText, setDebouncedMaxAmountText] = useState('');
+  const [hasReceiptFilter, setHasReceiptFilter] = useState<'all' | 'yes' | 'no'>('all');
+  const [pageOffset, setPageOffset] = useState(0);
+
+  const [filteredResult, setFilteredResult] = useState<{
+    entries: JournalEntryDto[];
+    totalCount: number;
+  } | null>(null);
+  const [loadingFilter, setLoadingFilter] = useState(false);
+
+  // Batch management state
+  const [batchMode, setBatchMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [batchDialog, setBatchDialog] = useState<BatchActionDialog>(null);
+  const [batchCategoryId, setBatchCategoryId] = useState('');
+  const [batchAccountId, setBatchAccountId] = useState('');
+  const [batchExcludeBudget, setBatchExcludeBudget] = useState(true);
+  const [batchSubmitting, setBatchSubmitting] = useState(false);
+
+  // Debounce search query
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedQ(searchInput.trim());
+      setPageOffset(0);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
+
+  // Debounce amount range filters
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedMinAmountText(minAmountText);
+      setPageOffset(0);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [minAmountText]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedMaxAmountText(maxAmountText);
+      setPageOffset(0);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [maxAmountText]);
+
+  const parsedAmountRange = useMemo(() => {
+    const minParsed = parseFilterAmountInput(debouncedMinAmountText);
+    const maxParsed = parseFilterAmountInput(debouncedMaxAmountText);
+    const liveMinParsed = parseFilterAmountInput(minAmountText);
+    const liveMaxParsed = parseFilterAmountInput(maxAmountText);
+
+    let rangeError: string | null = null;
+    if (liveMinParsed.invalid || liveMaxParsed.invalid) {
+      rangeError = '請輸入有效非負金額（例如 100 或 120.50）';
+    } else if (
+      liveMinParsed.cents !== undefined &&
+      liveMaxParsed.cents !== undefined &&
+      liveMinParsed.cents > liveMaxParsed.cents
+    ) {
+      rangeError = '最低金額不可高於最高金額';
+    }
+
+    const conflict =
+      minParsed.cents !== undefined &&
+      maxParsed.cents !== undefined &&
+      minParsed.cents > maxParsed.cents;
+
+    return {
+      minAmountCents: conflict ? undefined : minParsed.cents,
+      maxAmountCents: conflict ? undefined : maxParsed.cents,
+      rangeError,
+    };
+  }, [debouncedMinAmountText, debouncedMaxAmountText, minAmountText, maxAmountText]);
+
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (txKindFilter) count += 1;
+    if (accountFilter) count += 1;
+    if (categoryFilter) count += 1;
+    if (budgetFilter !== 'all') count += 1;
+    if (splitFilter !== 'all') count += 1;
+    if (hasReceiptFilter !== 'all') count += 1;
+    if (tagFilter) count += 1;
+    if (parsedAmountRange.minAmountCents !== undefined) count += 1;
+    if (parsedAmountRange.maxAmountCents !== undefined) count += 1;
+    if (dateFrom) count += 1;
+    if (dateTo) count += 1;
+    return count;
+  }, [
+    txKindFilter,
+    accountFilter,
+    categoryFilter,
+    budgetFilter,
+    splitFilter,
+    hasReceiptFilter,
+    tagFilter,
+    parsedAmountRange.minAmountCents,
+    parsedAmountRange.maxAmountCents,
+    dateFrom,
+    dateTo,
+  ]);
+
+  const isFilterActive = Boolean(debouncedQ || activeFilterCount > 0 || pageOffset > 0);
+
+  const buildFilterParams = useCallback((): FetchLedgerParams => {
+    return {
+      q: debouncedQ || undefined,
+      txKind: txKindFilter || undefined,
+      accountId: accountFilter || undefined,
+      categoryId: categoryFilter || undefined,
+      excludeFromBudget:
+        budgetFilter === 'all' ? undefined : budgetFilter === 'excluded',
+      isSplit: splitFilter === 'all' ? undefined : splitFilter === 'split',
+      hasReceipt:
+        hasReceiptFilter === 'all' ? undefined : hasReceiptFilter === 'yes',
+      tag: tagFilter || undefined,
+      minAmountCents: parsedAmountRange.minAmountCents,
+      maxAmountCents: parsedAmountRange.maxAmountCents,
+      dateFrom: dateFrom || undefined,
+      dateTo: dateTo || undefined,
+      limit: PAGE_SIZE,
+      offset: pageOffset,
+    };
+  }, [
+    debouncedQ,
+    txKindFilter,
+    accountFilter,
+    categoryFilter,
+    budgetFilter,
+    splitFilter,
+    hasReceiptFilter,
+    tagFilter,
+    parsedAmountRange.minAmountCents,
+    parsedAmountRange.maxAmountCents,
+    dateFrom,
+    dateTo,
+    pageOffset,
+  ]);
+
+  const loadFilteredLedger = useCallback(async () => {
+    if (!isFilterActive) {
+      setFilteredResult(null);
+      return;
+    }
+    setLoadingFilter(true);
+    setError(null);
+    try {
+      const res = await api.fetchLedger(buildFilterParams());
+      setFilteredResult({ entries: res.entries, totalCount: res.totalCount });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '搜尋篩選交易失敗');
+    } finally {
+      setLoadingFilter(false);
+    }
+  }, [isFilterActive, buildFilterParams]);
+
+  // Refresh isolated filtered list whenever filters change OR parent unfiltered ledger refreshes
+  useEffect(() => {
+    void loadFilteredLedger();
+  }, [loadFilteredLedger, ledger]);
+
+  const displayedEntries = useMemo(() => {
+    if (viewMode === 'heatmap') {
+      const all = ledger?.entries ?? [];
+      if (selectedDateKey) {
+        return all.filter((e) => getHkDateKey(e.occurredAt) === selectedDateKey);
+      }
+      return all;
+    }
+    if (isFilterActive && filteredResult) {
+      return filteredResult.entries;
+    }
+    return ledger?.entries ?? [];
+  }, [viewMode, selectedDateKey, isFilterActive, filteredResult, ledger?.entries]);
+
+  const displayedTotalCount = useMemo(() => {
+    if (viewMode === 'heatmap') return displayedEntries.length;
+    if (isFilterActive && filteredResult) return filteredResult.totalCount;
+    return ledger?.totalCount ?? ledger?.entries.length ?? 0;
+  }, [viewMode, displayedEntries.length, isFilterActive, filteredResult, ledger]);
+
+  const activePaymentAccounts = useMemo(() => {
+    if (!ledger) return [];
+    return [...ledger.assetAccounts, ...ledger.liabilityAccounts].sort(
+      (a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0),
+    );
+  }, [ledger]);
+
+  const archivedAccounts = ledger?.archivedAccounts ?? [];
+
+  const selectedEntries = useMemo(() => {
+    const idSet = new Set(selectedIds);
+    return displayedEntries.filter((e) => idSet.has(e.id));
+  }, [displayedEntries, selectedIds]);
+
+  const batchConstraints = useMemo(() => {
+    const hasAdjustment = selectedEntries.some((e) => e.txKind === 'adjustment');
+    const hasSplit = selectedEntries.some(
+      (e) => e.isSplit || e.lines.filter((l) => l.accountKind === 'expense').length >= 2,
+    );
+    const hasNonExpenseRefund = selectedEntries.some(
+      (e) => e.txKind !== 'expense' && e.txKind !== 'refund',
+    );
+    const requiresAssetForAccountChange = selectedEntries.some(
+      (e) => e.txKind === 'transfer' || e.txKind === 'income',
+    );
+    return {
+      hasAdjustment,
+      hasSplit,
+      hasNonExpenseRefund,
+      requiresAssetForAccountChange,
+    };
+  }, [selectedEntries]);
+
+  if (loading && !ledger) {
+    return (
+      <div className="space-y-4">
+        <div className="h-32 animate-pulse rounded-[20px] bg-black/5 dark:bg-white/10" />
+        <div className="h-64 animate-pulse rounded-[20px] bg-black/5 dark:bg-white/10" />
+      </div>
+    );
+  }
+
+  if (!ledger) return null;
+
+  function resetAllFilters() {
+    setSearchInput('');
+    setDebouncedQ('');
+    setTxKindFilter('');
+    setAccountFilter('');
+    setCategoryFilter('');
+    setBudgetFilter('all');
+    setSplitFilter('all');
+    setHasReceiptFilter('all');
+    setTagFilter('');
+    setMinAmountText('');
+    setMaxAmountText('');
+    setDebouncedMinAmountText('');
+    setDebouncedMaxAmountText('');
+    setDateFrom('');
+    setDateTo('');
+    setPageOffset(0);
+  }
+
+  async function confirmDeleteEntry() {
+    if (!pendingDeleteEntry) return;
+    const entry = pendingDeleteEntry;
+    setDeletingId(entry.id);
+    setError(null);
+    try {
+      await api.deleteTransaction(entry.id);
+      setPendingDeleteEntry(null);
+      onChanged('transactions');
+      showToast('已刪除交易並原子回滾餘額');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '刪除失敗');
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  async function handleReorderAccount(index: number, direction: -1 | 1) {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= activePaymentAccounts.length) return;
+
+    const nextList = [...activePaymentAccounts];
+    const [moved] = nextList.splice(index, 1);
+    if (!moved) return;
+    nextList.splice(targetIdx, 0, moved);
+
+    setAccountBusyId(moved.id);
+    setError(null);
+    try {
+      await api.reorderAccounts(nextList.map((a) => a.id));
+      onChanged('accounts');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '調整帳戶排序失敗');
+    } finally {
+      setAccountBusyId(null);
+    }
+  }
+
+  async function handleArchiveAccount(acc: AccountDto, archive: boolean) {
+    if (archive) {
+      setPendingArchiveAccount(acc);
+      return;
+    }
+    setAccountBusyId(acc.id);
+    setError(null);
+    try {
+      await api.updateAccount(acc.id, { isActive: true });
+      onChanged('accounts');
+      showToast(`已解除封存「${acc.name}」`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '更新帳戶狀態失敗');
+    } finally {
+      setAccountBusyId(null);
+    }
+  }
+
+  async function confirmArchiveAccount() {
+    if (!pendingArchiveAccount) return;
+    const acc = pendingArchiveAccount;
+    setAccountBusyId(acc.id);
+    setError(null);
+    try {
+      await api.updateAccount(acc.id, { isActive: false });
+      setPendingArchiveAccount(null);
+      onChanged('accounts');
+      showToast(`已封存「${acc.name}」`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '更新帳戶狀態失敗');
+    } finally {
+      setAccountBusyId(null);
+    }
+  }
+
+  function toggleSelectEntry(id: string) {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  }
+
+  function handleSelectAllDisplayed() {
+    if (selectedIds.length === displayedEntries.length && displayedEntries.length > 0) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(displayedEntries.map((e) => e.id));
+    }
+  }
+
+  function openBatchDialog(type: NonNullable<BatchActionDialog>['type']) {
+    setError(null);
+    if (type === 'category') {
+      const firstCat =
+        ledger?.expenseAccounts.find((a) => a.name !== '待分類')?.id ??
+        ledger?.expenseAccounts[0]?.id ??
+        '';
+      setBatchCategoryId(firstCat);
+    } else if (type === 'account') {
+      const candidates = batchConstraints.requiresAssetForAccountChange
+        ? ledger?.assetAccounts ?? []
+        : activePaymentAccounts;
+      setBatchAccountId(candidates[0]?.id ?? '');
+    } else if (type === 'budget') {
+      setBatchExcludeBudget(true);
+    }
+    setBatchDialog({ type });
+  }
+
+  async function executeBatchAction() {
+    if (!batchDialog || selectedIds.length === 0) return;
+    setError(null);
+    setBatchSubmitting(true);
+
+    try {
+      if (batchDialog.type === 'delete') {
+        await api.batchTransactions({ action: 'delete', entryIds: selectedIds });
+        showToast(`已批量刪除 ${selectedIds.length} 筆交易並原子回滾餘額`);
+      } else if (batchDialog.type === 'category') {
+        if (!batchCategoryId) {
+          throw new Error('請選擇目標分類');
+        }
+        await api.batchTransactions({
+          action: 'update',
+          entryIds: selectedIds,
+          updates: { expenseAccountId: batchCategoryId },
+        });
+        showToast(`已批量修改 ${selectedIds.length} 筆交易分類`);
+      } else if (batchDialog.type === 'budget') {
+        await api.batchTransactions({
+          action: 'update',
+          entryIds: selectedIds,
+          updates: { excludeFromBudget: batchExcludeBudget },
+        });
+        showToast(
+          `已將 ${selectedIds.length} 筆交易設為「${batchExcludeBudget ? '不計收支' : '計入收支'}」`,
+        );
+      } else if (batchDialog.type === 'account') {
+        if (!batchAccountId) {
+          throw new Error('請選擇目標帳戶');
+        }
+        await api.batchTransactions({
+          action: 'update',
+          entryIds: selectedIds,
+          updates: { accountId: batchAccountId },
+        });
+        showToast(`已批量更換 ${selectedIds.length} 筆交易帳戶`);
+      }
+
+      setBatchDialog(null);
+      setSelectedIds([]);
+      setBatchMode(false);
+      onChanged('transactions');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '批量操作失敗');
+    } finally {
+      setBatchSubmitting(false);
+    }
+  }
+
+  const batchAccountCandidates = batchConstraints.requiresAssetForAccountChange
+    ? ledger.assetAccounts
+    : activePaymentAccounts;
+
+  const openAaCount = summary?.aaReceivables?.length ?? 0;
+
+  return (
+    <div className="space-y-4">
+      {toast && (
+        <div className="rounded-xl bg-[#34C759] px-4 py-2.5 text-xs font-semibold text-white shadow-sm dark:bg-[#30D158]">
+          {toast}
+        </div>
+      )}
+
+      {/* iOS Segmented Control：流水 ｜ 帳戶 ｜ 日曆 */}
+      <div className="ios-segmented grid grid-cols-3">
+        <button
+          type="button"
+          onClick={() => {
+            setViewMode('list');
+            setSelectedDateKey(null);
+          }}
+          className={`inline-flex items-center justify-center gap-1.5 py-1.5 text-[12px] font-semibold transition ${
+            viewMode === 'list'
+              ? 'ios-segmented-item-active'
+              : 'text-[#6E6E73] dark:text-[#98989D]'
+          }`}
+        >
+          <List className="h-3.5 w-3.5" />
+          流水
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setViewMode('accounts');
+            setSelectedDateKey(null);
+            setBatchMode(false);
+            setSelectedIds([]);
+          }}
+          className={`inline-flex items-center justify-center gap-1.5 py-1.5 text-[12px] font-semibold transition ${
+            viewMode === 'accounts'
+              ? 'ios-segmented-item-active'
+              : 'text-[#6E6E73] dark:text-[#98989D]'
+          }`}
+        >
+          <Wallet className="h-3.5 w-3.5" />
+          帳戶
+          {openAaCount > 0 && (
+            <span className="h-1.5 w-1.5 rounded-full bg-[#FF9500] dark:bg-[#FF9F0A]" />
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setViewMode('heatmap');
+            setBatchMode(false);
+            setSelectedIds([]);
+          }}
+          className={`inline-flex items-center justify-center gap-1.5 py-1.5 text-[12px] font-semibold transition ${
+            viewMode === 'heatmap'
+              ? 'ios-segmented-item-active'
+              : 'text-[#6E6E73] dark:text-[#98989D]'
+          }`}
+        >
+          <CalendarDays className="h-3.5 w-3.5" />
+          日曆
+        </button>
+      </div>
+
+      {/* 流水頁頂部：精簡一行淨資產摘要（點擊直達「帳戶」分頁） */}
+      {viewMode === 'list' && (
+        <button
+          type="button"
+          onClick={() => {
+            setViewMode('accounts');
+            setSelectedDateKey(null);
+            setBatchMode(false);
+            setSelectedIds([]);
+          }}
+          className="ios-card flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition active:scale-[0.99]"
+        >
+          <div className="min-w-0">
+            <p className="text-[11px] font-medium text-[#8E8E93]">淨流動資產</p>
+            <p className="mt-0.5 text-[20px] font-bold leading-tight tracking-[-0.02em] tabular-nums text-[#1D1D1F] dark:text-white">
+              {displayHkd(ledger.netWorthCents, hideAmounts)}
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <div className="text-right text-[11px] tabular-nums">
+              <p className="text-[#6E6E73] dark:text-[#98989D]">
+                流動{' '}
+                <strong className="font-semibold text-[#1D1D1F] dark:text-white">
+                  {displayHkd(ledger.liquidAssetsCents, hideAmounts, {
+                    showPrefix: false,
+                    hideZeroCents: true,
+                  })}
+                </strong>
+              </p>
+              <p
+                className={
+                  ledger.creditDebtCents > 0
+                    ? 'text-[#FF3B30] dark:text-[#FF453A]'
+                    : 'text-[#8E8E93]'
+                }
+              >
+                卡數{' '}
+                <strong className="font-semibold">
+                  {displayHkd(ledger.creditDebtCents, hideAmounts, {
+                    showPrefix: false,
+                    hideZeroCents: true,
+                  })}
+                </strong>
+              </p>
+            </div>
+            <ChevronRight className="h-4 w-4 text-[#C7C7CC] dark:text-[#48484A]" />
+          </div>
+        </button>
+      )}
+
+      {/* 帳戶頁：完整 Apple Card 淨資產主卡 ＋ 帳戶清單 ＋ AA 追數 */}
+      {viewMode === 'accounts' && (
+        <>
+          <section className="apple-card-hero p-5">
+            <div>
+              <p className="text-[13px] font-semibold text-[#6E6E73] dark:text-[#98989D]">
+                淨流動資產
+              </p>
+              <p className="mt-1 text-[30px] font-bold leading-tight tracking-[-0.03em] tabular-nums text-[#1D1D1F] dark:text-white">
+                {displayHkd(ledger.netWorthCents, hideAmounts)}
+              </p>
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 gap-3 border-t border-black/[0.06] pt-3.5 dark:border-white/[0.08]">
+              <div>
+                <div className="flex items-center gap-1 text-[11px] font-medium text-[#8E8E93]">
+                  <Wallet className="h-3 w-3 text-[#34C759] dark:text-[#30D158]" />
+                  流動資產
+                </div>
+                <p className="mt-0.5 text-[15px] font-semibold tabular-nums text-[#1D1D1F] dark:text-white">
+                  {displayHkd(ledger.liquidAssetsCents, hideAmounts)}
+                </p>
+              </div>
+              <div className="border-l border-black/[0.06] pl-3 dark:border-white/[0.08]">
+                <div className="flex items-center gap-1 text-[11px] font-medium text-[#8E8E93]">
+                  <CreditCard className="h-3 w-3 text-[#FF3B30] dark:text-[#FF453A]" />
+                  未還卡數
+                </div>
+                <p
+                  className={`mt-0.5 text-[15px] font-semibold tabular-nums ${
+                    ledger.creditDebtCents > 0
+                      ? 'text-[#FF3B30] dark:text-[#FF453A]'
+                      : 'text-[#1D1D1F] dark:text-white'
+                  }`}
+                >
+                  {displayHkd(ledger.creditDebtCents, hideAmounts)}
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <LedgerAccountsSection
+            activePaymentAccounts={activePaymentAccounts}
+            archivedAccounts={archivedAccounts}
+            manageAccountsMode={manageAccountsMode}
+            showArchivedAccounts={showArchivedAccounts}
+            accountBusyId={accountBusyId}
+            hideAmounts={hideAmounts}
+            onToggleManageMode={() => setManageAccountsMode((v) => !v)}
+            onToggleShowArchived={() => setShowArchivedAccounts((v) => !v)}
+            onAddAccount={() => {
+              setEditingAccount(null);
+              setAccountModalOpen(true);
+            }}
+            onEditAccount={(acc) => {
+              setEditingAccount(acc);
+              setAccountModalOpen(true);
+            }}
+            onReconcile={onReconcile}
+            onRepayCreditCard={onRepayCreditCard}
+            onReorderAccount={(idx, dir) => void handleReorderAccount(idx, dir)}
+            onArchiveAccount={(acc, archive) => void handleArchiveAccount(acc, archive)}
+          />
+
+          {openAaCount > 0 || showAaHistory ? (
+            <AaReceivablesSection
+              receivables={summary?.aaReceivables ?? []}
+              totalPendingCents={summary?.aaReceivablesSummary?.totalPendingCents ?? 0}
+              paymentAccounts={activePaymentAccounts}
+              hideAmounts={hideAmounts}
+              showSettledToggle={true}
+              onChanged={() => onChanged('transactions')}
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowAaHistory(true)}
+              className="ios-card flex w-full items-center justify-between px-4 py-3 text-left transition active:scale-[0.99]"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-[#FF9500]/12 text-[#FF9500] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]">
+                  <Users className="h-4 w-4" />
+                </div>
+                <div>
+                  <p className="text-[14px] font-semibold text-[#1D1D1F] dark:text-white">
+                    AA 待收款清單
+                  </p>
+                  <p className="text-[11px] text-[#8E8E93]">目前沒有未結清項目 · 點擊查閱紀錄</p>
+                </div>
+              </div>
+              <ChevronRight className="h-4 w-4 text-[#C7C7CC] dark:text-[#48484A]" />
+            </button>
+          )}
+        </>
+      )}
+
+      {viewMode === 'heatmap' && (
+        <LedgerHeatmap
+          summary={summary}
+          entries={ledger.entries}
+          selectedDateKey={selectedDateKey}
+          hideAmounts={hideAmounts}
+          onSelectDateKey={setSelectedDateKey}
+        />
+      )}
+
+      {error && (
+        <div className="rounded-xl bg-[#FF3B30]/12 px-3.5 py-2.5 text-xs font-medium text-[#FF3B30] dark:bg-[#FF453A]/18 dark:text-[#FF453A]">
+          {error}
+        </div>
+      )}
+
+      {viewMode === 'list' && (
+        <LedgerFilterBar
+          searchInput={searchInput}
+          onSearchInputChange={setSearchInput}
+          onSearchSubmit={() => {
+            setDebouncedQ(searchInput.trim());
+            setPageOffset(0);
+          }}
+          onClearSearch={() => {
+            setSearchInput('');
+            setDebouncedQ('');
+            setPageOffset(0);
+          }}
+          filterOpen={filterOpen}
+          onToggleFilterOpen={() => setFilterOpen((v) => !v)}
+          activeFilterCount={activeFilterCount}
+          isFilterActive={isFilterActive}
+          txKindFilter={txKindFilter}
+          onTxKindFilterChange={(v) => {
+            setTxKindFilter(v);
+            setPageOffset(0);
+          }}
+          accountFilter={accountFilter}
+          onAccountFilterChange={(v) => {
+            setAccountFilter(v);
+            setPageOffset(0);
+          }}
+          categoryFilter={categoryFilter}
+          onCategoryFilterChange={(v) => {
+            setCategoryFilter(v);
+            setPageOffset(0);
+          }}
+          budgetFilter={budgetFilter}
+          onBudgetFilterChange={(v) => {
+            setBudgetFilter(v);
+            setPageOffset(0);
+          }}
+          splitFilter={splitFilter}
+          onSplitFilterChange={(v) => {
+            setSplitFilter(v);
+            setPageOffset(0);
+          }}
+          dateFrom={dateFrom}
+          onDateFromChange={(v) => {
+            setDateFrom(v);
+            setPageOffset(0);
+          }}
+          dateTo={dateTo}
+          onDateToChange={(v) => {
+            setDateTo(v);
+            setPageOffset(0);
+          }}
+          tagFilter={tagFilter}
+          onTagFilterChange={(v) => {
+            setTagFilter(v);
+            setPageOffset(0);
+          }}
+          minAmountText={minAmountText}
+          onMinAmountTextChange={setMinAmountText}
+          maxAmountText={maxAmountText}
+          onMaxAmountTextChange={setMaxAmountText}
+          hasReceiptFilter={hasReceiptFilter}
+          onHasReceiptFilterChange={(v) => {
+            setHasReceiptFilter(v);
+            setPageOffset(0);
+          }}
+          availableTags={ledger.availableTags ?? []}
+          amountRangeError={parsedAmountRange.rangeError}
+          onResetAllFilters={resetAllFilters}
+          activePaymentAccounts={activePaymentAccounts}
+          archivedAccounts={archivedAccounts}
+          expenseAccounts={ledger.expenseAccounts}
+        />
+      )}
+
+      {viewMode !== 'accounts' && (
+        <LedgerEntryList
+          viewMode={viewMode}
+          selectedDateKey={selectedDateKey}
+          displayedEntries={displayedEntries}
+          displayedTotalCount={displayedTotalCount}
+          expenseAccounts={ledger.expenseAccounts}
+          loadingFilter={loadingFilter}
+          isFilterActive={isFilterActive}
+          hideAmounts={hideAmounts}
+          pageOffset={pageOffset}
+          pageSize={PAGE_SIZE}
+          onChangePageOffset={setPageOffset}
+          onOpenCsvImport={onOpenCsvImport}
+          batchMode={batchMode}
+          onToggleBatchMode={() => {
+            setBatchMode((v) => !v);
+            setSelectedIds([]);
+            setBatchDialog(null);
+          }}
+          selectedIds={selectedIds}
+          onToggleSelectEntry={toggleSelectEntry}
+          onSelectAllDisplayed={handleSelectAllDisplayed}
+          onClearSelection={() => setSelectedIds([])}
+          batchConstraints={batchConstraints}
+          onOpenBatchDialog={openBatchDialog}
+          expandedId={expandedId}
+          onToggleExpandedId={(id) => setExpandedId((prev) => (prev === id ? null : id))}
+          deletingId={deletingId}
+          onEditEntry={onEditEntry}
+          onDeleteEntry={(entry) => setPendingDeleteEntry(entry)}
+        />
+      )}
+
+      <LedgerDialogs
+        accountModalOpen={accountModalOpen}
+        editingAccount={editingAccount}
+        onCloseAccountModal={() => setAccountModalOpen(false)}
+        onAccountSaved={() => {
+          onChanged('accounts');
+          showToast(editingAccount ? '已更新帳戶設定' : '已建立新帳戶');
+        }}
+        batchDialog={batchDialog}
+        selectedCount={selectedIds.length}
+        batchCategoryId={batchCategoryId}
+        onChangeBatchCategoryId={setBatchCategoryId}
+        batchExcludeBudget={batchExcludeBudget}
+        onChangeBatchExcludeBudget={setBatchExcludeBudget}
+        batchAccountId={batchAccountId}
+        onChangeBatchAccountId={setBatchAccountId}
+        batchAccountCandidates={batchAccountCandidates}
+        requiresAssetForAccountChange={batchConstraints.requiresAssetForAccountChange}
+        expenseAccounts={ledger.expenseAccounts}
+        batchSubmitting={batchSubmitting}
+        onCloseBatchDialog={() => setBatchDialog(null)}
+        onExecuteBatchAction={() => void executeBatchAction()}
+        pendingDeleteEntry={pendingDeleteEntry}
+        deletingId={deletingId}
+        onCloseDeleteDialog={() => setPendingDeleteEntry(null)}
+        onConfirmDeleteEntry={() => void confirmDeleteEntry()}
+        pendingArchiveAccount={pendingArchiveAccount}
+        accountBusyId={accountBusyId}
+        onCloseArchiveDialog={() => setPendingArchiveAccount(null)}
+        onConfirmArchiveAccount={() => void confirmArchiveAccount()}
+      />
+    </div>
+  );
+}

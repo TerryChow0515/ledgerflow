@@ -1,0 +1,1897 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BookmarkPlus,
+  Calendar,
+  Camera,
+  Delete,
+  FileText,
+  Mic,
+  MicOff,
+  Plus,
+  Repeat,
+  Sparkles,
+  Split,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  convertForeignCentsToHkdCents,
+  DEFAULT_FX_RATES_TO_HKD,
+  formatHkd,
+  fromHkDateTimeLocalValue,
+  getCurrencyInfo,
+  normalizeTags,
+  parseHkdStringToCents,
+  resolveCategoryIcon,
+  SUPPORTED_CURRENCIES,
+  toHkDateTimeLocalValue,
+  type AaReceivableInlineInput,
+  type AccountDto,
+  type AiTransactionDraftItemDto,
+  type EnvelopeDto,
+  type ManualTransactionInput,
+  type QuickTemplateDto,
+  type ReceiptOcrDraftDto,
+} from '@ledgerflow/shared';
+import { ApiClientError, api } from '../lib/api';
+import { evaluateCalculatorExpression, hasCalculatorOperator } from '../lib/calculator';
+import { compressReceiptImage } from '../lib/image';
+import { captureReceiptNativeFile, isNativeApp, triggerHaptic } from '../lib/native';
+import { deletePendingReceiptBlob, savePendingReceiptBlob } from '../lib/offline-db';
+import {
+  createClientDedupeKey,
+  enqueueOfflineTransaction,
+  type OfflineQueueItem,
+} from '../lib/offline-queue';
+import { useToast } from '../lib/useToast';
+import { parseCantoneseVoiceInput } from '../lib/voice';
+import { ModalSheet } from './ModalSheet';
+import { ReceiptOcrPreview } from './ReceiptOcrPreview';
+import { TagInput } from './TagInput';
+import {
+  createAaDraftRow,
+  QuickEntryAaSection,
+  type AaDraftRow,
+} from './quick-entry/QuickEntryAaSection';
+
+type EntryTabKind = 'expense' | 'transfer' | 'refund' | 'income';
+type DatePreset = 'today' | 'yesterday' | 'custom';
+
+interface SplitRowDraft {
+  id: string;
+  expenseAccountId: string;
+  amountStr: string;
+  note: string;
+}
+
+interface QuickEntryModalProps {
+  open: boolean;
+  onClose: () => void;
+  onSuccess: () => void;
+  assetAccounts: AccountDto[];
+  liabilityAccounts: AccountDto[];
+  expenseAccounts: AccountDto[];
+  revenueAccounts: AccountDto[];
+  envelopes: EnvelopeDto[];
+  templates?: QuickTemplateDto[];
+  onTemplatesChanged?: () => void;
+  initialDraft?: AiTransactionDraftItemDto | null;
+  availableTags?: string[];
+  onQueuedOffline?: (item: OfflineQueueItem) => void;
+}
+
+const LAST_ACCOUNT_STORAGE_KEY = 'ledgerflow-last-account-id';
+
+const TABS: Array<{ kind: EntryTabKind; label: string }> = [
+  { kind: 'expense', label: '支出' },
+  { kind: 'transfer', label: '轉帳還卡數' },
+  { kind: 'refund', label: 'AA 退款' },
+  { kind: 'income', label: '收入' },
+];
+
+const KEYPAD_ROWS: string[][] = [
+  ['7', '8', '9', '÷'],
+  ['4', '5', '6', '×'],
+  ['1', '2', '3', '-'],
+  ['00', '0', '.', '+'],
+];
+
+function readSavedLastAccountId(): string | null {
+  try {
+    return window.localStorage.getItem(LAST_ACCOUNT_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function saveLastAccountId(id: string): void {
+  if (!id) return;
+  try {
+    window.localStorage.setItem(LAST_ACCOUNT_STORAGE_KEY, id);
+  } catch {
+    // 忽略隱私瀏覽模式儲存失敗
+  }
+}
+
+function centsToInputStr(cents: number): string {
+  const abs = Math.abs(Math.trunc(cents));
+  const major = Math.floor(abs / 100);
+  const minor = abs % 100;
+  return minor === 0 ? String(major) : `${major}.${String(minor).padStart(2, '0')}`;
+}
+
+function makeSplitDraftId(): string {
+  return `sp_${Math.random().toString(36).slice(2, 9)}`;
+}
+
+export function QuickEntryModal({
+  open,
+  onClose,
+  onSuccess,
+  assetAccounts,
+  liabilityAccounts,
+  expenseAccounts,
+  revenueAccounts,
+  envelopes,
+  templates = [],
+  onTemplatesChanged,
+  initialDraft = null,
+  availableTags = [],
+  onQueuedOffline,
+}: QuickEntryModalProps) {
+  const [txKind, setTxKind] = useState<EntryTabKind>('expense');
+  const [expr, setExpr] = useState('');
+  const [merchantName, setMerchantName] = useState('');
+  const [note, setNote] = useState('');
+  const [showNoteInput, setShowNoteInput] = useState(false);
+  const [accountId, setAccountId] = useState('');
+  const [counterAccountId, setCounterAccountId] = useState('');
+  const [expenseAccountId, setExpenseAccountId] = useState('');
+  const [includeInBudget, setIncludeInBudget] = useState(true);
+  const [continuousMode, setContinuousMode] = useState(false);
+
+  const [datePreset, setDatePreset] = useState<DatePreset>('today');
+  const [customDateTimeLocal, setCustomDateTimeLocal] = useState('');
+
+  // 外幣與即時匯率狀態
+  const [currency, setCurrency] = useState<string>('HKD');
+  const [fxRates, setFxRates] = useState<Record<string, number>>(DEFAULT_FX_RATES_TO_HKD);
+  const [fxRateText, setFxRateText] = useState<string>('1');
+  const fxLoadedRef = useRef(false);
+
+  // 收據圖片與 AI 讀單狀態
+  const [receiptKey, setReceiptKey] = useState<string | null>(null);
+  const [pendingReceiptLocalId, setPendingReceiptLocalId] = useState<string | null>(null);
+  const [receiptPreviewUrl, setReceiptPreviewUrl] = useState<string | null>(null);
+  const [uploadingReceipt, setUploadingReceipt] = useState(false);
+  const [parsingOcr, setParsingOcr] = useState(false);
+  const [ocrDraft, setOcrDraft] = useState<ReceiptOcrDraftDto | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const ocrFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // 拆帳狀態
+  const [splitMode, setSplitMode] = useState(false);
+  const [splitRows, setSplitRows] = useState<SplitRowDraft[]>([]);
+
+  // v1.6: 標籤與 AA 待收款草稿狀態
+  const [tags, setTags] = useState<string[]>([]);
+  const [aaOpen, setAaOpen] = useState(false);
+  const [aaDraftRows, setAaDraftRows] = useState<AaDraftRow[]>([]);
+
+  const [submitting, setSubmitting] = useState(false);
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const [listening, setListening] = useState(false);
+  const { toast, showToast: showBriefToast, clearToast } = useToast(2200);
+  const [error, setError] = useState<string | null>(null);
+
+  const longPressTimer = useRef<number | null>(null);
+  const didLongPress = useRef(false);
+  const recognitionRef = useRef<any>(null);
+
+  const paymentAccounts = useMemo(
+    () => [...assetAccounts, ...liabilityAccounts],
+    [assetAccounts, liabilityAccounts],
+  );
+  const visibleExpenseAccounts = useMemo(
+    () => expenseAccounts.filter((a) => a.name !== '待分類'),
+    [expenseAccounts],
+  );
+
+  const iconByAccountId = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const env of envelopes) {
+      map.set(env.expenseAccountId, env.icon);
+    }
+    return map;
+  }, [envelopes]);
+
+  // 自動釋放暫存收據預覽 ObjectURL（替換、移除或元件卸載時）
+  useEffect(() => {
+    const currentUrl = receiptPreviewUrl;
+    return () => {
+      if (currentUrl) {
+        URL.revokeObjectURL(currentUrl);
+      }
+    };
+  }, [receiptPreviewUrl]);
+
+  // (a) 開啟彈窗時重設或套用 AI 草稿
+  useEffect(() => {
+    if (!open) {
+      recognitionRef.current?.stop?.();
+      setListening(false);
+      return;
+    }
+
+    setError(null);
+    clearToast();
+    setOcrDraft(null);
+    setParsingOcr(false);
+    setReceiptKey(null);
+    setReceiptPreviewUrl(null);
+
+    if (initialDraft) {
+      const draftCurrency = initialDraft.originalCurrency || 'HKD';
+      const draftIsForeign = draftCurrency !== 'HKD';
+      const draftInputCents =
+        draftIsForeign && initialDraft.originalAmountCents && initialDraft.originalAmountCents > 0
+          ? initialDraft.originalAmountCents
+          : initialDraft.amountCents;
+      const draftSplits = Array.isArray(initialDraft.splits) ? initialDraft.splits : [];
+      const hasDraftSplits =
+        !draftIsForeign &&
+        draftSplits.length >= 2 &&
+        (initialDraft.txKind === 'expense' || initialDraft.txKind === 'refund');
+
+      setTxKind(initialDraft.txKind);
+      setCurrency(draftCurrency);
+      setFxRateText(
+        draftIsForeign
+          ? String(
+              initialDraft.fxRate > 0
+                ? initialDraft.fxRate
+                : getCurrencyInfo(draftCurrency).defaultRateToHkd,
+            )
+          : '1',
+      );
+      setExpr(draftInputCents > 0 ? centsToInputStr(draftInputCents) : '');
+      setMerchantName(initialDraft.merchantName || '');
+      setNote(initialDraft.note ?? '');
+      setShowNoteInput(Boolean(initialDraft.note));
+      setIncludeInBudget(!initialDraft.excludeFromBudget);
+      setDatePreset('custom');
+      setCustomDateTimeLocal(
+        toHkDateTimeLocalValue(initialDraft.occurredAt || new Date().toISOString()),
+      );
+      setAccountId(initialDraft.accountId || '');
+      setCounterAccountId(initialDraft.counterAccountId ?? '');
+      setExpenseAccountId(initialDraft.expenseAccountId ?? '');
+      setTags(normalizeTags(initialDraft.tags));
+      setAaOpen(false);
+      setAaDraftRows([]);
+
+      if (hasDraftSplits) {
+        setSplitMode(true);
+        setSplitRows(
+          draftSplits.map((s) => ({
+            id: makeSplitDraftId(),
+            expenseAccountId: s.expenseAccountId,
+            amountStr: centsToInputStr(s.amountCents),
+            note: s.note ?? '',
+          })),
+        );
+      } else {
+        setSplitMode(false);
+        setSplitRows([]);
+      }
+      return;
+    }
+
+    setTxKind('expense');
+    setExpr('');
+    setMerchantName('');
+    setNote('');
+    setShowNoteInput(false);
+    setIncludeInBudget(true);
+    setDatePreset('today');
+    setCustomDateTimeLocal(toHkDateTimeLocalValue(new Date().toISOString()));
+    setCurrency('HKD');
+    setFxRateText('1');
+    setSplitMode(false);
+    setSplitRows([]);
+    setTags([]);
+    setAaOpen(false);
+    setAaDraftRows([]);
+    setAccountId('');
+    setCounterAccountId('');
+    setExpenseAccountId('');
+  }, [open, initialDraft, clearToast]);
+
+  function handleSwitchTxKind(nextKind: EntryTabKind) {
+    if (nextKind === txKind) return;
+    setTxKind(nextKind);
+    setError(null);
+    clearToast();
+    setOcrDraft(null);
+    setExpr('');
+    setMerchantName('');
+    setNote('');
+    setShowNoteInput(false);
+    setIncludeInBudget(true);
+    setDatePreset('today');
+    setCustomDateTimeLocal(toHkDateTimeLocalValue(new Date().toISOString()));
+    setCurrency('HKD');
+    setFxRateText('1');
+    setSplitMode(false);
+    setSplitRows([]);
+    setTags([]);
+    setAaOpen(false);
+    setAaDraftRows([]);
+    setAccountId('');
+    setCounterAccountId('');
+    setExpenseAccountId('');
+  }
+
+  // (b) 當帳戶／分類資料非同步載入後，僅針對仍為空字串 '' 的預設欄位進行回填，避免覆寫使用者在連續記帳模式下的輸入
+  useEffect(() => {
+    if (!open) return;
+
+    const savedId = readSavedLastAccountId();
+    const allPayment = [...assetAccounts, ...liabilityAccounts];
+    const nonPendingExpenses = expenseAccounts.filter((a) => a.name !== '待分類');
+    const firstAsset = assetAccounts[0]?.id ?? '';
+    const firstLiability = liabilityAccounts[0]?.id ?? '';
+    const firstExpense = nonPendingExpenses[0]?.id ?? expenseAccounts[0]?.id ?? '';
+
+    const hasSavedInPayment = Boolean(savedId && allPayment.some((a) => a.id === savedId));
+    const hasSavedInAsset = Boolean(savedId && assetAccounts.some((a) => a.id === savedId));
+
+    if (txKind === 'expense') {
+      const defaultAcc = hasSavedInPayment ? savedId! : firstAsset || firstLiability;
+      if (defaultAcc) setAccountId((prev) => (prev === '' ? defaultAcc : prev));
+      if (firstExpense) setExpenseAccountId((prev) => (prev === '' ? firstExpense : prev));
+    } else if (txKind === 'transfer') {
+      const nextFrom = hasSavedInAsset ? savedId! : firstAsset;
+      if (nextFrom) setAccountId((prev) => (prev === '' ? nextFrom : prev));
+      const nextTo =
+        allPayment.find((a) => a.id !== nextFrom && a.kind === 'liability')?.id ??
+        allPayment.find((a) => a.id !== nextFrom)?.id ??
+        '';
+      if (nextTo) setCounterAccountId((prev) => (prev === '' ? nextTo : prev));
+    } else if (txKind === 'refund') {
+      const defaultRefundAcc =
+        assetAccounts.find((a) => a.name.toLowerCase().includes('payme'))?.id ??
+        (hasSavedInPayment ? savedId! : firstAsset);
+      if (defaultRefundAcc) setAccountId((prev) => (prev === '' ? defaultRefundAcc : prev));
+      if (firstExpense) setExpenseAccountId((prev) => (prev === '' ? firstExpense : prev));
+    } else {
+      const defaultIncomeAcc = hasSavedInAsset ? savedId! : firstAsset;
+      if (defaultIncomeAcc) setAccountId((prev) => (prev === '' ? defaultIncomeAcc : prev));
+    }
+  }, [open, txKind, assetAccounts, liabilityAccounts, expenseAccounts]);
+
+  // 切換至外幣時才惰性拉取最新參考匯率（避免平時多打請求）
+  async function handleCurrencyChange(nextCode: string) {
+    setCurrency(nextCode);
+    setError(null);
+    if (nextCode === 'HKD') {
+      setFxRateText('1');
+      return;
+    }
+    setSplitMode(false); // 外幣模式使用單一分類更清晰
+    const initialRate = fxRates[nextCode] ?? getCurrencyInfo(nextCode).defaultRateToHkd;
+    setFxRateText(String(initialRate));
+
+    if (!fxLoadedRef.current) {
+      fxLoadedRef.current = true;
+      try {
+        const res = await api.getFxRates();
+        setFxRates(res.ratesToHkd);
+        const liveRate = res.ratesToHkd[nextCode];
+        if (liveRate && liveRate > 0) {
+          setFxRateText(String(liveRate));
+        }
+      } catch {
+        // 離線維持內建參考匯率
+      }
+    }
+  }
+
+  if (!open) return null;
+
+  const isForeign = currency !== 'HKD';
+  const curInfo = getCurrencyInfo(currency);
+  const parsedFxRate = Number(fxRateText);
+  const validFxRate = isForeign && Number.isFinite(parsedFxRate) && parsedFxRate > 0 ? parsedFxRate : 1;
+
+  const evalValue = evaluateCalculatorExpression(expr);
+  const enteredCents =
+    evalValue !== null && evalValue > 0
+      ? (() => {
+          try {
+            return parseHkdStringToCents(evalValue);
+          } catch {
+            return null;
+          }
+        })()
+      : null;
+
+  const convertedHkdCents =
+    enteredCents !== null
+      ? isForeign
+        ? (() => {
+            try {
+              return convertForeignCentsToHkdCents(enteredCents, validFxRate);
+            } catch {
+              return null;
+            }
+          })()
+        : enteredCents
+      : null;
+
+  const showEvalPreview = hasCalculatorOperator(expr) && enteredCents !== null && !isForeign;
+
+  const parsedSplitAmounts = splitRows.map((r) => {
+    const trimmed = r.amountStr.trim();
+    if (!trimmed) return 0;
+    try {
+      const c = parseHkdStringToCents(trimmed);
+      return c > 0 ? c : 0;
+    } catch {
+      return -1;
+    }
+  });
+  const hasInvalidSplitRow = parsedSplitAmounts.some((v) => v < 0);
+  const splitSumCents = parsedSplitAmounts.reduce((sum, v) => sum + (v > 0 ? v : 0), 0);
+  const effectiveTargetCents =
+    enteredCents ?? (splitMode && splitSumCents > 0 ? splitSumCents : 0);
+  const splitDiffCents = effectiveTargetCents - splitSumCents;
+
+  function handleApplyTemplate(tpl: QuickTemplateDto) {
+    setError(null);
+    if (tpl.txKind !== txKind) {
+      setTxKind(tpl.txKind);
+    }
+    setCurrency('HKD');
+    setFxRateText('1');
+    setSplitMode(false);
+    setMerchantName(tpl.merchantName);
+    setIncludeInBudget(!tpl.excludeFromBudget);
+    if (tpl.note) {
+      setNote(tpl.note);
+      setShowNoteInput(true);
+    } else {
+      setNote('');
+      setShowNoteInput(false);
+    }
+    if (tpl.amountCents && tpl.amountCents > 0) {
+      setExpr(centsToInputStr(tpl.amountCents));
+    }
+    if (tpl.accountId && paymentAccounts.some((a) => a.id === tpl.accountId)) {
+      setAccountId(tpl.accountId);
+    }
+    if (tpl.counterAccountId && paymentAccounts.some((a) => a.id === tpl.counterAccountId)) {
+      setCounterAccountId(tpl.counterAccountId);
+    }
+    if (tpl.expenseAccountId && visibleExpenseAccounts.some((c) => c.id === tpl.expenseAccountId)) {
+      setExpenseAccountId(tpl.expenseAccountId);
+    }
+    showBriefToast(`已套用範本「${tpl.icon} ${tpl.title}」`);
+  }
+
+  async function handleSaveCurrentAsTemplate() {
+    setError(null);
+    const cat = visibleExpenseAccounts.find((c) => c.id === expenseAccountId);
+    const title = (merchantName.trim() || cat?.name || '常用記帳').slice(0, 20);
+    const icon =
+      txKind === 'transfer'
+        ? '💳'
+        : txKind === 'income'
+          ? '💰'
+          : (cat && (iconByAccountId.get(cat.id) || cat.icon)) || '⚡';
+
+    setSavingTemplate(true);
+    try {
+      await api.createTemplate({
+        title,
+        icon,
+        txKind,
+        merchantName: merchantName.trim() || title,
+        amountCents: !isForeign && enteredCents && enteredCents > 0 ? enteredCents : null,
+        accountId: accountId || null,
+        counterAccountId: txKind === 'transfer' ? counterAccountId || null : null,
+        expenseAccountId:
+          txKind === 'expense' || txKind === 'refund' ? expenseAccountId || null : null,
+        note: note.trim() ? note.trim() : null,
+        excludeFromBudget: !includeInBudget,
+      });
+      onTemplatesChanged?.();
+      showBriefToast(`已存為常用範本「${icon} ${title}」`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '儲存範本失敗');
+    } finally {
+      setSavingTemplate(false);
+    }
+  }
+
+  async function processSelectedReceiptFile(file: File) {
+    setError(null);
+    setOcrDraft(null);
+    setUploadingReceipt(true);
+    try {
+      const compressed = await compressReceiptImage(file);
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        const localId = await savePendingReceiptBlob(compressed);
+        setPendingReceiptLocalId(localId);
+        setReceiptKey(null);
+        setReceiptPreviewUrl(URL.createObjectURL(compressed));
+        triggerHaptic('success');
+        showBriefToast('收據已離線暫存，恢復連線將自動上傳 ✓');
+        return;
+      }
+      try {
+        const res = await api.uploadReceipt(compressed);
+        setReceiptKey(res.receiptKey);
+        setPendingReceiptLocalId(null);
+        setReceiptPreviewUrl(URL.createObjectURL(compressed));
+        triggerHaptic('success');
+        showBriefToast('收據已上傳並附加 ✓');
+      } catch (uploadErr) {
+        if (uploadErr instanceof TypeError) {
+          const localId = await savePendingReceiptBlob(compressed);
+          setPendingReceiptLocalId(localId);
+          setReceiptKey(null);
+          setReceiptPreviewUrl(URL.createObjectURL(compressed));
+          showBriefToast('網路中斷：收據已離線暫存，連線後自動上傳');
+        } else {
+          throw uploadErr;
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '上傳收據圖片失敗');
+    } finally {
+      setUploadingReceipt(false);
+    }
+  }
+
+  async function handleReceiptButtonClick() {
+    if (uploadingReceipt || parsingOcr) return;
+    if (isNativeApp()) {
+      try {
+        const nativeFile = await captureReceiptNativeFile();
+        if (nativeFile) {
+          await processSelectedReceiptFile(nativeFile);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (!msg.toLowerCase().includes('cancel')) {
+          setError(msg || '無法開啟原生相機');
+        }
+      }
+      return;
+    }
+    fileInputRef.current?.click();
+  }
+
+  async function handleReceiptFileSelected(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await processSelectedReceiptFile(file);
+  }
+
+  async function runOcrForReceiptKey(targetKey: string) {
+    setError(null);
+    setParsingOcr(true);
+    try {
+      const draft = await api.parseReceiptOcr(targetKey);
+      setOcrDraft(draft);
+      triggerHaptic('success');
+      showBriefToast('AI 讀單完成，請確認草稿內容');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'AI 讀單識別失敗，請手動輸入或重試');
+    } finally {
+      setParsingOcr(false);
+    }
+  }
+
+  async function processSelectedOcrFile(file: File) {
+    setError(null);
+    setOcrDraft(null);
+    setUploadingReceipt(true);
+    try {
+      const compressed = await compressReceiptImage(file);
+      const res = await api.uploadReceipt(compressed);
+      setReceiptKey(res.receiptKey);
+      setPendingReceiptLocalId(null);
+      setReceiptPreviewUrl(URL.createObjectURL(compressed));
+      setUploadingReceipt(false);
+      await runOcrForReceiptKey(res.receiptKey);
+    } catch (err) {
+      setUploadingReceipt(false);
+      setError(err instanceof Error ? err.message : '上傳收據或 AI 讀單失敗');
+    }
+  }
+
+  async function handleAiOcrButtonClick() {
+    if (uploadingReceipt || parsingOcr) return;
+    setError(null);
+    if (receiptKey) {
+      await runOcrForReceiptKey(receiptKey);
+      return;
+    }
+    if (isNativeApp()) {
+      try {
+        const nativeFile = await captureReceiptNativeFile();
+        if (nativeFile) {
+          await processSelectedOcrFile(nativeFile);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (!msg.toLowerCase().includes('cancel')) {
+          setError(msg || '無法開啟原生相機');
+        }
+      }
+      return;
+    }
+    ocrFileInputRef.current?.click();
+  }
+
+  async function handleOcrFileSelected(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await processSelectedOcrFile(file);
+  }
+
+  function handleApplyOcrDraft(draft: ReceiptOcrDraftDto, targetAccountId: string) {
+    setError(null);
+    setTxKind('expense');
+    const draftIsForeign = draft.originalCurrency !== 'HKD';
+    setCurrency(draft.originalCurrency || 'HKD');
+    setFxRateText(draftIsForeign ? String(draft.fxRate || 1) : '1');
+    setExpr(
+      draftIsForeign
+        ? centsToInputStr(draft.originalAmountCents)
+        : centsToInputStr(draft.amountCents),
+    );
+    setMerchantName(draft.merchantName);
+    if (targetAccountId) {
+      setAccountId(targetAccountId);
+    }
+    if (draft.note) {
+      setNote(draft.note);
+      setShowNoteInput(true);
+    }
+    setDatePreset('custom');
+    setCustomDateTimeLocal(toHkDateTimeLocalValue(draft.occurredAt));
+
+    if (!draftIsForeign && draft.suggestedSplits.length >= 2) {
+      setSplitMode(true);
+      setSplitRows(
+        draft.suggestedSplits.map((s) => ({
+          id: makeSplitDraftId(),
+          expenseAccountId: s.expenseAccountId,
+          amountStr: centsToInputStr(s.amountCents),
+          note: s.note ?? s.name,
+        })),
+      );
+    } else {
+      setSplitMode(false);
+      setSplitRows([]);
+      if (draft.suggestedExpenseAccountId) {
+        setExpenseAccountId(draft.suggestedExpenseAccountId);
+      }
+    }
+
+    setOcrDraft(null);
+    showBriefToast('已將 AI 讀單結果套用至表單，請檢查後按完成');
+  }
+
+  async function handleConfirmOcrPost(draft: ReceiptOcrDraftDto, targetAccountId: string) {
+    if (!targetAccountId) {
+      setError('請選擇付款帳戶');
+      return;
+    }
+    setError(null);
+    setSubmitting(true);
+    try {
+      const isDraftForeign = draft.originalCurrency !== 'HKD';
+      const hasSplits = !isDraftForeign && draft.suggestedSplits.length >= 2;
+      const normalizedTags = normalizeTags(tags);
+      await api.createManualTransaction({
+        txKind: 'expense',
+        merchantName: draft.merchantName,
+        amountCents: draft.amountCents,
+        originalCurrency: draft.originalCurrency || 'HKD',
+        originalAmountCents:
+          isDraftForeign && draft.originalAmountCents > 0 ? draft.originalAmountCents : undefined,
+        fxRate: isDraftForeign && draft.fxRate > 0 ? draft.fxRate : undefined,
+        receiptKey: draft.receiptKey,
+        accountId: targetAccountId,
+        expenseAccountId: hasSplits ? undefined : draft.suggestedExpenseAccountId || undefined,
+        splits: hasSplits
+          ? draft.suggestedSplits.map((s) => ({
+              expenseAccountId: s.expenseAccountId,
+              amountCents: s.amountCents,
+              note: s.note ?? s.name ?? null,
+            }))
+          : undefined,
+        note: draft.note ?? null,
+        isRecurring: false,
+        excludeFromBudget: false,
+        occurredAt: draft.occurredAt || new Date().toISOString(),
+        clientDedupeKey: createClientDedupeKey(),
+        tags: normalizedTags.length > 0 ? normalizedTags : undefined,
+      });
+
+      saveLastAccountId(targetAccountId);
+      onSuccess();
+
+      if (continuousMode) {
+        setOcrDraft(null);
+        setExpr('');
+        setMerchantName('');
+        setNote('');
+        setReceiptKey(null);
+        setReceiptPreviewUrl(null);
+        setTags([]);
+        setAaOpen(false);
+        setAaDraftRows([]);
+        showBriefToast(`已確認入帳 ${draft.merchantName} ${formatHkd(draft.amountCents)}！`);
+      } else {
+        onClose();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '確認入帳失敗');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  function handleSelectAccount(nextId: string) {
+    setAccountId(nextId);
+    if (txKind === 'expense') {
+      saveLastAccountId(nextId);
+    }
+    if (txKind === 'transfer' && counterAccountId === nextId) {
+      const alt = paymentAccounts.find((a) => a.id !== nextId)?.id ?? '';
+      setCounterAccountId(alt);
+    }
+  }
+
+  function handleToggleSplitMode() {
+    setError(null);
+    if (splitMode) {
+      setSplitMode(false);
+      return;
+    }
+    if (isForeign) {
+      setCurrency('HKD');
+      setFxRateText('1');
+    }
+    const primaryCat = expenseAccountId || visibleExpenseAccounts[0]?.id || '';
+    const secondCat = visibleExpenseAccounts.find((c) => c.id !== primaryCat)?.id ?? primaryCat;
+    setSplitRows([
+      {
+        id: makeSplitDraftId(),
+        expenseAccountId: primaryCat,
+        amountStr: enteredCents && enteredCents > 0 ? centsToInputStr(enteredCents) : '',
+        note: '',
+      },
+      {
+        id: makeSplitDraftId(),
+        expenseAccountId: secondCat,
+        amountStr: '',
+        note: '',
+      },
+    ]);
+    setSplitMode(true);
+  }
+
+  function handleAutoFillSplitRemainder() {
+    if (splitRows.length < 2) return;
+    if (!enteredCents || enteredCents <= 0) {
+      if (splitSumCents > 0) {
+        setExpr(centsToInputStr(splitSumCents));
+      }
+      return;
+    }
+    const lastIdx = splitRows.length - 1;
+    const sumBeforeLast = parsedSplitAmounts
+      .slice(0, lastIdx)
+      .reduce((acc, v) => acc + (v > 0 ? v : 0), 0);
+    const remain = enteredCents - sumBeforeLast;
+    if (remain <= 0) {
+      setError('前面分項的金額已大於或等於總金額，無法自動補齊最後一項');
+      return;
+    }
+    setError(null);
+    setSplitRows((prev) =>
+      prev.map((row, idx) =>
+        idx === lastIdx ? { ...row, amountStr: centsToInputStr(remain) } : row,
+      ),
+    );
+  }
+
+  function handleKeyPress(key: string) {
+    setError(null);
+    if (key === 'AC') {
+      setExpr('');
+      return;
+    }
+    if (key === 'BACK') {
+      setExpr((prev) => prev.slice(0, -1));
+      return;
+    }
+
+    const isOp = '+-×÷'.includes(key);
+    setExpr((prev) => {
+      if (isOp) {
+        if (!prev) return prev;
+        if ('+-×÷'.includes(prev[prev.length - 1]!)) {
+          return prev.slice(0, -1) + key;
+        }
+        return prev + key;
+      }
+      if (key === '.') {
+        const lastSegment = prev.split(/[+\-×÷]/).pop() ?? '';
+        if (lastSegment.includes('.')) return prev;
+        return prev === '' || '+-×÷'.includes(prev[prev.length - 1]!) ? `${prev}0.` : `${prev}.`;
+      }
+      if (key === '00' && (prev === '' || '+-×÷'.includes(prev[prev.length - 1]!))) {
+        return `${prev}0`;
+      }
+      return prev + key;
+    });
+  }
+
+  function handleVoiceToggle() {
+    setError(null);
+    if (listening) {
+      recognitionRef.current?.stop?.();
+      setListening(false);
+      return;
+    }
+
+    const SpeechRec =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setError('此瀏覽器暫不支援粵語語音輸入（請使用 Chrome 或新版 Safari）');
+      return;
+    }
+
+    try {
+      const rec = new SpeechRec();
+      rec.lang = 'zh-HK';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+
+      rec.onstart = () => setListening(true);
+      rec.onend = () => setListening(false);
+      rec.onerror = (ev: any) => {
+        setListening(false);
+        setError(`語音辨識失敗：${ev?.error ?? '請檢查麥克風權限'}`);
+      };
+      rec.onresult = (event: any) => {
+        const transcript: string = event?.results?.[0]?.[0]?.transcript ?? '';
+        if (!transcript) return;
+        const parsed = parseCantoneseVoiceInput(transcript);
+        if (parsed.amountText) {
+          setExpr(parsed.amountText);
+        }
+        if (parsed.merchantName) {
+          setMerchantName(parsed.merchantName);
+          const lower = parsed.merchantName.toLowerCase();
+          const matchedCat = visibleExpenseAccounts.find((c) =>
+            lower.includes(c.name.toLowerCase()),
+          );
+          if (matchedCat) {
+            setExpenseAccountId(matchedCat.id);
+          }
+        }
+        showBriefToast(`語音辨識：「${transcript}」`);
+      };
+
+      recognitionRef.current = rec;
+      rec.start();
+    } catch {
+      setListening(false);
+      setError('無法啟動麥克風語音辨識');
+    }
+  }
+
+  async function submitEntry(keepOpen: boolean) {
+    setError(null);
+
+    let occurredAtIso: string | undefined;
+    if (datePreset === 'yesterday') {
+      occurredAtIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    } else if (datePreset === 'custom') {
+      try {
+        occurredAtIso = fromHkDateTimeLocalValue(customDateTimeLocal);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : '請選擇有效的香港日期時間');
+        return;
+      }
+    }
+
+    let amountCents: number;
+    let originalAmountCents: number | undefined;
+    let finalFxRate: number | undefined;
+    let splitsPayload:
+      | Array<{ expenseAccountId: string; amountCents: number; note?: string | null }>
+      | undefined;
+
+    const useSplits = !isForeign && splitMode && (txKind === 'expense' || txKind === 'refund');
+
+    if (useSplits) {
+      if (splitRows.length < 2) {
+        setError('拆帳至少需要 2 個分類分項');
+        return;
+      }
+      if (hasInvalidSplitRow) {
+        setError('請確認所有拆帳分項均輸入有效的港幣金額');
+        return;
+      }
+      const resolvedSplits: Array<{
+        expenseAccountId: string;
+        amountCents: number;
+        note?: string | null;
+      }> = [];
+      for (let i = 0; i < splitRows.length; i += 1) {
+        const row = splitRows[i]!;
+        const amt = parsedSplitAmounts[i] ?? 0;
+        if (!row.expenseAccountId) {
+          setError(`第 ${i + 1} 項尚未選擇分類`);
+          return;
+        }
+        if (amt <= 0) {
+          setError(`第 ${i + 1} 項拆帳金額必須大於 HK$0.00`);
+          return;
+        }
+        resolvedSplits.push({
+          expenseAccountId: row.expenseAccountId,
+          amountCents: amt,
+          note: row.note.trim() ? row.note.trim() : null,
+        });
+      }
+
+      const computed = evaluateCalculatorExpression(expr);
+      if (computed !== null && computed > 0) {
+        try {
+          amountCents = parseHkdStringToCents(computed);
+        } catch (err) {
+          setError(err instanceof Error ? err.message : '金額格式無效');
+          return;
+        }
+        if (splitSumCents !== amountCents) {
+          setError(
+            `拆帳總和 (${formatHkd(splitSumCents)}) 與交易總額 (${formatHkd(amountCents)}) 不符，可按「自動補齊餘額」`,
+          );
+          return;
+        }
+      } else {
+        amountCents = splitSumCents;
+      }
+      splitsPayload = resolvedSplits;
+    } else {
+      const computed = evaluateCalculatorExpression(expr);
+      if (computed === null || computed <= 0) {
+        setError('請輸入大於 0 的有效金額');
+        return;
+      }
+      try {
+        const rawCents = parseHkdStringToCents(computed);
+        if (rawCents <= 0) throw new Error('金額必須大於 0');
+        if (isForeign) {
+          if (!Number.isFinite(parsedFxRate) || parsedFxRate <= 0) {
+            throw new Error('請輸入有效的外幣匯率');
+          }
+          originalAmountCents = rawCents;
+          finalFxRate = parsedFxRate;
+          amountCents = convertForeignCentsToHkdCents(rawCents, parsedFxRate);
+        } else {
+          amountCents = rawCents;
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : '金額格式無效');
+        return;
+      }
+    }
+
+    const selectedCategory = visibleExpenseAccounts.find((a) => a.id === expenseAccountId);
+    const defaultLabel =
+      txKind === 'transfer'
+        ? '內部轉帳 / 還卡數'
+        : useSplits
+          ? txKind === 'refund'
+            ? '多分類 AA 退款'
+            : '多分類拆帳消費'
+          : txKind === 'refund'
+            ? `${selectedCategory?.name ?? ''} AA 夾錢`.trim()
+            : txKind === 'income'
+              ? '薪金 / 收入'
+              : selectedCategory?.name ?? '一般消費';
+
+    const finalMerchant = merchantName.trim() || defaultLabel;
+
+    if (!accountId) {
+      setError('請選擇付款／入帳帳戶');
+      return;
+    }
+
+    if (txKind === 'transfer') {
+      if (!counterAccountId) {
+        setError('轉帳或還卡數必須指定轉入帳戶');
+        return;
+      }
+      if (counterAccountId === accountId) {
+        setError('轉出與轉入帳戶不可相同');
+        return;
+      }
+    }
+
+    if (!useSplits && (txKind === 'expense' || txKind === 'refund') && !expenseAccountId) {
+      setError('請選擇支出分類');
+      return;
+    }
+
+    let aaReceivablesPayload: AaReceivableInlineInput[] | undefined;
+    if (txKind === 'expense' && aaDraftRows.length > 0) {
+      const activeAaRows = aaDraftRows.filter(
+        (r) =>
+          r.counterpartyName.trim() !== '' ||
+          r.amountStr.trim() !== '' ||
+          r.note.trim() !== '',
+      );
+      if (activeAaRows.length > 0) {
+        if (activeAaRows.length > 20) {
+          setError('單筆交易最多建立 20 筆 AA 待收款');
+          return;
+        }
+        const parsedAa: AaReceivableInlineInput[] = [];
+        let aaSum = 0;
+        for (let i = 0; i < activeAaRows.length; i += 1) {
+          const row = activeAaRows[i]!;
+          const name = row.counterpartyName.trim();
+          if (!name) {
+            setError(`請輸入第 ${i + 1} 位 AA 對象名稱`);
+            return;
+          }
+          if (name.length > 60) {
+            setError(`第 ${i + 1} 位 AA 對象名稱最多 60 字元`);
+            return;
+          }
+          let aaCents: number;
+          try {
+            aaCents = parseHkdStringToCents(row.amountStr);
+            if (aaCents <= 0) throw new Error('金額必須大於 HK$0.00');
+          } catch (err) {
+            setError(
+              `第 ${i + 1} 筆 AA 待收金額無效：${err instanceof Error ? err.message : '格式錯誤'}`,
+            );
+            return;
+          }
+          aaSum += aaCents;
+          parsedAa.push({
+            counterpartyName: name,
+            amountCents: aaCents,
+            note: row.note.trim() ? row.note.trim() : null,
+          });
+        }
+        if (aaSum > amountCents) {
+          setError('AA 待收款總金額不可超過交易總金額');
+          return;
+        }
+        aaReceivablesPayload = parsedAa;
+      }
+    }
+
+    const frozenOccurredAt = occurredAtIso ?? new Date().toISOString();
+    const clientDedupeKey = createClientDedupeKey();
+    const normalizedTags = normalizeTags(tags);
+
+    const payload: ManualTransactionInput = {
+      txKind,
+      merchantName: finalMerchant,
+      amountCents,
+      originalCurrency: currency,
+      originalAmountCents: isForeign ? originalAmountCents : undefined,
+      fxRate: isForeign ? finalFxRate : undefined,
+      receiptKey: receiptKey ?? undefined,
+      accountId,
+      counterAccountId: txKind === 'transfer' ? counterAccountId : undefined,
+      expenseAccountId:
+        !useSplits && (txKind === 'expense' || txKind === 'refund')
+          ? expenseAccountId
+          : undefined,
+      revenueAccountId: txKind === 'income' ? revenueAccounts[0]?.id : undefined,
+      note: note.trim() ? note.trim() : null,
+      isRecurring: false,
+      excludeFromBudget: txKind === 'expense' || txKind === 'refund' ? !includeInBudget : false,
+      occurredAt: frozenOccurredAt,
+      clientDedupeKey,
+      tags: normalizedTags.length > 0 ? normalizedTags : undefined,
+      aaReceivables: aaReceivablesPayload,
+      splits: splitsPayload,
+    };
+
+    const resetContinuousFields = (toastMessage: string) => {
+      setExpr('');
+      setMerchantName('');
+      setNote('');
+      setReceiptKey(null);
+      setPendingReceiptLocalId(null);
+      setReceiptPreviewUrl(null);
+      setTags([]);
+      setAaOpen(false);
+      setAaDraftRows([]);
+      if (useSplits) {
+        setSplitRows((prev) => prev.map((r) => ({ ...r, amountStr: '', note: '' })));
+      }
+      showBriefToast(toastMessage);
+    };
+
+    const queueItemOffline = () => {
+      const accountName = paymentAccounts.find((a) => a.id === accountId)?.name;
+      const queuedItem: OfflineQueueItem = {
+        clientDedupeKey,
+        queuedAt: new Date().toISOString(),
+        payload,
+        merchantName: finalMerchant,
+        amountCents,
+        txKind,
+        accountName,
+        pendingReceiptLocalId,
+        lastError: null,
+      };
+      enqueueOfflineTransaction(queuedItem);
+      triggerHaptic('success');
+      if (txKind === 'expense') {
+        saveLastAccountId(accountId);
+      }
+      onQueuedOffline?.(queuedItem);
+      if (keepOpen) {
+        resetContinuousFields('已離線暫存，連線後自動同步');
+      } else {
+        onClose();
+      }
+    };
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      queueItemOffline();
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await api.createManualTransaction(payload);
+      triggerHaptic('success');
+
+      if (txKind === 'expense') {
+        saveLastAccountId(accountId);
+      }
+
+      onSuccess();
+
+      if (keepOpen) {
+        resetContinuousFields(`已記帳 ${finalMerchant} ${formatHkd(amountCents)}！請繼續下一筆`);
+      } else {
+        onClose();
+      }
+    } catch (err) {
+      const isNetworkFailure =
+        !(err instanceof ApiClientError) &&
+        ((typeof navigator !== 'undefined' && !navigator.onLine) || err instanceof TypeError);
+      if (isNetworkFailure) {
+        queueItemOffline();
+        return;
+      }
+      setError(err instanceof Error ? err.message : '寫入失敗');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  function handleDonePointerDown() {
+    if (submitting || uploadingReceipt) return;
+    if (longPressTimer.current !== null) {
+      window.clearTimeout(longPressTimer.current);
+    }
+    didLongPress.current = false;
+    longPressTimer.current = window.setTimeout(() => {
+      longPressTimer.current = null;
+      if (submitting || uploadingReceipt) return;
+      didLongPress.current = true;
+      setContinuousMode(true);
+      void submitEntry(true);
+    }, 500);
+  }
+
+  function handleDonePointerCancel() {
+    if (longPressTimer.current !== null) {
+      window.clearTimeout(longPressTimer.current);
+      longPressTimer.current = null;
+    }
+  }
+
+  function handleDoneClick() {
+    if (submitting || uploadingReceipt) return;
+    if (didLongPress.current) {
+      didLongPress.current = false;
+      return;
+    }
+    void submitEntry(continuousMode);
+  }
+
+  function handleDoneKeyDown(e: React.KeyboardEvent<HTMLButtonElement>) {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      if (submitting || uploadingReceipt) return;
+      void submitEntry(continuousMode);
+    }
+  }
+
+  return (
+    <ModalSheet
+      open={open}
+      onClose={onClose}
+      ariaLabel="快速記帳"
+      panelClassName="flex max-h-[95dvh] flex-col overflow-hidden"
+    >
+      {/* 頂部標題與 iOS Segmented Control 4 模式切換 */}
+      <div className="shrink-0 px-4 pb-2 pt-2 sm:pt-4">
+        <div className="mb-2.5 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <h2 className="text-[17px] font-bold tracking-tight text-[#1D1D1F] dark:text-white">
+              快速記帳
+            </h2>
+            <button
+              type="button"
+              onClick={() => setContinuousMode((v) => !v)}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
+                continuousMode
+                  ? 'bg-[#007AFF]/14 text-[#007AFF] dark:bg-[#0A84FF]/22 dark:text-[#0A84FF]'
+                  : 'bg-[#767680]/12 text-[#8E8E93] dark:bg-[#767680]/28'
+              }`}
+              title="啟用連續記帳模式（或長按「完成」掣）"
+            >
+              <Repeat className="h-3 w-3" />
+              {continuousMode ? '連續記帳中' : '單筆'}
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-[#767680]/14 text-[#6E6E73] transition active:scale-95 dark:bg-[#767680]/28 dark:text-[#AEAEB2]"
+            aria-label="關閉"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+          <div className="ios-segmented grid grid-cols-4">
+            {TABS.map((tab) => {
+              const active = txKind === tab.kind;
+              return (
+                <button
+                  key={tab.kind}
+                  type="button"
+                  onClick={() => handleSwitchTxKind(tab.kind)}
+                  className={`py-1.5 text-[12px] font-semibold transition ${
+                    active
+                      ? 'ios-segmented-item-active'
+                      : 'text-[#6E6E73] dark:text-[#98989D]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* 1 秒入帳常用範本列 */}
+          <div className="no-scrollbar mt-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            {templates.map((tpl) => (
+              <button
+                key={tpl.id}
+                type="button"
+                onClick={() => handleApplyTemplate(tpl)}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition active:scale-95 dark:bg-[#2C2C2E] dark:text-white"
+              >
+                <span>{tpl.icon}</span>
+                <span>{tpl.title}</span>
+                {tpl.amountCents ? (
+                  <span className="tabular-nums text-[#8E8E93]">
+                    ${Math.round(tpl.amountCents / 100)}
+                  </span>
+                ) : null}
+              </button>
+            ))}
+            <button
+              type="button"
+              disabled={savingTemplate}
+              onClick={() => void handleSaveCurrentAsTemplate()}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#007AFF]/10 px-2.5 py-1 text-[11px] font-semibold text-[#007AFF] transition active:opacity-70 dark:bg-[#0A84FF]/18 dark:text-[#0A84FF]"
+            >
+              <BookmarkPlus className="h-3 w-3" />
+              存為範本
+            </button>
+          </div>
+        </div>
+
+        {/* 中段可捲動區域：金額+幣種 + 分類/拆帳 + 帳戶/商戶 + 工具列 */}
+        <div className="flex-1 space-y-2.5 overflow-y-auto px-4 pb-3 pt-0.5">
+          {/* 金額與外幣切換卡片 */}
+          <div className="rounded-2xl bg-white px-3.5 py-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:bg-[#2C2C2E]">
+            <div className="flex items-center justify-between gap-2">
+              <select
+                aria-label="選擇幣種"
+                value={currency}
+                onChange={(e) => void handleCurrencyChange(e.target.value)}
+                className="rounded-xl bg-[#F2F2F7] px-2.5 py-1.5 text-[12px] font-bold text-[#1D1D1F] outline-none dark:bg-[#3A3A3C] dark:text-white"
+              >
+                {SUPPORTED_CURRENCIES.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.flag} {c.code}
+                  </option>
+                ))}
+              </select>
+
+              <div className="text-right">
+                <p className="min-h-[2rem] text-[27px] font-bold leading-tight tracking-[-0.02em] tabular-nums text-[#1D1D1F] dark:text-white">
+                  {isForeign ? `${curInfo.symbol}` : ''}
+                  {expr || (splitMode && splitSumCents > 0 ? centsToInputStr(splitSumCents) : '0.00')}
+                </p>
+                {showEvalPreview && enteredCents !== null && (
+                  <p className="text-[12px] font-semibold tabular-nums text-[#007AFF] dark:text-[#0A84FF]">
+                    = {formatHkd(enteredCents)}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {isForeign && (
+              <div className="mt-2 flex items-center justify-between gap-2 border-t border-black/[0.06] pt-2 text-[11px] dark:border-white/[0.08]">
+                <label className="inline-flex items-center gap-1.5 text-[#8E8E93]">
+                  <span>1 {currency} =</span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={fxRateText}
+                    onChange={(e) => setFxRateText(e.target.value)}
+                    className="w-18 rounded-lg bg-[#F2F2F7] px-2 py-0.5 text-right font-semibold tabular-nums text-[#1D1D1F] outline-none dark:bg-[#3A3A3C] dark:text-white"
+                  />
+                  <span>HKD</span>
+                </label>
+                <span className="font-bold tabular-nums text-[#007AFF] dark:text-[#0A84FF]">
+                  {convertedHkdCents !== null ? `≈ ${formatHkd(convertedHkdCents)}` : '輸入外幣金額'}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* 5 欄分類圖示網格 或 內嵌多分類拆帳編輯器（支出 / AA 退款） */}
+          {(txKind === 'expense' || txKind === 'refund') &&
+            (!splitMode ? (
+              <div className="grid grid-cols-5 gap-1.5">
+                {visibleExpenseAccounts.map((cat) => {
+                  const active = expenseAccountId === cat.id;
+                  const icon = resolveCategoryIcon(
+                    cat.name,
+                    iconByAccountId.get(cat.id) || cat.icon,
+                  );
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setExpenseAccountId(cat.id)}
+                      className={`flex flex-col items-center justify-center rounded-[14px] px-1 py-2 text-center transition active:scale-95 ${
+                        active
+                          ? 'bg-[#007AFF]/12 text-[#007AFF] ring-1.5 ring-[#007AFF] dark:bg-[#0A84FF]/22 dark:text-[#0A84FF] dark:ring-[#0A84FF]'
+                          : 'bg-white text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:bg-[#2C2C2E] dark:text-[#EBEBF5]'
+                      }`}
+                    >
+                      <span className="text-[19px] leading-none">{icon}</span>
+                      <span className="mt-1 w-full truncate text-[10px] font-semibold">
+                        {cat.name}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="space-y-2 rounded-2xl bg-white p-3 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:bg-[#2C2C2E]">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-semibold text-[#007AFF] dark:text-[#0A84FF]">
+                    單筆多分類拆帳（已填 {formatHkd(splitSumCents)}）
+                  </span>
+                  {enteredCents !== null && splitDiffCents !== 0 && (
+                    <button
+                      type="button"
+                      onClick={handleAutoFillSplitRemainder}
+                      className="rounded-full bg-[#007AFF] px-2.5 py-0.5 text-[10px] font-semibold text-white active:opacity-80 dark:bg-[#0A84FF]"
+                    >
+                      自動補齊餘額
+                    </button>
+                  )}
+                </div>
+
+                {splitRows.map((row, idx) => (
+                  <div key={row.id} className="grid grid-cols-12 items-center gap-1.5">
+                    <select
+                      value={row.expenseAccountId}
+                      onChange={(e) =>
+                        setSplitRows((prev) =>
+                          prev.map((r) =>
+                            r.id === row.id ? { ...r, expenseAccountId: e.target.value } : r,
+                          ),
+                        )
+                      }
+                      className="col-span-5 rounded-xl bg-[#F2F2F7] px-2 py-1.5 text-xs font-medium text-[#1D1D1F] outline-none dark:bg-[#3A3A3C] dark:text-white"
+                    >
+                      {visibleExpenseAccounts.map((cat) => (
+                        <option key={cat.id} value={cat.id}>
+                          {(iconByAccountId.get(cat.id) || cat.icon || '📌') + ' ' + cat.name}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={row.amountStr}
+                      onChange={(e) =>
+                        setSplitRows((prev) =>
+                          prev.map((r) =>
+                            r.id === row.id ? { ...r, amountStr: e.target.value } : r,
+                          ),
+                        )
+                      }
+                      placeholder={`第${idx + 1}項 HK$`}
+                      className="col-span-4 rounded-xl bg-[#F2F2F7] px-2 py-1.5 text-right text-xs font-semibold tabular-nums text-[#1D1D1F] outline-none dark:bg-[#3A3A3C] dark:text-white"
+                    />
+                    <input
+                      type="text"
+                      value={row.note}
+                      onChange={(e) =>
+                        setSplitRows((prev) =>
+                          prev.map((r) => (r.id === row.id ? { ...r, note: e.target.value } : r)),
+                        )
+                      }
+                      placeholder="細項"
+                      className="col-span-2 rounded-xl bg-[#F2F2F7] px-1.5 py-1.5 text-[11px] text-[#1D1D1F] outline-none dark:bg-[#3A3A3C] dark:text-white"
+                    />
+                    <button
+                      type="button"
+                      disabled={splitRows.length <= 2}
+                      onClick={() => setSplitRows((prev) => prev.filter((r) => r.id !== row.id))}
+                      className="col-span-1 flex items-center justify-center rounded-lg p-1 text-[#8E8E93] hover:text-[#FF3B30] disabled:opacity-30"
+                      aria-label="刪除此分項"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+
+                <div className="flex items-center justify-between pt-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSplitRows((prev) => [
+                        ...prev,
+                        {
+                          id: makeSplitDraftId(),
+                          expenseAccountId: visibleExpenseAccounts[0]?.id ?? '',
+                          amountStr: '',
+                          note: '',
+                        },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1 font-semibold text-[#007AFF] dark:text-[#0A84FF]"
+                  >
+                    <Plus className="h-3 w-3" />
+                    新增分項
+                  </button>
+                  {enteredCents !== null && (
+                    <span
+                      className={`font-semibold tabular-nums ${
+                        splitDiffCents === 0
+                          ? 'text-[#34C759] dark:text-[#30D158]'
+                          : 'text-[#FF9500] dark:text-[#FF9F0A]'
+                      }`}
+                    >
+                      {splitDiffCents === 0
+                        ? '已完全平帳 ✓'
+                        : `尚差 ${formatHkd(splitDiffCents)}`}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+
+          {/* 帳戶與商戶列 */}
+          <div className="grid grid-cols-2 gap-2">
+            <select
+              value={accountId}
+              onChange={(e) => handleSelectAccount(e.target.value)}
+              className="rounded-xl bg-white px-2.5 py-2 text-xs font-medium text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none dark:bg-[#2C2C2E] dark:text-white"
+            >
+              {(txKind === 'transfer' || txKind === 'income' ? assetAccounts : paymentAccounts).map(
+                (acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.name} {acc.kind === 'liability' ? '(卡)' : ''}
+                  </option>
+                ),
+              )}
+            </select>
+
+            {txKind === 'transfer' ? (
+              <select
+                value={counterAccountId}
+                onChange={(e) => setCounterAccountId(e.target.value)}
+                className="rounded-xl bg-white px-2.5 py-2 text-xs font-medium text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none dark:bg-[#2C2C2E] dark:text-white"
+              >
+                {paymentAccounts
+                  .filter((a) => a.id !== accountId)
+                  .map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      → {acc.name}
+                    </option>
+                  ))}
+              </select>
+            ) : (
+              <input
+                type="text"
+                value={merchantName}
+                onChange={(e) => setMerchantName(e.target.value)}
+                placeholder={
+                  txKind === 'refund'
+                    ? '商戶 / 朋友夾錢'
+                    : txKind === 'income'
+                      ? '來源：出糧 / 獎金'
+                      : '商戶名稱（選填）'
+                }
+                className="rounded-xl bg-white px-2.5 py-2 text-xs text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none dark:bg-[#2C2C2E] dark:text-white"
+              />
+            )}
+          </div>
+
+          {txKind === 'transfer' && (
+            <input
+              type="text"
+              value={merchantName}
+              onChange={(e) => setMerchantName(e.target.value)}
+              placeholder="轉帳說明（例：還 Mox 卡數 / 增值八達通）"
+              className="w-full rounded-xl bg-white px-3 py-2 text-xs text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none dark:bg-[#2C2C2E] dark:text-white"
+            />
+          )}
+
+          {/* 快捷工具列：iOS Segmented 日期選擇 + 拆帳 + 備註 + 拍照收據 */}
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <div className="ios-segmented inline-flex items-center text-[11px] font-semibold">
+              {(
+                [
+                  { id: 'today', label: '今天' },
+                  { id: 'yesterday', label: '昨天' },
+                  { id: 'custom', label: '自選' },
+                ] as const
+              ).map((item) => {
+                const active = datePreset === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setDatePreset(item.id);
+                      if (item.id === 'custom' && !customDateTimeLocal) {
+                        setCustomDateTimeLocal(toHkDateTimeLocalValue(new Date().toISOString()));
+                      }
+                    }}
+                    className={`inline-flex items-center gap-1 px-2 py-1 transition ${
+                      active
+                        ? 'ios-segmented-item-active'
+                        : 'text-[#6E6E73] dark:text-[#98989D]'
+                    }`}
+                  >
+                    {item.id === 'custom' && <Calendar className="h-3 w-3" />}
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-1">
+              {(txKind === 'expense' || txKind === 'refund') && !isForeign && (
+                <button
+                  type="button"
+                  onClick={handleToggleSplitMode}
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                    splitMode
+                      ? 'bg-[#007AFF] text-white dark:bg-[#0A84FF]'
+                      : 'bg-white text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.04)] dark:bg-[#2C2C2E] dark:text-[#EBEBF5]'
+                  }`}
+                >
+                  <Split className="h-3 w-3" />
+                  {splitMode ? '取消拆帳' : '拆帳'}
+                </button>
+              )}
+
+              <button
+                type="button"
+                disabled={uploadingReceipt || parsingOcr}
+                onClick={() => void handleReceiptButtonClick()}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                  receiptKey || pendingReceiptLocalId
+                    ? 'bg-[#34C759] text-white dark:bg-[#30D158]'
+                    : 'bg-white text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.04)] dark:bg-[#2C2C2E] dark:text-[#EBEBF5]'
+                }`}
+              >
+                <Camera className="h-3 w-3" />
+                {uploadingReceipt
+                  ? '上傳中...'
+                  : receiptKey
+                    ? '已附單'
+                    : pendingReceiptLocalId
+                      ? '離線收據'
+                      : '收據'}
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => void handleReceiptFileSelected(e)}
+              />
+
+              <button
+                type="button"
+                disabled={uploadingReceipt || parsingOcr}
+                onClick={() => void handleAiOcrButtonClick()}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition active:scale-95 disabled:opacity-50 ${
+                  ocrDraft
+                    ? 'bg-[#007AFF] text-white dark:bg-[#0A84FF]'
+                    : 'bg-[#007AFF]/12 text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#0A84FF]'
+                }`}
+              >
+                <Sparkles className="h-3 w-3" />
+                {parsingOcr ? '讀單中...' : 'AI 讀單'}
+              </button>
+              <input
+                ref={ocrFileInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => void handleOcrFileSelected(e)}
+              />
+
+              <button
+                type="button"
+                onClick={() => setShowNoteInput((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                  showNoteInput || note.trim()
+                    ? 'bg-[#1D1D1F] text-white dark:bg-white dark:text-black'
+                    : 'bg-white text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.04)] dark:bg-[#2C2C2E] dark:text-[#EBEBF5]'
+                }`}
+              >
+                <FileText className="h-3 w-3" />
+                備註
+              </button>
+            </div>
+          </div>
+
+          {datePreset === 'custom' && (
+            <input
+              type="datetime-local"
+              value={customDateTimeLocal}
+              onChange={(e) => setCustomDateTimeLocal(e.target.value)}
+              className="w-full rounded-xl bg-white px-3 py-1.5 text-xs font-medium text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none dark:bg-[#2C2C2E] dark:text-white"
+            />
+          )}
+
+          {showNoteInput && (
+            <input
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              maxLength={240}
+              placeholder="詳細備註（選填，例如：同朋友食飯 / 公司報銷單號）"
+              className="w-full rounded-xl bg-white px-3 py-1.5 text-xs text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none dark:bg-[#2C2C2E] dark:text-white"
+            />
+          )}
+
+          {(receiptKey || pendingReceiptLocalId) && receiptPreviewUrl && (
+            <div className="flex items-center justify-between rounded-2xl bg-white p-2 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:bg-[#2C2C2E]">
+              <div className="flex items-center gap-2.5">
+                <img
+                  src={receiptPreviewUrl}
+                  alt="收據預覽"
+                  className="h-10 w-10 rounded-lg object-cover"
+                />
+                <span className="text-[12px] font-semibold text-[#34C759] dark:text-[#30D158]">
+                  {pendingReceiptLocalId ? '收據已離線暫存（連線自動上傳）' : '已附上收據圖片'}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {receiptKey && (
+                  <button
+                    type="button"
+                    disabled={parsingOcr || uploadingReceipt}
+                    onClick={() => void handleAiOcrButtonClick()}
+                    className="rounded-full bg-[#007AFF]/12 px-2.5 py-1 text-[11px] font-semibold text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#0A84FF]"
+                  >
+                    {parsingOcr ? '辨識中...' : ocrDraft ? '重新讀單' : 'AI 讀單'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (pendingReceiptLocalId) {
+                      void deletePendingReceiptBlob(pendingReceiptLocalId);
+                    }
+                    setReceiptKey(null);
+                    setPendingReceiptLocalId(null);
+                    setReceiptPreviewUrl(null);
+                    setOcrDraft(null);
+                  }}
+                  className="rounded-full bg-[#FF3B30]/10 px-2.5 py-1 text-[11px] font-semibold text-[#FF3B30]"
+                >
+                  移除
+                </button>
+              </div>
+            </div>
+          )}
+
+          {ocrDraft && (
+            <ReceiptOcrPreview
+              draft={ocrDraft}
+              paymentAccounts={paymentAccounts}
+              defaultAccountId={accountId}
+              posting={submitting}
+              onApplyToForm={handleApplyOcrDraft}
+              onConfirmPost={(d, accId) => void handleConfirmOcrPost(d, accId)}
+              onDismiss={() => setOcrDraft(null)}
+            />
+          )}
+
+          {/* v1.6: 標籤 / 專案輸入 */}
+          <TagInput
+            tags={tags}
+            onChange={setTags}
+            suggestions={availableTags}
+            disabled={submitting}
+          />
+
+          {/* v1.6: AA 夾錢／墊支追數（僅支出交易顯示） */}
+          {txKind === 'expense' && (
+            <QuickEntryAaSection
+              open={aaOpen}
+              onToggle={() =>
+                setAaOpen((prev) => {
+                  const next = !prev;
+                  if (next && aaDraftRows.length === 0) {
+                    setAaDraftRows([createAaDraftRow()]);
+                  }
+                  return next;
+                })
+              }
+              items={aaDraftRows}
+              maxTotalCents={convertedHkdCents}
+              onChangeItems={setAaDraftRows}
+            />
+          )}
+
+          {toast && (
+            <div className="rounded-xl bg-[#34C759] px-3 py-1.5 text-center text-xs font-semibold text-white">
+              {toast}
+            </div>
+          )}
+          {error && (
+            <div className="rounded-xl bg-[#FF3B30]/12 px-3 py-1.5 text-center text-xs font-medium text-[#FF3B30] dark:bg-[#FF453A]/18 dark:text-[#FF453A]">
+              {error}
+            </div>
+          )}
+        </div>
+
+        {/* iOS 鍵盤區：計入收支 iOS Switch + 粵語語音 + Apple Calculator 鍵盤 */}
+        <div className="shrink-0 border-t border-black/[0.06] bg-[#E5E5EA]/70 px-3 pb-3 pt-2.5 dark:border-white/[0.08] dark:bg-black/60 safe-bottom">
+          <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
+            {txKind === 'expense' || txKind === 'refund' ? (
+              <label className="inline-flex cursor-pointer items-center gap-2 text-[12px] font-medium text-[#1D1D1F] dark:text-[#EBEBF5]">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={includeInBudget}
+                  onClick={() => setIncludeInBudget((v) => !v)}
+                  className={`relative inline-flex h-[24px] w-[42px] shrink-0 items-center rounded-full transition-colors ${
+                    includeInBudget
+                      ? 'bg-[#34C759] dark:bg-[#30D158]'
+                      : 'bg-[#767680]/30 dark:bg-[#39393D]'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-[20px] w-[20px] transform rounded-full bg-white shadow-xs transition-transform ${
+                      includeInBudget ? 'translate-x-[20px]' : 'translate-x-[2px]'
+                    }`}
+                  />
+                </button>
+                <span>{includeInBudget ? '計入收支' : '不計收支'}</span>
+              </label>
+            ) : (
+              <span className="text-[11px] text-[#8E8E93]">長按「完成」啟用連續記帳</span>
+            )}
+
+            <button
+              type="button"
+              onClick={handleVoiceToggle}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-semibold transition active:scale-95 ${
+                listening
+                  ? 'animate-pulse bg-[#FF3B30] text-white'
+                  : 'bg-white text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#2C2C2E] dark:text-white'
+              }`}
+            >
+              {listening ? (
+                <MicOff className="h-3.5 w-3.5" />
+              ) : (
+                <Mic className="h-3.5 w-3.5 text-[#007AFF] dark:text-[#0A84FF]" />
+              )}
+              {listening ? '聆聽粵語中...' : '粵語語音'}
+            </button>
+          </div>
+
+          {/* 4x4 Apple Calculator 風格鍵盤 */}
+          <div className="grid grid-cols-4 gap-1.5">
+            {KEYPAD_ROWS.flat().map((key) => {
+              const isOp = '+-×÷'.includes(key);
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => handleKeyPress(key)}
+                  className={`flex h-11 items-center justify-center rounded-[12px] text-[18px] font-semibold transition active:scale-95 ${
+                    isOp
+                      ? 'bg-[#FF9500]/16 text-[#FF9500] dark:bg-[#FF9F0A]/22 dark:text-[#FF9F0A]'
+                      : 'bg-white text-[#1D1D1F] shadow-[0_1px_1px_rgba(0,0,0,0.08)] dark:bg-[#2C2C2E] dark:text-white'
+                  }`}
+                >
+                  {key}
+                </button>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={() => handleKeyPress('AC')}
+              className="flex h-11 items-center justify-center rounded-[12px] bg-[#D1D1D6]/85 text-[13px] font-semibold text-[#1D1D1F] active:scale-95 dark:bg-[#3A3A3C] dark:text-white"
+            >
+              AC
+            </button>
+            <button
+              type="button"
+              onClick={() => handleKeyPress('BACK')}
+              className="flex h-11 items-center justify-center rounded-[12px] bg-[#D1D1D6]/85 text-[#1D1D1F] active:scale-95 dark:bg-[#3A3A3C] dark:text-white"
+              aria-label="退格"
+            >
+              <Delete className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              disabled={submitting || uploadingReceipt}
+              onPointerDown={handleDonePointerDown}
+              onPointerUp={handleDonePointerCancel}
+              onPointerLeave={handleDonePointerCancel}
+              onPointerCancel={handleDonePointerCancel}
+              onClick={handleDoneClick}
+              onKeyDown={handleDoneKeyDown}
+              className="col-span-2 flex h-11 flex-col items-center justify-center rounded-[12px] bg-[#007AFF] text-white shadow-xs transition active:scale-[0.98] active:opacity-85 disabled:opacity-50 dark:bg-[#0A84FF]"
+            >
+              <span className="text-[15px] font-semibold leading-none">
+                {submitting ? '記帳中...' : continuousMode ? '完成並續記' : '完成'}
+              </span>
+              <span className="mt-0.5 text-[9px] text-white/80">長按連續記帳</span>
+            </button>
+          </div>
+        </div>
+    </ModalSheet>
+  );
+}

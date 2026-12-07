@@ -1,0 +1,712 @@
+import { useMemo, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  TrendingDown,
+  TrendingUp,
+} from 'lucide-react';
+import {
+  formatHkDateTime,
+  type AnalyticsResponseDto,
+  type JournalEntryDto,
+} from '@ledgerflow/shared';
+import { AnnualSummaryView } from '../components/AnnualSummaryView';
+import { FxSummarySection } from '../components/analytics/FxSummarySection';
+import { TagStatsSection } from '../components/analytics/TagStatsSection';
+import { displayHkd } from '../lib/privacy';
+
+interface AnalyticsPageProps {
+  analytics: AnalyticsResponseDto | null;
+  cycleOffset: number;
+  loading: boolean;
+  hideAmounts: boolean;
+  onChangeCycleOffset: (nextOffset: number) => void;
+  onEditEntry: (entry: JournalEntryDto) => void;
+  refreshNonce?: number;
+}
+
+// Authentic Apple HIG System Chart Palette
+const APPLE_SLICE_COLORS = [
+  '#007AFF', // System Blue
+  '#34C759', // System Green
+  '#FF9500', // System Orange
+  '#AF52DE', // System Purple
+  '#FF3B30', // System Red
+  '#5AC8FA', // System Cyan
+  '#FF2D55', // System Pink
+  '#5856D6', // System Indigo
+  '#FFCC00', // System Yellow
+  '#8E8E93', // System Gray
+];
+
+function formatCompactAxisHkd(cents: number, hideAmounts: boolean): string {
+  if (hideAmounts) return '••';
+  const dollars = Math.round(Math.abs(cents) / 100);
+  if (dollars >= 1000) {
+    return `${(dollars / 1000).toFixed(1)}k`;
+  }
+  return String(dollars);
+}
+
+export function AnalyticsPage({
+  analytics,
+  cycleOffset,
+  loading,
+  hideAmounts,
+  onChangeCycleOffset,
+  onEditEntry,
+  refreshNonce = 0,
+}: AnalyticsPageProps) {
+  const [viewMode, setViewMode] = useState<'cycle' | 'annual' | 'details'>('cycle');
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
+  const [showAllCategories, setShowAllCategories] = useState(false);
+  const [trendMode, setTrendMode] = useState<'expense' | 'compare'>('expense');
+
+  const donutGeometry = useMemo(() => {
+    const slices = analytics?.categoryBreakdown ?? [];
+    const total = slices.reduce((sum, s) => sum + s.spentCents, 0);
+    const radius = 68;
+    const circumference = 2 * Math.PI * radius;
+
+    let cumulativeLength = 0;
+    const segments = slices.map((slice, idx) => {
+      const fraction = total > 0 ? slice.spentCents / total : 0;
+      const segLength = fraction * circumference;
+      const dashOffset = -cumulativeLength;
+      cumulativeLength += segLength;
+      return {
+        slice,
+        color: APPLE_SLICE_COLORS[idx % APPLE_SLICE_COLORS.length]!,
+        dashArray: `${Math.max(0, segLength - (slices.length > 1 ? 1.8 : 0))} ${circumference}`,
+        dashOffset,
+      };
+    });
+
+    return { radius, circumference, segments, total };
+  }, [analytics]);
+
+  const activeSlice = useMemo(() => {
+    if (!selectedCategoryId || !analytics) return null;
+    return (
+      analytics.categoryBreakdown.find((c) => c.expenseAccountId === selectedCategoryId) ?? null
+    );
+  }, [analytics, selectedCategoryId]);
+
+  const maxTrendCents = useMemo(() => {
+    const points = analytics?.trend ?? [];
+    let maxVal = 0;
+    for (const pt of points) {
+      maxVal = Math.max(maxVal, pt.expenseCents);
+      if (trendMode === 'compare') {
+        maxVal = Math.max(maxVal, pt.incomeCents);
+      }
+    }
+    return maxVal > 0 ? maxVal : 100;
+  }, [analytics, trendMode]);
+
+  const segmentedSwitch = (
+    <div className="ios-segmented no-print grid grid-cols-3">
+      <button
+        type="button"
+        onClick={() => setViewMode('cycle')}
+        className={`py-1.5 text-[12px] font-semibold transition ${
+          viewMode === 'cycle'
+            ? 'ios-segmented-item-active'
+            : 'text-[#6E6E73] dark:text-[#98989D]'
+        }`}
+      >
+        本週期
+      </button>
+      <button
+        type="button"
+        onClick={() => setViewMode('annual')}
+        className={`py-1.5 text-[12px] font-semibold transition ${
+          viewMode === 'annual'
+            ? 'ios-segmented-item-active'
+            : 'text-[#6E6E73] dark:text-[#98989D]'
+        }`}
+      >
+        年度
+      </button>
+      <button
+        type="button"
+        onClick={() => setViewMode('details')}
+        className={`py-1.5 text-[12px] font-semibold transition ${
+          viewMode === 'details'
+            ? 'ios-segmented-item-active'
+            : 'text-[#6E6E73] dark:text-[#98989D]'
+        }`}
+      >
+        標籤與外幣
+      </button>
+    </div>
+  );
+
+  if (viewMode === 'annual') {
+    return (
+      <div className="space-y-5">
+        {segmentedSwitch}
+        <AnnualSummaryView
+          hideAmounts={hideAmounts}
+          onEditEntry={onEditEntry}
+          refreshNonce={refreshNonce}
+        />
+      </div>
+    );
+  }
+
+  if (!analytics && loading) {
+    return (
+      <div className="space-y-5">
+        {segmentedSwitch}
+        <div className="space-y-5 animate-pulse">
+          <div className="h-14 rounded-[20px] bg-black/5 dark:bg-white/10" />
+          <div className="grid grid-cols-3 gap-2.5">
+            <div className="h-20 rounded-[18px] bg-black/5 dark:bg-white/10" />
+            <div className="h-20 rounded-[18px] bg-black/5 dark:bg-white/10" />
+            <div className="h-20 rounded-[18px] bg-black/5 dark:bg-white/10" />
+          </div>
+          <div className="h-72 rounded-[20px] bg-black/5 dark:bg-white/10" />
+        </div>
+      </div>
+    );
+  }
+
+  if (!analytics) {
+    return (
+      <div className="space-y-5">
+        {segmentedSwitch}
+        <div className="ios-card p-6 text-center text-[13px] text-[#8E8E93]">
+          暫時無法載入報表資料，請點擊右上角重新整理。
+        </div>
+      </div>
+    );
+  }
+
+  const deltaUp = analytics.expenseDeltaCents > 0;
+  const deltaDown = analytics.expenseDeltaCents < 0;
+
+  const cycleSwitcher = (
+    <section className="ios-card flex items-center justify-between gap-2 px-2.5 py-2.5">
+      <button
+        type="button"
+        disabled={loading || cycleOffset <= -24}
+        onClick={() => {
+          setSelectedCategoryId(null);
+          setShowAllCategories(false);
+          onChangeCycleOffset(cycleOffset - 1);
+        }}
+        className="flex h-11 w-11 items-center justify-center rounded-full text-[#007AFF] transition active:bg-black/[0.05] disabled:text-[#C7C7CC] dark:text-[#0A84FF] dark:disabled:text-[#48484A]"
+        aria-label="上一記帳週期"
+      >
+        <ChevronLeft className="h-5 w-5" />
+      </button>
+
+      <div className="min-w-0 flex-1 text-center">
+        <div className="flex items-center justify-center gap-1.5">
+          <span className="text-[15px] font-semibold tracking-tight text-[#1D1D1F] dark:text-white">
+            {analytics.cycleLabel}
+          </span>
+          {cycleOffset === 0 ? (
+            <span className="rounded-full bg-[#007AFF]/12 px-2 py-0.5 text-[10px] font-semibold text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#0A84FF]">
+              本週期
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedCategoryId(null);
+                setShowAllCategories(false);
+                onChangeCycleOffset(0);
+              }}
+              className="rounded-full bg-[#007AFF]/12 px-2 py-0.5 text-[10px] font-semibold text-[#007AFF] active:opacity-60 dark:bg-[#0A84FF]/20 dark:text-[#0A84FF]"
+            >
+              回本期
+            </button>
+          )}
+        </div>
+        <p className="mt-0.5 text-[11px] tabular-nums text-[#8E8E93]">
+          {analytics.cycleStartDate} 至 {analytics.cycleEndDate}
+        </p>
+      </div>
+
+      <button
+        type="button"
+        disabled={loading || cycleOffset >= 0}
+        onClick={() => {
+          setSelectedCategoryId(null);
+          setShowAllCategories(false);
+          onChangeCycleOffset(Math.min(0, cycleOffset + 1));
+        }}
+        className="flex h-11 w-11 items-center justify-center rounded-full text-[#007AFF] transition active:bg-black/[0.05] disabled:text-[#C7C7CC] dark:text-[#0A84FF] dark:disabled:text-[#48484A]"
+        aria-label="下一記帳週期"
+      >
+        <ChevronRight className="h-5 w-5" />
+      </button>
+    </section>
+  );
+
+  if (viewMode === 'details') {
+    return (
+      <div className="space-y-5">
+        {segmentedSwitch}
+        {cycleSwitcher}
+        <TagStatsSection
+          cycleTagBreakdown={analytics.tagBreakdown ?? []}
+          hideAmounts={hideAmounts}
+          refreshNonce={refreshNonce}
+        />
+        <FxSummarySection
+          items={analytics.foreignCurrencySummary ?? []}
+          hideAmounts={hideAmounts}
+          periodLabel={analytics.cycleLabel}
+          showEmpty={true}
+        />
+      </div>
+    );
+  }
+
+  const displayedSegments = showAllCategories
+    ? donutGeometry.segments
+    : donutGeometry.segments.slice(0, 5);
+
+  return (
+    <div className="space-y-5">
+      {segmentedSwitch}
+      {/* 1. 歷史記帳週期切換列 */}
+      {cycleSwitcher}
+
+      {/* 2. 三欄收支摘要卡 */}
+      <section className="grid grid-cols-3 gap-2.5">
+        <div className="ios-card p-3.5">
+          <p className="text-[11px] font-medium text-[#8E8E93]">本期支出</p>
+          <p className="mt-1 truncate text-[16px] font-bold tracking-tight tabular-nums text-[#1D1D1F] dark:text-white">
+            {displayHkd(analytics.totalExpenseCents, hideAmounts, {
+              showPrefix: false,
+              hideZeroCents: true,
+            })}
+          </p>
+          <div className="mt-1 flex items-center gap-0.5 text-[10px] font-semibold tabular-nums">
+            {analytics.expenseDeltaPercent !== null ? (
+              <span
+                className={`inline-flex items-center gap-0.5 ${
+                  deltaUp
+                    ? 'text-[#FF3B30] dark:text-[#FF453A]'
+                    : deltaDown
+                      ? 'text-[#34C759] dark:text-[#30D158]'
+                      : 'text-[#8E8E93]'
+                }`}
+              >
+                {deltaUp ? (
+                  <TrendingUp className="h-3 w-3" />
+                ) : deltaDown ? (
+                  <TrendingDown className="h-3 w-3" />
+                ) : null}
+                {deltaUp ? '+' : ''}
+                {analytics.expenseDeltaPercent}%
+              </span>
+            ) : (
+              <span className="text-[#8E8E93]">上期無紀錄</span>
+            )}
+          </div>
+        </div>
+
+        <div className="ios-card p-3.5">
+          <p className="text-[11px] font-medium text-[#8E8E93]">本期收入</p>
+          <p className="mt-1 truncate text-[16px] font-bold tracking-tight tabular-nums text-[#34C759] dark:text-[#30D158]">
+            {displayHkd(analytics.totalIncomeCents, hideAmounts, {
+              showPrefix: false,
+              hideZeroCents: true,
+            })}
+          </p>
+          <p className="mt-1 text-[10px] text-[#8E8E93]">已計入收支</p>
+        </div>
+
+        <div className="ios-card p-3.5">
+          <p className="text-[11px] font-medium text-[#8E8E93]">淨現金流</p>
+          <p
+            className={`mt-1 truncate text-[16px] font-bold tracking-tight tabular-nums ${
+              analytics.netCashflowCents >= 0
+                ? 'text-[#34C759] dark:text-[#30D158]'
+                : 'text-[#FF3B30] dark:text-[#FF453A]'
+            }`}
+          >
+            {displayHkd(analytics.netCashflowCents, hideAmounts, {
+              showPrefix: false,
+              showSign: true,
+              hideZeroCents: true,
+            })}
+          </p>
+          <p className="mt-1 text-[10px] text-[#8E8E93]">收入 − 支出</p>
+        </div>
+      </section>
+
+      {/* 3. Apple Health 風格分類圓餅圖 */}
+      <section>
+        <div className="mb-2 flex items-center justify-between px-1.5">
+          <h2 className="text-[13px] font-semibold text-[#6E6E73] dark:text-[#8E8E93]">
+            分類支出分佈
+          </h2>
+          {activeSlice && (
+            <button
+              type="button"
+              onClick={() => setSelectedCategoryId(null)}
+              className="text-[13px] font-medium text-[#007AFF] active:opacity-60 dark:text-[#0A84FF]"
+            >
+              顯示全部
+            </button>
+          )}
+        </div>
+
+        <div className="ios-card p-4">
+          {analytics.categoryBreakdown.length === 0 ? (
+            <div className="py-10 text-center text-[13px] text-[#8E8E93]">
+              此帳期暫無計入收支的消費紀錄
+            </div>
+          ) : (
+            <>
+              <div className="relative mx-auto my-2 flex h-48 w-48 items-center justify-center">
+                <svg viewBox="0 0 180 180" className="h-full w-full -rotate-90">
+                  <circle
+                    cx="90"
+                    cy="90"
+                    r={donutGeometry.radius}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="20"
+                    className="text-[#767680]/12 dark:text-[#767680]/25"
+                  />
+                  {donutGeometry.segments.map((seg) => {
+                    const isSelected = selectedCategoryId === seg.slice.expenseAccountId;
+                    const dimmed = selectedCategoryId !== null && !isSelected;
+                    return (
+                      <circle
+                        key={seg.slice.expenseAccountId}
+                        cx="90"
+                        cy="90"
+                        r={donutGeometry.radius}
+                        fill="none"
+                        stroke={seg.color}
+                        strokeWidth={isSelected ? 25 : 20}
+                        strokeDasharray={seg.dashArray}
+                        strokeDashoffset={seg.dashOffset}
+                        opacity={dimmed ? 0.25 : 1}
+                        className="cursor-pointer transition-all duration-200"
+                        onClick={() => {
+                          const nextId =
+                            selectedCategoryId === seg.slice.expenseAccountId
+                              ? null
+                              : seg.slice.expenseAccountId;
+                          setSelectedCategoryId(nextId);
+                          if (
+                            nextId &&
+                            donutGeometry.segments.findIndex(
+                              (item) => item.slice.expenseAccountId === nextId,
+                            ) >= 5
+                          ) {
+                            setShowAllCategories(true);
+                          }
+                        }}
+                      />
+                    );
+                  })}
+                </svg>
+
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
+                  {activeSlice ? (
+                    <>
+                      <span className="text-lg leading-none">{activeSlice.icon}</span>
+                      <span className="mt-1 max-w-[100px] truncate text-[12px] font-medium text-[#8E8E93]">
+                        {activeSlice.expenseAccountName}
+                      </span>
+                      <span className="mt-0.5 text-[15px] font-bold tabular-nums text-[#1D1D1F] dark:text-white">
+                        {displayHkd(activeSlice.spentCents, hideAmounts, {
+                          showPrefix: false,
+                          hideZeroCents: true,
+                        })}
+                      </span>
+                      <span className="text-[11px] font-semibold text-[#007AFF] dark:text-[#0A84FF]">
+                        {activeSlice.percentage}% · {activeSlice.txCount} 筆
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-[11px] font-medium text-[#8E8E93]">本期總支出</span>
+                      <span className="mt-0.5 text-[17px] font-bold tabular-nums text-[#1D1D1F] dark:text-white">
+                        {displayHkd(analytics.totalExpenseCents, hideAmounts, {
+                          showPrefix: false,
+                          hideZeroCents: true,
+                        })}
+                      </span>
+                      <span className="mt-0.5 text-[10px] text-[#8E8E93]">點擊分類查看</span>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="mt-4 divide-y divide-black/[0.06] dark:divide-white/[0.08]">
+                {displayedSegments.map(({ slice, color }) => {
+                  const isSelected = selectedCategoryId === slice.expenseAccountId;
+                  const budgetPct =
+                    slice.allocatedCents > 0
+                      ? Math.min(100, Math.round((slice.spentCents / slice.allocatedCents) * 100))
+                      : null;
+                  const overBudget =
+                    slice.allocatedCents > 0 && slice.spentCents > slice.allocatedCents;
+
+                  return (
+                    <button
+                      key={slice.expenseAccountId}
+                      type="button"
+                      onClick={() =>
+                        setSelectedCategoryId((prev) =>
+                          prev === slice.expenseAccountId ? null : slice.expenseAccountId,
+                        )
+                      }
+                      className={`-mx-2 w-[calc(100%+1rem)] rounded-2xl px-2.5 py-2.5 text-left transition ${
+                        isSelected
+                          ? 'bg-[#007AFF]/8 dark:bg-[#0A84FF]/15'
+                          : 'active:bg-black/[0.03] dark:active:bg-white/[0.04]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span
+                            className="h-2.5 w-2.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: color }}
+                          />
+                          <span className="text-[15px] leading-none">{slice.icon}</span>
+                          <span className="truncate text-[14px] font-semibold text-[#1D1D1F] dark:text-white">
+                            {slice.expenseAccountName}
+                          </span>
+                          <span className="text-[11px] text-[#8E8E93]">{slice.txCount} 筆</span>
+                          {overBudget && (
+                            <span className="rounded-md bg-[#FF3B30]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[#FF3B30] dark:bg-[#FF453A]/20 dark:text-[#FF453A]">
+                              超支
+                            </span>
+                          )}
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <span className="text-[14px] font-semibold tabular-nums text-[#1D1D1F] dark:text-white">
+                            {displayHkd(slice.spentCents, hideAmounts)}
+                          </span>
+                          <span className="ml-1.5 text-[11px] font-medium tabular-nums text-[#8E8E93]">
+                            {slice.percentage}%
+                          </span>
+                        </div>
+                      </div>
+
+                      {budgetPct !== null && (
+                        <div className="mt-1.5 flex items-center gap-2 pl-4">
+                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#767680]/15 dark:bg-[#767680]/30">
+                            <div
+                              className="h-full rounded-full transition-all"
+                              style={{
+                                width: `${budgetPct}%`,
+                                backgroundColor: overBudget ? '#FF3B30' : color,
+                              }}
+                            />
+                          </div>
+                          <span className="shrink-0 text-[10px] tabular-nums text-[#8E8E93]">
+                            預算{' '}
+                            {displayHkd(slice.allocatedCents, hideAmounts, { hideZeroCents: true })}
+                          </span>
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {donutGeometry.segments.length > 5 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllCategories((v) => !v)}
+                  className="mt-2 flex w-full items-center justify-center gap-1 border-t border-black/[0.06] pt-3 text-[13px] font-medium text-[#007AFF] transition active:opacity-60 dark:border-white/[0.08] dark:text-[#0A84FF]"
+                >
+                  {showAllCategories ? (
+                    <>
+                      收合分類 <ChevronUp className="h-4 w-4" />
+                    </>
+                  ) : (
+                    <>
+                      顯示全部（共 {donutGeometry.segments.length} 項）{' '}
+                      <ChevronDown className="h-4 w-4" />
+                    </>
+                  )}
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </section>
+
+      {/* 4. Apple Screen Time 風格 6 期趨勢長條圖 */}
+      <section>
+        <div className="mb-2 flex items-center justify-between px-1.5">
+          <h2 className="text-[13px] font-semibold text-[#6E6E73] dark:text-[#8E8E93]">
+            近 6 期收支趨勢
+          </h2>
+          <div className="ios-segmented inline-flex text-[11px] font-semibold">
+            <button
+              type="button"
+              onClick={() => setTrendMode('expense')}
+              className={`px-2.5 py-1 transition ${
+                trendMode === 'expense' ? 'ios-segmented-item-active' : 'text-[#6E6E73] dark:text-[#98989D]'
+              }`}
+            >
+              支出
+            </button>
+            <button
+              type="button"
+              onClick={() => setTrendMode('compare')}
+              className={`px-2.5 py-1 transition ${
+                trendMode === 'compare' ? 'ios-segmented-item-active' : 'text-[#6E6E73] dark:text-[#98989D]'
+              }`}
+            >
+              收支
+            </button>
+          </div>
+        </div>
+
+        <div className="ios-card p-4">
+          <div className="grid grid-cols-6 items-end gap-1.5 pt-2">
+            {analytics.trend.map((pt) => {
+              const isCurrent = pt.cycleOffset === analytics.cycleOffset;
+              const expPct =
+                pt.expenseCents > 0
+                  ? Math.max(7, Math.round((pt.expenseCents / maxTrendCents) * 100))
+                  : 2;
+              const incPct =
+                pt.incomeCents > 0
+                  ? Math.max(7, Math.round((pt.incomeCents / maxTrendCents) * 100))
+                  : 2;
+
+              return (
+                <button
+                  key={pt.cycleKey}
+                  type="button"
+                  onClick={() => {
+                    if (pt.cycleOffset !== analytics.cycleOffset) {
+                      setSelectedCategoryId(null);
+                      onChangeCycleOffset(pt.cycleOffset);
+                    }
+                  }}
+                  className={`flex flex-col items-center rounded-2xl px-1 py-1.5 transition ${
+                    isCurrent
+                      ? 'bg-[#007AFF]/8 dark:bg-[#0A84FF]/15'
+                      : 'active:bg-black/[0.04] dark:active:bg-white/[0.05]'
+                  }`}
+                >
+                  <span className="mb-1 text-[10px] font-medium tabular-nums text-[#8E8E93]">
+                    {pt.expenseCents > 0 ? formatCompactAxisHkd(pt.expenseCents, hideAmounts) : '0'}
+                  </span>
+                  <div className="flex h-28 w-full items-end justify-center gap-1">
+                    {trendMode === 'compare' && (
+                      <div
+                        className="w-2.5 rounded-t-md bg-[#34C759] transition-all dark:bg-[#30D158]"
+                        style={{ height: `${incPct}%` }}
+                        title={`收入 ${displayHkd(pt.incomeCents, hideAmounts)}`}
+                      />
+                    )}
+                    <div
+                      className={`${
+                        trendMode === 'compare' ? 'w-2.5' : 'w-6'
+                      } rounded-t-md transition-all ${
+                        isCurrent
+                          ? 'bg-[#007AFF] dark:bg-[#0A84FF]'
+                          : 'bg-[#C7C7CC] dark:bg-[#48484A]'
+                      }`}
+                      style={{ height: `${expPct}%` }}
+                      title={`支出 ${displayHkd(pt.expenseCents, hideAmounts)}`}
+                    />
+                  </div>
+                  <span
+                    className={`mt-1.5 text-[11px] font-semibold ${
+                      isCurrent ? 'text-[#007AFF] dark:text-[#0A84FF]' : 'text-[#8E8E93]'
+                    }`}
+                  >
+                    {pt.shortLabel}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <p className="mt-2.5 text-center text-[11px] text-[#8E8E93]">
+            點擊任意長條可即時切換該週期報表
+          </p>
+        </div>
+      </section>
+
+      {/* 5. Top 5 最大單筆消費（iOS Inset Grouped List） */}
+      <section>
+        <div className="mb-2 flex items-center justify-between px-1.5">
+          <h2 className="text-[13px] font-semibold text-[#6E6E73] dark:text-[#8E8E93]">
+            本期最大單筆消費
+          </h2>
+          <span className="text-[12px] text-[#8E8E93]">點擊可編輯</span>
+        </div>
+
+        <div className="ios-card overflow-hidden">
+          {analytics.topExpenses.length === 0 ? (
+            <p className="px-4 py-6 text-center text-[13px] text-[#8E8E93]">此帳期暫無消費紀錄</p>
+          ) : (
+            analytics.topExpenses.map((entry, idx) => {
+              const expLines = entry.lines.filter((l) => l.accountKind === 'expense');
+              const catLabel = entry.isSplit
+                ? `拆帳 (${expLines.length}項)`
+                : expLines[0]?.accountName ?? '待分類';
+              const payLine = entry.lines.find(
+                (l) => l.accountKind === 'asset' || l.accountKind === 'liability',
+              );
+
+              return (
+                <div key={entry.id}>
+                  <button
+                    type="button"
+                    onClick={() => onEditEntry(entry)}
+                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition active:bg-black/[0.04] dark:active:bg-white/[0.05]"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span
+                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[12px] font-bold ${
+                          idx === 0
+                            ? 'bg-[#FF9500]/15 text-[#FF9500] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]'
+                            : 'bg-[#F2F2F7] text-[#8E8E93] dark:bg-[#2C2C2E]'
+                        }`}
+                      >
+                        {idx + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-[14px] font-semibold text-[#1D1D1F] dark:text-white">
+                          {entry.merchantName}
+                        </p>
+                        <p className="mt-0.5 truncate text-[12px] text-[#8E8E93]">
+                          {catLabel}
+                          {payLine ? ` · ${payLine.accountName}` : ''} ·{' '}
+                          {formatHkDateTime(entry.occurredAt)}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <span className="text-[14px] font-semibold tabular-nums text-[#1D1D1F] dark:text-white">
+                        {displayHkd(entry.amountCents, hideAmounts)}
+                      </span>
+                      <ChevronRight className="h-4 w-4 text-[#C7C7CC] dark:text-[#48484A]" />
+                    </div>
+                  </button>
+                  {idx < analytics.topExpenses.length - 1 && (
+                    <div className="ml-[56px] border-b border-black/[0.06] dark:border-white/[0.08]" />
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}

@@ -266,7 +266,12 @@ export function PdfImportModal({
   }
 
   return (
-    <ModalSheet open={open} onClose={onClose} ariaLabel="匯入 PDF 銀行月結單">
+    <ModalSheet
+      open={open}
+      onClose={onClose}
+      ariaLabel="匯入 PDF 銀行月結單"
+      panelClassName="max-h-[90dvh] overflow-y-auto p-5 pt-2.5 sm:pt-5 safe-bottom"
+    >
       <div className="space-y-4">
         {/* Header */}
         <div className="flex items-start justify-between gap-2">
@@ -304,7 +309,7 @@ export function PdfImportModal({
               type="button"
               disabled={parsing}
               onClick={() => fileInputRef.current?.click()}
-              className="flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-black/[0.12] bg-[#F2F2F7]/75 px-4 py-8 text-center transition active:scale-[0.99] dark:border-white/[0.15] dark:bg-[#2C2C2E]/75"
+              className="flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-black/[0.12] bg-white px-4 py-7 text-center transition active:scale-[0.99] dark:border-white/[0.16] dark:bg-[#2C2C2E]"
             >
               <span className="lf-accent-soft flex h-12 w-12 items-center justify-center rounded-2xl">
                 {parsing ? (

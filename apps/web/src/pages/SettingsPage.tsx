@@ -318,8 +318,8 @@ export function SettingsPage({
                 <p className="truncate text-[16px] font-bold text-[#1D1D1F] dark:text-white">
                   {activeLedger.name}
                 </p>
-                <p className="mt-0.5 text-[12px] text-[#8E8E93]">
-                  週期 {settings.cycleLabel} · 零伺服器本機優先版
+                <p className="mt-0.5 truncate text-[12px] text-[#8E8E93]">
+                  週期 {settings.cycleLabel} · 本機優先版
                 </p>
               </div>
             </div>

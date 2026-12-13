@@ -1071,7 +1071,7 @@ export function App() {
                     onClick={() => setScanMenuOpen(false)}
                     aria-hidden="true"
                   />
-                  <div className="absolute bottom-14 right-0 z-30 w-48 space-y-1 rounded-2xl border border-black/[0.08] bg-white/95 p-1.5 shadow-xl backdrop-blur-2xl animate-fade-in dark:border-white/[0.12] dark:bg-[#2C2C2E]/95">
+                  <div className="absolute bottom-14 right-0 z-30 w-52 space-y-1 rounded-2xl border border-black/[0.08] bg-white p-1.5 shadow-2xl animate-fade-in dark:border-white/[0.14] dark:bg-[#2C2C2E]">
                     <button
                       type="button"
                       onClick={() => {

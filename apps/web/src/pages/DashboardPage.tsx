@@ -824,7 +824,7 @@ export function DashboardPage({
 
         {groupedRecent.length === 0 ? (
           <div className="ios-card px-4 py-8 text-center text-[13px] text-[#8E8E93]">
-            暫未有交易紀錄，點底部中央「+」即可即時記帳。
+            暫未有交易紀錄，點下方「+ 記一筆收入或支出」或 🎤 語音即可即時記帳。
           </div>
         ) : (
           <div className="space-y-3.5">

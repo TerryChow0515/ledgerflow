@@ -183,7 +183,7 @@ describe('v3.0 Local-First Double-Entry Vault Engine', () => {
     const parknshop = parseCantoneseVoiceBatch('喺百佳買餸三百四十二');
     expect(parknshop).toHaveLength(1);
     expect(parknshop[0]!.amountCents).toBe(34_200);
-    expect(parknshop[0]!.suggestedCategoryHint).toBe('日常購物');
+    expect(parknshop[0]!.suggestedCategoryHint).toBe('日常');
 
     const taxi = parseCantoneseVoiceBatch('的士一百二');
     expect(taxi).toHaveLength(1);

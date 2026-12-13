@@ -197,7 +197,12 @@ export function VoiceQuickEntryModal({
   }
 
   return (
-    <ModalSheet open={open} onClose={onClose} ariaLabel="用講的記帳">
+    <ModalSheet
+      open={open}
+      onClose={onClose}
+      ariaLabel="用講的記帳"
+      panelClassName="max-h-[90dvh] overflow-y-auto p-5 pt-2.5 sm:pt-5 safe-bottom"
+    >
       <div className="space-y-4">
         {/* Header */}
         <div className="flex items-center justify-between">

@@ -58,7 +58,7 @@ export function GoogleSignInScreen({
 
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-between bg-[#F2F2F7] px-5 py-8 text-[#1D1D1F] safe-top safe-bottom dark:bg-black dark:text-white">
-      <div className="flex items-center justify-between">
+      <div className={`flex items-center ${dismissible && onClose ? 'justify-between' : 'justify-center'}`}>
         <span className="inline-flex items-center gap-1.5 rounded-full bg-[#34C759]/14 px-3 py-1 text-[11px] font-semibold text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]">
           <ShieldCheck className="h-3.5 w-3.5" />
           零第三方伺服器 · 帳本完全自持

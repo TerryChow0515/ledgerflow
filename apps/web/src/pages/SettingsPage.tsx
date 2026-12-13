@@ -428,6 +428,30 @@ export function SettingsPage({
             onLockNow={onLockNow}
             onCloudPulled={onCloudPulled}
           />
+
+          {/* 版本與公開私隱／條款連結（符合 Google OAuth 驗證規範） */}
+          <div className="space-y-1 pb-2 text-center text-[11px] text-[#8E8E93]">
+            <p>智帳通 LedgerFlow v3.3 · 零伺服器本機優先版</p>
+            <p className="flex items-center justify-center gap-3">
+              <a
+                href="/privacy.html"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline underline-offset-2"
+              >
+                私隱權政策
+              </a>
+              <span>·</span>
+              <a
+                href="/terms.html"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline underline-offset-2"
+              >
+                服務條款
+              </a>
+            </p>
+          </div>
         </div>
       )}
 

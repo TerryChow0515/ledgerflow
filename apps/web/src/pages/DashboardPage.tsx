@@ -16,6 +16,7 @@ import {
   formatHkDayGroupLabel,
   formatHkTimeOnly,
   getHkDateKey,
+  getHkDateParts,
   resolveCategoryIcon,
   type AccountDto,
   type DashboardSummaryDto,
@@ -69,6 +70,31 @@ export function DashboardPage({
   }, [summary?.envelopes]);
 
   // 預設只顯示最新 5 筆交易，讓首頁維持 Apple Wallet 級清爽視野
+  const loggingStreakDays = useMemo(() => {
+    const loggedDates = new Set<string>();
+    for (const e of recentEntries) {
+      if (e.txKind === 'adjustment') continue;
+      loggedDates.add(getHkDateKey(e.occurredAt));
+    }
+    if (loggedDates.size === 0) return 0;
+    const today = getHkDateParts();
+    let cursorMs = Date.UTC(today.year, today.month - 1, today.day);
+    const fmt = (ms: number) => {
+      const d = new Date(ms);
+      return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+    };
+    if (!loggedDates.has(fmt(cursorMs))) {
+      cursorMs -= 86400_000;
+      if (!loggedDates.has(fmt(cursorMs))) return 0;
+    }
+    let streak = 0;
+    while (loggedDates.has(fmt(cursorMs))) {
+      streak += 1;
+      cursorMs -= 86400_000;
+    }
+    return streak;
+  }, [recentEntries]);
+
   const groupedRecent = useMemo(() => {
     const todayKey = summary?.asOfHkDate;
     const sliced = recentEntries.slice(0, 5);
@@ -208,9 +234,16 @@ export function DashboardPage({
               {displayHkd(safeToSpend.dailyAllowanceCents, hideAmounts)}
             </p>
           </div>
-          <span className="shrink-0 rounded-full bg-[#007AFF]/10 px-3 py-1 text-[12px] font-semibold text-[#007AFF] dark:bg-[#0A84FF]/18 dark:text-[#0A84FF]">
-            距出糧 {safeToSpend.daysUntilNextPayday} 天
-          </span>
+          <div className="flex shrink-0 flex-col items-end gap-1.5">
+            <span className="lf-accent-soft rounded-full px-3 py-1 text-[12px] font-semibold">
+              距出糧 {safeToSpend.daysUntilNextPayday} 天
+            </span>
+            {loggingStreakDays > 0 && (
+              <span className="rounded-full bg-[#FF9500]/14 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-[#C93400] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]">
+                🔥 連續記帳 {loggingStreakDays} 日
+              </span>
+            )}
+          </div>
         </div>
 
         {/* 流動資產 / 未還卡數 精簡雙欄 */}

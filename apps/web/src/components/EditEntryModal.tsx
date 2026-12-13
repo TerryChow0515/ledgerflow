@@ -15,6 +15,7 @@ import {
   type UpdateTransactionInput,
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
+import { localGetEntryWarranty, localSetEntryWarranty } from '../lib/local-engine/vault-core';
 import { ModalSheet } from './ModalSheet';
 import { TagInput } from './TagInput';
 import { AdjustmentReadonlySheet } from './edit-entry/AdjustmentReadonlySheet';
@@ -32,6 +33,7 @@ interface EditEntryModalProps {
   availableTags?: string[];
   onClose: () => void;
   onSuccess: () => void;
+  onDeleted?: (entry: JournalEntryDto) => void;
 }
 
 const TX_KIND_OPTIONS: Array<{ value: Exclude<TransactionKind, 'adjustment'>; label: string }> = [
@@ -58,6 +60,7 @@ export function EditEntryModal({
   availableTags = [],
   onClose,
   onSuccess,
+  onDeleted,
 }: EditEntryModalProps) {
   const [txKind, setTxKind] = useState<Exclude<TransactionKind, 'adjustment'>>('expense');
   const [occurredAtLocal, setOccurredAtLocal] = useState('');
@@ -79,8 +82,10 @@ export function EditEntryModal({
   const [receiptKey, setReceiptKey] = useState<string | null>(null);
   const [lightboxOpen, setLightboxOpen] = useState(false);
 
-  // v1.6: Tags state
+  // v1.6: Tags state; v3.3: 保養期狀態
   const [tags, setTags] = useState<string[]>([]);
+  const [warrantyMonths, setWarrantyMonths] = useState<number | null>(null);
+  const [warrantyExpiresAt, setWarrantyExpiresAt] = useState<string | null>(null);
 
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -122,6 +127,14 @@ export function EditEntryModal({
     setReceiptKey(entry.receiptKey ?? null);
     setLightboxOpen(false);
     setTags(normalizeTags(entry.tags));
+    setWarrantyMonths(null);
+    setWarrantyExpiresAt(null);
+    void localGetEntryWarranty(entry.id).then((w) => {
+      if (w) {
+        setWarrantyMonths(w.months);
+        setWarrantyExpiresAt(w.expiresAt);
+      }
+    });
 
     if (entry.txKind === 'adjustment') {
       setIsSplitMode(false);
@@ -462,7 +475,9 @@ export function EditEntryModal({
     setError(null);
     setDeleting(true);
     try {
+      const deletedEntry = entry;
       await api.deleteTransaction(entry.id);
+      onDeleted?.(deletedEntry);
       onSuccess();
       onClose();
     } catch (err) {
@@ -590,6 +605,11 @@ export function EditEntryModal({
     setSubmitting(true);
     try {
       await api.updateTransaction(entry.id, payload);
+      if (txKind === 'expense') {
+        await localSetEntryWarranty(entry.id, warrantyMonths, occurredAtIso);
+      } else {
+        await localSetEntryWarranty(entry.id, null);
+      }
       onSuccess();
       onClose();
     } catch (err) {
@@ -875,7 +895,49 @@ export function EditEntryModal({
           disabled={submitting || deleting}
         />
 
-        {/* 收據圖片預覽與上傳（Neon Object Storage） */}
+        {/* v3.3: 保養期檢視與修改（僅支出交易） */}
+        {txKind === 'expense' && (
+          <div className="space-y-1.5 rounded-2xl bg-[#F2F2F7]/75 px-3.5 py-2.5 dark:bg-[#2C2C2E]/80">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#6E6E73] dark:text-[#98989D]">
+                🛡️ 保養期提醒
+              </span>
+              <div className="flex items-center gap-1">
+                {(
+                  [
+                    { label: '無', months: null },
+                    { label: '1 年', months: 12 },
+                    { label: '2 年', months: 24 },
+                    { label: '3 年', months: 36 },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    onClick={() => {
+                      setWarrantyMonths(opt.months);
+                      setWarrantyExpiresAt(null);
+                    }}
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
+                      warrantyMonths === opt.months
+                        ? 'lf-accent-bg'
+                        : 'bg-white text-[#6E6E73] dark:bg-[#1C1C1E] dark:text-[#AEAEB2]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {warrantyExpiresAt && warrantyMonths && (
+              <p className="text-[11px] text-[#8E8E93]">
+                目前到期日：<span className="font-mono font-semibold">{warrantyExpiresAt}</span>（到期前 30 天於主頁提醒）
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* 收據圖片預覽與上傳 */}
         <EntryReceiptSection
           receiptKey={receiptKey}
           onChangeReceiptKey={setReceiptKey}

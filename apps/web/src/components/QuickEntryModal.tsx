@@ -29,6 +29,7 @@ import {
   type AccountDto,
   type AiTransactionDraftItemDto,
   type EnvelopeDto,
+  type JournalEntryDto,
   type ManualTransactionInput,
   type QuickTemplateDto,
   type ReceiptOcrDraftDto,
@@ -65,6 +66,7 @@ interface QuickEntryModalProps {
   open: boolean;
   onClose: () => void;
   onSuccess: () => void;
+  onCreated?: (entry: JournalEntryDto) => void;
   assetAccounts: AccountDto[];
   liabilityAccounts: AccountDto[];
   expenseAccounts: AccountDto[];
@@ -126,6 +128,7 @@ export function QuickEntryModal({
   open,
   onClose,
   onSuccess,
+  onCreated,
   assetAccounts,
   liabilityAccounts,
   expenseAccounts,
@@ -1134,6 +1137,9 @@ export function QuickEntryModal({
       const created = await api.createManualTransaction(payload);
       if (txKind === 'expense' && warrantyMonths && created?.entry?.id) {
         await localSetEntryWarranty(created.entry.id, warrantyMonths, frozenOccurredAt);
+      }
+      if (created?.entry) {
+        onCreated?.(created.entry);
       }
       triggerHaptic('success');
 

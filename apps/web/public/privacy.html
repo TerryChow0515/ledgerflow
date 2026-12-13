@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-HK">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>私隱權政策 Privacy Policy — 智帳通 LedgerFlow</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang HK', sans-serif;
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 32px 20px 64px;
+        line-height: 1.7;
+        color: #1d1d1f;
+        background: #f2f2f7;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          color: #f5f5f7;
+          background: #000000;
+        }
+        .card {
+          background: #1c1c1e;
+          border-color: rgba(255, 255, 255, 0.1);
+        }
+        .muted {
+          color: #98989d;
+        }
+      }
+      .card {
+        background: #ffffff;
+        border-radius: 20px;
+        padding: 28px 24px;
+        border: 1px solid rgba(0, 0, 0, 0.06);
+      }
+      h1 {
+        font-size: 26px;
+        margin: 0 0 8px;
+      }
+      h2 {
+        font-size: 17px;
+        margin: 24px 0 8px;
+      }
+      .muted {
+        color: #6e6e73;
+        font-size: 13px;
+      }
+      a {
+        color: #007aff;
+        text-decoration: none;
+      }
+      ul {
+        padding-left: 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <p class="muted"><a href="/">← 返回智帳通 LedgerFlow</a></p>
+      <h1>私隱權政策 / Privacy Policy</h1>
+      <p class="muted">最後更新日期 / Last Updated: 2026-12-14</p>
+
+      <h2>1. 零第三方伺服器與本機優先架構 / Local-First, Zero-Server Architecture</h2>
+      <p>
+        <strong>智帳通 LedgerFlow</strong>（<code>https://ledgerflow-hk.pages.dev</code>）是一款純本機優先（Local-First）的個人記帳漸進式網頁應用程式（PWA）。我們<strong>不營運任何集中式用戶資料庫</strong>，亦不會收集、儲存、轉售或存取你的財務流水、收據相片或 PDF 銀行月結單。
+      </p>
+      <p>
+        LedgerFlow is a local-first personal double-entry accounting PWA. We operate <strong>no centralized user database</strong> and do not collect, store, sell, or access your ledger entries, receipts, or PDF bank statements on any developer-controlled server.
+      </p>
+
+      <h2>2. Google 帳戶登入與 Google Drive 同步權限 / Google Sign-In &amp; Google Drive Data</h2>
+      <ul>
+        <li>
+          <strong>所申請權限（Requested Scopes）：</strong> 僅申請基本身分資訊（<code>openid</code>、<code>email</code>、<code>profile</code>）用於顯示你的登入帳戶，以及 <code>https://www.googleapis.com/auth/drive.appdata</code> 權限。
+        </li>
+        <li>
+          <strong>隱藏空間隔離（App Data Folder Isolation）：</strong> <code>drive.appdata</code> 僅允許智帳通讀寫你個人 Google Drive 內的專屬隱藏應用程式資料夾（用以跨裝置同步你的帳本 JSON 與收據）。智帳通<strong>完全無法查看、讀取或修改</strong>你 Google Drive 中的任何其他個人檔案或資料夾。
+        </li>
+        <li>
+          <strong>Google API Services User Data Policy (Limited Use)：</strong> LedgerFlow's use and transfer of information received from Google APIs will adhere to the
+          <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">Google API Services User Data Policy</a>, including the Limited Use requirements. We never use Google user data for advertising, profiling, or training AI/ML models.
+        </li>
+      </ul>
+
+      <h2>3. 個人 AI 金鑰（BYOK）與 PDF 解析 / Optional BYOK AI &amp; Local PDF Decoding</h2>
+      <ul>
+        <li>
+          <strong>PDF 月結單與語音記帳：</strong> PDF 銀行月結單解碼（含密碼解鎖）及粵語語音記帳均 100% 於你裝置的瀏覽器本機執行，檔案與密碼永不離開你的裝置。
+        </li>
+        <li>
+          <strong>選填個人 AI 金鑰（BYOK）：</strong> 若你自願於設定頁填入個人 Google Gemini、OpenRouter 或自訂 API Key，該金鑰僅儲存於你的裝置瀏覽器本地儲存空間；AI 請求會由你的瀏覽器直接傳送至你所選擇的 AI 服務商，不經開發者伺服器轉發。
+        </li>
+      </ul>
+
+      <h2>4. 資料刪除與權限撤銷 / Data Deletion &amp; Revocation</h2>
+      <p>
+        你可以隨時於應用程式內的「設定 → Google Drive 私人雲端同步」登出、清除瀏覽器資料，或前往
+        <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">Google 帳戶第三方存取權管理頁面</a>
+        一鍵撤銷智帳通的存取授權，並可於 Google Drive 設定的「管理應用程式」中直接刪除隱藏應用程式資料。
+      </p>
+
+      <h2>5. 聯絡我們 / Contact</h2>
+      <p>
+        如對本私隱權政策有任何疑問，請透過 GitHub 專案頁面或電郵聯絡開發者：<a href="mailto:terry6730283553461099@gmail.com">terry6730283553461099@gmail.com</a>。
+      </p>
+    </div>
+  </body>
+</html>

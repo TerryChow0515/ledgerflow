@@ -46,6 +46,7 @@ import {
   syncWithGoogleDrive,
   type DriveSyncSnapshot,
 } from './lib/google-drive';
+import { localRestoreTrashedEntry } from './lib/local-engine/vault-core';
 import { getActiveLedgerMeta, type LedgerBookMeta } from './lib/local-engine/vault-store';
 import { subscribeNativeLifecycle } from './lib/native';
 import { notifyPendingSummaryOnce, syncAppBadgeCount } from './lib/notifications';
@@ -159,6 +160,34 @@ export function App() {
     undefined,
   );
   const [shortcutToast, setShortcutToast] = useState<string | null>(null);
+  const [undoBanner, setUndoBanner] = useState<{
+    message: string;
+    onUndo: () => Promise<void>;
+  } | null>(null);
+  const [undoBusy, setUndoBusy] = useState(false);
+  const undoTimerRef = useRef<number | null>(null);
+
+  const showUndoBanner = useCallback(
+    (message: string, onUndo: () => Promise<void>) => {
+      if (undoTimerRef.current !== null) {
+        window.clearTimeout(undoTimerRef.current);
+      }
+      setUndoBanner({ message, onUndo });
+      undoTimerRef.current = window.setTimeout(() => {
+        undoTimerRef.current = null;
+        setUndoBanner(null);
+      }, 4500);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (undoTimerRef.current !== null) {
+        window.clearTimeout(undoTimerRef.current);
+      }
+    };
+  }, []);
 
   // v3.0: 本機優先 + Google Drive 雲端同步與 Face ID / 安全密碼鎖
   const [bootReady, setBootReady] = useState<boolean>(false);
@@ -1038,6 +1067,41 @@ export function App() {
         </div>
       </main>
 
+      {/* v3.3: 4.5 秒即時 Undo 復原膠囊條 */}
+      {undoBanner && (
+        <div
+          className={`fixed inset-x-0 z-40 mx-auto max-w-md px-4 safe-bottom animate-fade-in ${
+            showFloatingDock ? 'bottom-[130px]' : 'bottom-[74px]'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-3 rounded-2xl bg-[#1D1D1F]/95 px-4 py-2.5 text-[12px] text-white shadow-xl backdrop-blur-xl dark:bg-[#2C2C2E]/96">
+            <span className="truncate font-medium">{undoBanner.message}</span>
+            <button
+              type="button"
+              disabled={undoBusy}
+              onClick={async () => {
+                if (undoBusy) return;
+                setUndoBusy(true);
+                if (undoTimerRef.current !== null) {
+                  window.clearTimeout(undoTimerRef.current);
+                  undoTimerRef.current = null;
+                }
+                try {
+                  await undoBanner.onUndo();
+                  setUndoBanner(null);
+                  void refreshCore('transactions');
+                } finally {
+                  setUndoBusy(false);
+                }
+              }}
+              className="lf-accent-text shrink-0 rounded-full bg-white/12 px-3 py-1 text-[12px] font-bold transition active:scale-95 disabled:opacity-50"
+            >
+              {undoBusy ? '復原中...' : '撤銷'}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* DinoWallet 風格底部三合一懸浮快捷條（+ 記一筆｜免 AI 粵語語音｜相機掃單） */}
       {showFloatingDock && (
         <div className="pointer-events-none fixed inset-x-0 bottom-[70px] z-30 mx-auto max-w-md px-4 safe-bottom">
@@ -1130,6 +1194,14 @@ export function App() {
               setQuickDraft(null);
             }}
             onSuccess={() => void refreshCore('transactions')}
+            onCreated={(entry) =>
+              showUndoBanner(
+                `已記帳「${entry.merchantName}」${formatHkd(entry.amountCents)}`,
+                async () => {
+                  await api.deleteTransaction(entry.id);
+                },
+              )
+            }
             assetAccounts={ledger?.assetAccounts ?? []}
             liabilityAccounts={ledger?.liabilityAccounts ?? []}
             expenseAccounts={ledger?.expenseAccounts ?? []}
@@ -1207,6 +1279,14 @@ export function App() {
             availableTags={ledger?.availableTags ?? []}
             onClose={() => setEditTarget(null)}
             onSuccess={() => void refreshCore('transactions')}
+            onDeleted={(deletedEntry) =>
+              showUndoBanner(
+                `已移至最近刪除：${deletedEntry.merchantName}（30 天內可還原）`,
+                async () => {
+                  await localRestoreTrashedEntry(deletedEntry.id);
+                },
+              )
+            }
           />
         )}
 

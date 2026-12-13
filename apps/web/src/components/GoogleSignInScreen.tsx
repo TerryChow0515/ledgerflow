@@ -194,9 +194,18 @@ export function GoogleSignInScreen({
         </div>
       </div>
 
-      <p className="text-center text-[11px] text-[#8E8E93]">
-        可隨時於「設定 → Google Drive 同步」登入或透過 JSON 匯入舊版帳本
-      </p>
+      <div className="space-y-1.5 text-center text-[11px] text-[#8E8E93]">
+        <p>可隨時於「設定 → Google Drive 同步」登入或透過 JSON 匯入舊版帳本</p>
+        <p className="flex items-center justify-center gap-3">
+          <a href="/privacy.html" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+            私隱權政策
+          </a>
+          <span>·</span>
+          <a href="/terms.html" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+            服務條款
+          </a>
+        </p>
+      </div>
     </div>
   );
 }

@@ -85,13 +85,22 @@
         </li>
       </ul>
 
-      <h2>3. 個人 AI 金鑰（BYOK）與 PDF 解析 / Optional BYOK AI &amp; Local PDF Decoding</h2>
+      <h2>3. 個人 AI 金鑰（BYOK）、PDF 解析、語音輸入與即時匯率 / Optional BYOK AI, Local PDF, Voice &amp; FX Rates</h2>
       <ul>
         <li>
-          <strong>PDF 月結單與語音記帳：</strong> PDF 銀行月結單解碼（含密碼解鎖）及粵語語音記帳均 100% 於你裝置的瀏覽器本機執行，檔案與密碼永不離開你的裝置。
+          <strong>PDF 月結單本機解析（Local PDF Decoding）：</strong> PDF 銀行月結單解碼（含密碼解鎖）預設 100% 於你裝置的瀏覽器本機執行，檔案與密碼不會傳送至任何開發者伺服器。僅當你主動點擊「使用我的 AI Key 輔助重讀」時，提取出的交易文字片段才會由瀏覽器經 HTTPS 直接傳送至你自填的 AI 服務商。
         </li>
         <li>
-          <strong>選填個人 AI 金鑰（BYOK）：</strong> 若你自願於設定頁填入個人 Google Gemini、OpenRouter 或自訂 API Key，該金鑰僅儲存於你的裝置瀏覽器本地儲存空間；AI 請求會由你的瀏覽器直接傳送至你所選擇的 AI 服務商，不經開發者伺服器轉發。
+          <strong>語音記帳（Browser Web Speech API）：</strong> 粵語語音記帳使用瀏覽器／作業系統內建的語音識別引擎（Web Speech API，例如 Apple Siri 語音或 Chrome 語音服務）將語音轉成文字，文字解析則於本機執行，不經開發者伺服器。
+        </li>
+        <li>
+          <strong>外幣即時匯率（Exchange Rates）：</strong> 當你使用外幣換算功能時，瀏覽器會直接向 <code>https://open.er-api.com</code> 查詢公開參考匯率（僅傳送一般 HTTP 查詢，不包含任何個人或帳本資料），並於本機快取 6 小時。
+        </li>
+        <li>
+          <strong>選填個人 AI 金鑰（BYOK）：</strong> 若你自願於設定頁填入個人 Google Gemini、OpenRouter 或自訂 HTTPS API Key，該金鑰僅儲存於你的裝置瀏覽器本地儲存空間；AI 請求會由你的瀏覽器直接經 HTTPS 傳送至你所選擇的 AI 服務商，不經開發者伺服器轉發。
+        </li>
+        <li>
+          <strong>Google Drive 傳輸與儲存安全：</strong> 所有同步至 Google Drive <code>appDataFolder</code> 的帳本與收據均透過 HTTPS 加密傳輸，並受你個人 Google 帳戶的安全機制保護。
         </li>
       </ul>
 

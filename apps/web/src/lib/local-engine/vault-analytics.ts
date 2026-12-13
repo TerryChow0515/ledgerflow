@@ -29,6 +29,7 @@ import {
   mapAaReceivableDto,
   mapSinkingFundDto,
   SYSTEM_UNCAT_NAME,
+  toEpochMs,
   type LedgerVaultData,
 } from './vault-store';
 
@@ -51,14 +52,17 @@ export interface LocalLedgerQuery {
 }
 
 function inRange(iso: string, startIso: string, endExclusiveIso: string): boolean {
-  return iso >= startIso && iso < endExclusiveIso;
+  const t = toEpochMs(iso);
+  return t >= toEpochMs(startIso) && t < toEpochMs(endExclusiveIso);
 }
 
 function computeForeignSummaryInRange(
   entries: JournalEntryDto[],
   startIso?: string,
-  endIso?: string,
+  endExclusiveIso?: string,
 ): ForeignCurrencySummaryItemDto[] {
+  const startMs = startIso ? toEpochMs(startIso) : null;
+  const endMs = endExclusiveIso ? toEpochMs(endExclusiveIso) : null;
   const byCur = new Map<
     string,
     {
@@ -73,8 +77,9 @@ function computeForeignSummaryInRange(
     if (e.excludeFromBudget) continue;
     if (e.txKind !== 'expense' && e.txKind !== 'refund') continue;
     if (e.originalCurrency === 'HKD' || e.originalAmountCents === null) continue;
-    if (startIso && e.occurredAt < startIso) continue;
-    if (endIso && e.occurredAt > endIso) continue;
+    const t = toEpochMs(e.occurredAt);
+    if (startMs !== null && t < startMs) continue;
+    if (endMs !== null && t >= endMs) continue;
 
     const bucket = byCur.get(e.originalCurrency) ?? {
       expenseOriginalCents: 0,
@@ -108,8 +113,10 @@ function computeForeignSummaryInRange(
 export function computeTagBreakdownLocal(
   entries: JournalEntryDto[],
   startIso?: string,
-  endIso?: string,
+  endExclusiveIso?: string,
 ): TagBreakdownDto[] {
+  const startMs = startIso ? toEpochMs(startIso) : null;
+  const endMs = endExclusiveIso ? toEpochMs(endExclusiveIso) : null;
   const map = new Map<
     string,
     {
@@ -125,8 +132,9 @@ export function computeTagBreakdownLocal(
     if (e.excludeFromBudget) continue;
     if (e.txKind !== 'expense' && e.txKind !== 'refund') continue;
     if (!e.tags || e.tags.length === 0) continue;
-    if (startIso && e.occurredAt < startIso) continue;
-    if (endIso && e.occurredAt > endIso) continue;
+    const t = toEpochMs(e.occurredAt);
+    if (startMs !== null && t < startMs) continue;
+    if (endMs !== null && t >= endMs) continue;
 
     for (const rawTag of e.tags) {
       const key = rawTag.toLowerCase();
@@ -196,15 +204,15 @@ function computeAlertsLocal(vault: LedgerVaultData, now: Date): DashboardAlertDt
   }
 
   // 2. 近 7 天同商戶同金額 10 分鐘內疑似重複扣款
-  const sevenDaysAgoIso = new Date(now.getTime() - 7 * 86400_000).toISOString();
+  const sevenDaysAgoMs = now.getTime() - 7 * 86400_000;
   const recentExpenses = vault.entries
-    .filter((e) => e.txKind === 'expense' && e.occurredAt >= sevenDaysAgoIso)
-    .sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+    .filter((e) => e.txKind === 'expense' && toEpochMs(e.occurredAt) >= sevenDaysAgoMs)
+    .sort((a, b) => toEpochMs(a.occurredAt) - toEpochMs(b.occurredAt));
 
   for (let i = 1; i < recentExpenses.length; i++) {
     const prev = recentExpenses[i - 1]!;
     const curr = recentExpenses[i]!;
-    const diffMs = Math.abs(new Date(curr.occurredAt).getTime() - new Date(prev.occurredAt).getTime());
+    const diffMs = Math.abs(toEpochMs(curr.occurredAt) - toEpochMs(prev.occurredAt));
     if (
       diffMs <= 10 * 60 * 1000 &&
       curr.amountCents === prev.amountCents &&
@@ -236,12 +244,14 @@ function computeAlertsLocal(vault: LedgerVaultData, now: Date): DashboardAlertDt
     const expMs = Date.UTC(parts[0]!, parts[1]! - 1, parts[2]!);
     const daysLeft = Math.round((expMs - todayMs) / 86400_000);
     if (daysLeft >= 0 && daysLeft <= 30) {
+      const durationLabel =
+        w.months % 12 === 0 ? `${w.months / 12} 年` : `${w.months} 個月`;
       alerts.push({
         id: `warranty_${entryId}`,
-        type: 'POSSIBLE_DUPLICATE',
+        type: 'WARRANTY_EXPIRING',
         severity: daysLeft <= 7 ? 'danger' : 'warning',
         title: `🛡️ 保養期提醒：${entry.merchantName}（尚餘 ${daysLeft} 天）`,
-        message: `${w.months / 12} 年保養將於 ${w.expiresAt} 到期（原購買金額 HK$${(entry.amountCents / 100).toFixed(2)}）`,
+        message: `${durationLabel}保養將於 ${w.expiresAt} 到期（原購買金額 HK$${(entry.amountCents / 100).toFixed(2)}）`,
         entryId: entry.id,
         merchantName: entry.merchantName,
         amountCents: entry.amountCents,
@@ -339,6 +349,36 @@ export async function computeLocalDashboardSummary(now = new Date()): Promise<Da
     .sort((a, b) => a.sortOrder - b.sortOrder)
     .map((f) => mapSinkingFundDto(f, vault.sinkingFundEvents));
 
+  // UX-01: 全帳本連續記帳天數（涵蓋所有分錄，不受首頁 100 筆限制）
+  const activeDayKeys = new Set<string>();
+  for (const e of vault.entries) {
+    if (e.txKind === 'adjustment') continue;
+    activeDayKeys.add(getHkDateKey(e.occurredAt));
+  }
+  const shiftHkDateKey = (baseDateKey: string, deltaDays: number): string => {
+    const [y, m, d] = baseDateKey.split('-').map(Number);
+    const dt = new Date(Date.UTC(y!, m! - 1, d! + deltaDays));
+    return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+  };
+  let loggingStreakDays = 0;
+  let cursorDateKey = activeDayKeys.has(hk.dateKey)
+    ? hk.dateKey
+    : shiftHkDateKey(hk.dateKey, -1);
+  while (activeDayKeys.has(cursorDateKey)) {
+    loggingStreakDays += 1;
+    cursorDateKey = shiftHkDateKey(cursorDateKey, -1);
+  }
+
+  // UX-01: 全週期每日淨支出（供熱力圖精準顯示，不受 100 筆分頁限制）
+  const cycleDailySpendCents: Record<string, number> = {};
+  for (const e of cycleEntries) {
+    if (e.excludeFromBudget) continue;
+    if (e.txKind !== 'expense' && e.txKind !== 'refund') continue;
+    const dk = getHkDateKey(e.occurredAt);
+    const delta = e.txKind === 'expense' ? e.amountCents : -e.amountCents;
+    cycleDailySpendCents[dk] = (cycleDailySpendCents[dk] ?? 0) + delta;
+  }
+
   return {
     monthKey: cycle.cycleKey,
     cycleLabel: cycle.cycleLabel,
@@ -379,6 +419,8 @@ export async function computeLocalDashboardSummary(now = new Date()): Promise<Da
       openCount: openAa.length,
       totalPendingCents: openAa.reduce((sum, r) => sum + r.remainingCents, 0),
     },
+    loggingStreakDays,
+    cycleDailySpendCents,
   };
 }
 
@@ -445,7 +487,7 @@ export async function fetchLocalLedger(params?: LocalLedgerQuery): Promise<Ledge
       }
       return true;
     })
-    .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+    .sort((a, b) => toEpochMs(b.occurredAt) - toEpochMs(a.occurredAt));
 
   const offset = Math.max(0, params?.offset ?? 0);
   const limit = Math.max(1, params?.limit ?? 100);
@@ -603,7 +645,11 @@ export async function computeLocalAnnualSummary(
   const payday = vault.budgetSettings.paydayOfMonth;
   const accountsById = new Map(vault.accounts.map((a) => [a.id, a]));
 
+  const activeAccountIds = new Set(
+    vault.accounts.filter((a) => a.isActive).map((a) => a.id),
+  );
   const currentNetWorthCents = vault.accounts.reduce((sum, a) => {
+    if (!a.isActive) return sum;
     if (a.kind === 'asset') return sum + a.balanceCents;
     if (a.kind === 'liability') return sum - a.balanceCents;
     return sum;
@@ -618,10 +664,12 @@ export async function computeLocalAnnualSummary(
   const lastCycle = cycleDefs[11]!.cycle;
 
   const netWorthAt = (endExclusiveIso: string): number => {
+    const endMs = toEpochMs(endExclusiveIso);
     let deltaAfter = 0;
     for (const e of vault.entries) {
-      if (e.occurredAt < endExclusiveIso) continue;
+      if (toEpochMs(e.occurredAt) < endMs) continue;
       for (const l of e.lines) {
+        if (!activeAccountIds.has(l.accountId)) continue;
         if (l.accountKind === 'asset') deltaAfter += l.deltaCents;
         else if (l.accountKind === 'liability') deltaAfter -= l.deltaCents;
       }

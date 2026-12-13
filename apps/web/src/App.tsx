@@ -1,6 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AlertCircle,
   BarChart3,
   BookOpen,
   Camera,
@@ -8,7 +7,6 @@ import {
   ClipboardCheck,
   Cloud,
   CloudOff,
-  CloudUpload,
   Eye,
   EyeOff,
   FileText,
@@ -18,11 +16,10 @@ import {
   RefreshCw,
   Settings,
   Sparkles,
-  Trash2,
   WifiOff,
 } from 'lucide-react';
 import {
-  formatHkd,
+  isNonLiquidAssetSubType,
   type AccountDto,
   type AiTransactionDraftItemDto,
   type AnalyticsResponseDto,
@@ -48,23 +45,16 @@ import {
 } from './lib/google-drive';
 import { localRestoreTrashedEntry } from './lib/local-engine/vault-core';
 import { getActiveLedgerMeta, type LedgerBookMeta } from './lib/local-engine/vault-store';
-import { subscribeNativeLifecycle } from './lib/native';
+import { subscribeNativeAppUrlOpen, subscribeNativeLifecycle } from './lib/native';
 import { notifyPendingSummaryOnce, syncAppBadgeCount } from './lib/notifications';
-import {
-  clearOfflineQueueItemError,
-  hydrateOfflineQueue,
-  readOfflineQueue,
-  removeOfflineQueueItems,
-  syncOfflineQueue,
-  type OfflineQueueItem,
-} from './lib/offline-queue';
 import { displayHkd, getSavedPrivacyMode, savePrivacyMode } from './lib/privacy';
-import { processShortcutAutoEntryUrl } from './lib/shortcut-auto-entry';
+import { resolveShortcutAutoEntryUrl } from './lib/shortcut-auto-entry';
 import {
   applyAccentTheme,
   applyThemeMode,
   getSavedAccentTheme,
   getSavedThemeMode,
+  hydrateThemePrefs,
 } from './lib/theme';
 import { DashboardPage } from './pages/DashboardPage';
 import type { SettingsSubView } from './pages/SettingsPage';
@@ -148,9 +138,16 @@ export function App() {
   const [reconcileTarget, setReconcileTarget] = useState<AccountDto | null>(null);
   const [editTarget, setEditTarget] = useState<JournalEntryDto | null>(null);
   const [analyticsRefreshNonce, setAnalyticsRefreshNonce] = useState(0);
-  const [offlineQueue, setOfflineQueue] = useState<OfflineQueueItem[]>(() => readOfflineQueue());
-  const [syncingQueue, setSyncingQueue] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [pendingShortcutSearch, setPendingShortcutSearch] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const params = new URLSearchParams(window.location.search);
+    const isAuto = params.get('auto') === '1' || params.get('action') === 'auto-entry';
+    if (!isAuto) return null;
+    const raw = window.location.search;
+    window.history.replaceState({}, '', window.location.pathname);
+    return raw;
+  });
 
   // v3.1: 多帳本、捷徑自動入帳橫幅、設定子頁快捷跳轉
   const [activeLedgerMeta, setActiveLedgerMeta] = useState<LedgerBookMeta>(() =>
@@ -201,7 +198,6 @@ export function App() {
   const settingsStaleRef = useRef(true);
   const analyticsStaleRef = useRef(true);
   const templatesLoadedRef = useRef(false);
-  const syncLockRef = useRef(false);
   const materializeDoneRef = useRef(false);
   const onboardingCheckedRef = useRef(false);
   const activeTabRef = useRef<TabKey>(activeTab);
@@ -355,35 +351,6 @@ export function App() {
     [loadAnalytics, loadSettings, loadTemplates],
   );
 
-  const syncPendingQueue = useCallback(
-    async (refreshAfter = true, retryFailed = false) => {
-      if (syncLockRef.current) return;
-      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-      const currentQueue = readOfflineQueue();
-      const hasRetryable = retryFailed
-        ? currentQueue.length > 0
-        : currentQueue.some((item) => !item.lastError);
-      if (!hasRetryable) {
-        setOfflineQueue(currentQueue);
-        return;
-      }
-
-      syncLockRef.current = true;
-      setSyncingQueue(true);
-      try {
-        const result = await syncOfflineQueue({ retryFailed });
-        setOfflineQueue(result.remaining);
-        if (result.syncedCount > 0 && refreshAfter) {
-          await refreshCore('transactions');
-        }
-      } finally {
-        syncLockRef.current = false;
-        setSyncingQueue(false);
-      }
-    },
-    [refreshCore],
-  );
-
   const materializeRecurringIfNeeded = useCallback(
     async (refreshAfter = true) => {
       if (materializeDoneRef.current) return;
@@ -400,11 +367,12 @@ export function App() {
     [refreshCore],
   );
 
-  // v3.0 啟動：還原 Google Drive 同步狀態、BYOK AI 金鑰、App 安全鎖與舊版離線佇列
+  // v3.5 啟動：還原 Google Drive 同步狀態、BYOK AI 金鑰、App 安全鎖與原生主題偏好
   useEffect(() => {
     let active = true;
     const unsubDrive = subscribeDriveSync(setDriveSnap);
     const unsubPull = onCloudVaultPulled(() => {
+      setActiveLedgerMeta(getActiveLedgerMeta());
       void refreshCore('all');
     });
 
@@ -412,12 +380,11 @@ export function App() {
       initGoogleDriveSync(),
       hydrateByokAiSettings(),
       hydrateAppLock(),
-      hydrateOfflineQueue(),
-    ]).then(([snap, _ai, lock, queue]) => {
+      hydrateThemePrefs(),
+    ]).then(([snap, _ai, lock]) => {
       if (!active) return;
       setDriveSnap(snap);
       setGuestDismissed(isGuestModeChosen());
-      setOfflineQueue(queue);
       if (lock?.enabled) {
         setAppLockCfg(lock);
         setIsAppLocked(true);
@@ -435,11 +402,10 @@ export function App() {
   useEffect(() => {
     if (!bootReady) return;
     void refreshCore('all');
-    void syncPendingQueue(true);
     void materializeRecurringIfNeeded(true);
-  }, [bootReady, materializeRecurringIfNeeded, refreshCore, syncPendingQueue]);
+  }, [bootReady, materializeRecurringIfNeeded, refreshCore]);
 
-  // 監聽背景切換（逾 60 秒自動上鎖 + 返回前景同步）與網路恢復同步
+  // 監聽背景切換（逾 60 秒自動上鎖 + 返回前景同步）、網路恢復與原生 Deep Link
   useEffect(() => {
     const unsubNative = subscribeNativeLifecycle({
       onBackground() {
@@ -455,22 +421,42 @@ export function App() {
         ) {
           setIsAppLocked(true);
         }
-        void syncPendingQueue(true);
         void syncWithGoogleDrive({ interactive: false });
         void refreshCore('transactions');
       },
       onNetworkChange(connected) {
         setIsOffline(!connected);
         if (connected) {
-          void syncPendingQueue(true);
           void syncWithGoogleDrive({ interactive: false });
+          void materializeRecurringIfNeeded(true);
         }
       },
     });
 
+    const unsubUrl = subscribeNativeAppUrlOpen((rawUrl) => {
+      try {
+        const u = new URL(rawUrl);
+        if (u.search) {
+          const params = new URLSearchParams(u.search);
+          if (params.get('auto') === '1' || params.get('action') === 'auto-entry') {
+            setPendingShortcutSearch(u.search);
+          } else if (params.get('action') === 'quick-entry') {
+            setQuickDraft(null);
+            setQuickAutoReceipt(false);
+            setQuickModalOpen(true);
+          } else if (params.get('action') === 'voice-entry') {
+            setVoiceModalOpen(true);
+          } else if (params.get('action') === 'ai-assistant') {
+            setAiAssistantOpen(true);
+          }
+        }
+      } catch {
+        // ignore malformed deep links
+      }
+    });
+
     const handleSwMessage = (ev: MessageEvent) => {
       if (ev.data && (ev.data as { type?: string }).type === 'LEDGERFLOW_TRIGGER_SYNC') {
-        void syncPendingQueue(true);
         void syncWithGoogleDrive({ interactive: false });
       }
     };
@@ -480,30 +466,40 @@ export function App() {
 
     return () => {
       unsubNative();
+      unsubUrl();
       if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
         navigator.serviceWorker.removeEventListener('message', handleSwMessage);
       }
     };
-  }, [appLockCfg, refreshCore, syncPendingQueue]);
+  }, [appLockCfg, materializeRecurringIfNeeded, refreshCore]);
+
+  // SEC-01: 捷徑自動入帳僅於啟動完成且 App 未鎖定時處理；未附帶有效 token 改開確認視窗
+  useEffect(() => {
+    if (!bootReady || isAppLocked || !pendingShortcutSearch) return;
+    const searchToRun = pendingShortcutSearch;
+    setPendingShortcutSearch(null);
+    setGuestDismissed(true);
+    void resolveShortcutAutoEntryUrl(searchToRun).then((res) => {
+      if (!res) return;
+      if (res.mode === 'committed') {
+        setShortcutToast(res.result.summaryText);
+        void refreshCore('transactions');
+        window.setTimeout(() => setShortcutToast(null), 5000);
+      } else {
+        setQuickDraft(res.draft);
+        setQuickAutoReceipt(false);
+        setQuickModalOpen(true);
+        if (!templatesLoadedRef.current) {
+          void loadTemplates();
+        }
+      }
+    });
+  }, [bootReady, isAppLocked, loadTemplates, pendingShortcutSearch, refreshCore]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !bootReady || isAppLocked) return;
     const params = new URLSearchParams(window.location.search);
     const action = params.get('action');
-    const isAutoShortcut = params.get('auto') === '1' || action === 'auto-entry';
-    if (isAutoShortcut) {
-      setGuestDismissed(true);
-      const currentSearch = window.location.search;
-      window.history.replaceState({}, '', window.location.pathname);
-      void processShortcutAutoEntryUrl(currentSearch).then((res) => {
-        if (res) {
-          setShortcutToast(res.summaryText);
-          void refreshCore('transactions');
-          window.setTimeout(() => setShortcutToast(null), 5000);
-        }
-      });
-      return;
-    }
     if (action === 'quick-entry') {
       setQuickDraft(null);
       setQuickAutoReceipt(false);
@@ -519,7 +515,7 @@ export function App() {
       setAiAssistantOpen(true);
       window.history.replaceState({}, '', window.location.pathname);
     }
-  }, [loadTemplates, refreshCore]);
+  }, [bootReady, isAppLocked, loadTemplates]);
 
   useEffect(() => {
     if (onboardingCheckedRef.current) return;
@@ -546,7 +542,6 @@ export function App() {
     };
     const handleOnline = () => {
       setIsOffline(false);
-      void syncPendingQueue(true);
       void syncWithGoogleDrive({ interactive: false });
       void materializeRecurringIfNeeded(true);
     };
@@ -556,7 +551,7 @@ export function App() {
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
     };
-  }, [materializeRecurringIfNeeded, syncPendingQueue]);
+  }, [materializeRecurringIfNeeded]);
 
   useEffect(() => {
     if (activeTab === 'settings') {
@@ -613,7 +608,9 @@ export function App() {
   const handleRepayCreditCard = useCallback(
     (cardAccountId: string, amountCents: number) => {
       const currentLedger = ledgerRef.current;
-      const firstAsset = currentLedger?.assetAccounts[0];
+      const firstAsset =
+        currentLedger?.assetAccounts.find((a) => !isNonLiquidAssetSubType(a.subType)) ??
+        currentLedger?.assetAccounts[0];
       const cardAcc =
         currentLedger?.liabilityAccounts.find((a) => a.id === cardAccountId) ??
         currentLedger?.assetAccounts.find((a) => a.id === cardAccountId);
@@ -723,11 +720,14 @@ export function App() {
     );
   }
 
+  if (appLockCfg?.enabled && isAppLocked) {
+    return (
+      <AppLockOverlay config={appLockCfg} onUnlocked={() => setIsAppLocked(false)} />
+    );
+  }
+
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col bg-[#F2F2F7] text-[#1D1D1F] dark:bg-black dark:text-white">
-      {appLockCfg?.enabled && isAppLocked && (
-        <AppLockOverlay config={appLockCfg} onUnlocked={() => setIsAppLocked(false)} />
-      )}
       {/* iOS 毛玻璃頂部工具列 */}
       <header className="ios-vibrancy sticky top-0 z-30 px-4 pb-2 safe-top">
         <div className="flex items-center justify-between gap-2">
@@ -860,101 +860,6 @@ export function App() {
           </div>
         )}
 
-        {offlineQueue.length > 0 && (
-          <div className="mb-4 space-y-2 rounded-2xl border border-[#007AFF]/20 bg-[#007AFF]/10 px-3.5 py-3 text-xs dark:border-[#0A84FF]/25 dark:bg-[#0A84FF]/15">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 font-semibold text-[#007AFF] dark:text-[#0A84FF]">
-                <CloudUpload className="h-4 w-4 shrink-0" />
-                <span>
-                  待同步離線記帳（{offlineQueue.length} 筆）
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                {offlineQueue.some((i) => Boolean(i.lastError)) && (
-                  <button
-                    type="button"
-                    disabled={syncingQueue || isOffline}
-                    onClick={() => void syncPendingQueue(true, true)}
-                    className="shrink-0 rounded-full bg-[#FF9500] px-3 py-1 text-[11px] font-semibold text-white transition active:scale-95 disabled:opacity-50 dark:bg-[#FF9F0A]"
-                  >
-                    {syncingQueue ? '重試中...' : '重試全部'}
-                  </button>
-                )}
-                {offlineQueue.some((i) => !i.lastError) && (
-                  <button
-                    type="button"
-                    disabled={syncingQueue || isOffline}
-                    onClick={() => void syncPendingQueue(true)}
-                    className="shrink-0 rounded-full bg-[#007AFF] px-3 py-1 text-[11px] font-semibold text-white transition active:scale-95 disabled:opacity-50 dark:bg-[#0A84FF]"
-                  >
-                    {syncingQueue ? '同步中...' : '立即同步'}
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              {offlineQueue.map((item) => (
-                <div
-                  key={item.clientDedupeKey}
-                  className="flex items-start justify-between gap-2 rounded-xl bg-white/80 px-2.5 py-2 dark:bg-[#1C1C1E]/85"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate font-semibold text-[#1D1D1F] dark:text-white">
-                        {item.merchantName}
-                        {item.pendingReceiptLocalId && (
-                          <span className="ml-1 text-[10px] font-normal text-[#007AFF] dark:text-[#0A84FF]">
-                            📎 含離線收據
-                          </span>
-                        )}
-                      </span>
-                      <span className="shrink-0 font-bold tabular-nums text-[#1D1D1F] dark:text-white">
-                        {hideAmounts ? displayHkd(item.amountCents, true) : formatHkd(item.amountCents)}
-                      </span>
-                    </div>
-                    {item.accountName && (
-                      <p className="text-[10px] text-[#8E8E93]">{item.accountName}</p>
-                    )}
-                    {item.lastError && (
-                      <p className="mt-0.5 flex items-start gap-1 text-[11px] font-medium text-[#FF3B30] dark:text-[#FF453A]">
-                        <AlertCircle className="mt-0.5 h-3 w-3 shrink-0" />
-                        <span>同步失敗：{item.lastError}</span>
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    {item.lastError && (
-                      <button
-                        type="button"
-                        disabled={syncingQueue || isOffline}
-                        onClick={() => {
-                          setOfflineQueue(clearOfflineQueueItemError(item.clientDedupeKey));
-                          void syncPendingQueue(true);
-                        }}
-                        className="inline-flex items-center gap-0.5 rounded-lg bg-[#007AFF]/12 px-2 py-1 text-[10px] font-semibold text-[#007AFF] transition active:opacity-75 disabled:opacity-40 dark:bg-[#0A84FF]/20 dark:text-[#0A84FF]"
-                      >
-                        重試
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setOfflineQueue(removeOfflineQueueItems([item.clientDedupeKey]))
-                      }
-                      aria-label={`移除離線項目 ${item.merchantName}`}
-                      className="inline-flex items-center gap-0.5 rounded-lg bg-[#FF3B30]/10 px-2 py-1 text-[10px] font-semibold text-[#FF3B30] transition active:opacity-75 dark:bg-[#FF453A]/18 dark:text-[#FF453A]"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                      移除
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
         {error && (
           <div className="mb-4 rounded-2xl bg-[#FF3B30]/10 px-4 py-3 text-xs text-[#FF3B30] dark:bg-[#FF453A]/15 dark:text-[#FF453A]">
             <p className="font-semibold">連線錯誤</p>
@@ -1028,6 +933,7 @@ export function App() {
                 onEditEntry={handleOpenEditEntry}
                 onOpenCsvImport={() => setCsvImportOpen(true)}
                 onRepayCreditCard={handleRepayCreditCard}
+                onShowUndoBanner={showUndoBanner}
                 onChanged={(scope = 'transactions') => void refreshCore(scope)}
               />
             )}
@@ -1037,6 +943,7 @@ export function App() {
                 settings={settings}
                 templates={templates}
                 loading={settingsLoading}
+                hideAmounts={hideAmounts}
                 initialSubView={settingsSubViewReq}
                 onSubViewConsumed={() => setSettingsSubViewReq(undefined)}
                 onUpdated={(scope: RefreshScope = 'settings') => void refreshCore(scope)}
@@ -1058,6 +965,11 @@ export function App() {
                 onLockNow={() => setIsAppLocked(true)}
                 onCloudPulled={() => void refreshCore('all')}
                 onLedgerSwitched={() => {
+                  if (undoTimerRef.current !== null) {
+                    window.clearTimeout(undoTimerRef.current);
+                    undoTimerRef.current = null;
+                  }
+                  setUndoBanner(null);
                   setActiveLedgerMeta(getActiveLedgerMeta());
                   void refreshCore('all');
                 }}
@@ -1196,7 +1108,7 @@ export function App() {
             onSuccess={() => void refreshCore('transactions')}
             onCreated={(entry) =>
               showUndoBanner(
-                `已記帳「${entry.merchantName}」${formatHkd(entry.amountCents)}`,
+                `已記帳「${entry.merchantName}」${displayHkd(entry.amountCents, hideAmounts)}`,
                 async () => {
                   await api.deleteTransaction(entry.id);
                 },
@@ -1209,7 +1121,6 @@ export function App() {
             envelopes={summary?.envelopes ?? []}
             templates={templates}
             availableTags={ledger?.availableTags ?? []}
-            onQueuedOffline={() => setOfflineQueue(readOfflineQueue())}
             onTemplatesChanged={() => void loadTemplates()}
           />
         )}

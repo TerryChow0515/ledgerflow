@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { mergeDivergentVaults } from '../src/lib/google-drive';
 import {
+  localBatchTransactions,
   localCreateAccount,
   localCreateManualTransaction,
   localCreateSinkingFund,
@@ -12,6 +14,8 @@ import {
   localRestoreTrashedEntry,
   localSetEntryWarranty,
   localSettleAaReceivable,
+  localUpdateSettings,
+  localUpdateTransaction,
 } from '../src/lib/local-engine/vault-core';
 import {
   computeLocalAnalytics,
@@ -20,19 +24,26 @@ import {
 } from '../src/lib/local-engine/vault-analytics';
 import {
   buildLocalExportFile,
+  localCommitCsvImport,
   localCommitJsonRestore,
+  localPreviewCsvImport,
   localPreviewJsonRestore,
+  parseCsvDateToUtcIso,
 } from '../src/lib/local-engine/vault-data';
 import {
   createLedger,
   createStarterVault,
   listLedgers,
+  loadVault,
   resetVaultCacheForTesting,
   saveVault,
   switchActiveLedger,
 } from '../src/lib/local-engine/vault-store';
 import { parseHkBankStatementLines } from '../src/lib/pdf-statement';
-import { processShortcutAutoEntryUrl } from '../src/lib/shortcut-auto-entry';
+import {
+  processShortcutAutoEntryUrl,
+  resolveShortcutAutoEntryUrl,
+} from '../src/lib/shortcut-auto-entry';
 import { parseCantoneseVoiceBatch } from '../src/lib/voice';
 
 describe('v3.0 Local-First Double-Entry Vault Engine', () => {
@@ -207,6 +218,7 @@ describe('v3.0 Local-First Double-Entry Vault Engine', () => {
     // 1. iOS Shortcut URL 自動入帳（自動匹配信用卡 + 商戶規則「譚仔」-> 餐飲）
     const autoRes = await processShortcutAutoEntryUrl(
       '?auto=1&merchant=%E8%AD%9A%E4%BB%94%E4%B8%89%E5%93%A5&amount=HK$64.00&card=%E4%BF%A1%E7%94%A8%E5%8D%A1',
+      { skipTokenCheck: true },
     );
     expect(autoRes).not.toBeNull();
     expect(autoRes!.amountCents).toBe(6_400);
@@ -387,5 +399,156 @@ describe('v3.0 Local-First Double-Entry Vault Engine', () => {
     expect(sum3.safeToSpend.nonLiquidAssetsCents).toBe(8_800_000);
     expect(sum3.safeToSpend.totalNetWorthCents).toBe(15_800_000);
     expect(sum3.safeToSpend.safeToSpendCents).toBe(7_000_000);
+  });
+
+  it('v3.5 regressions: category edits & reorder, split/transfer guards, batch validation, UTC timestamps, CSV >15 rows, lossless conflict merge, shortcut token guard', async () => {
+    const led0 = await fetchLocalLedger();
+    const bank = led0.assetAccounts.find((a) => a.name === '銀行戶口')!;
+    const cash = led0.assetAccounts.find((a) => a.name === '現金')!;
+    const card = led0.liabilityAccounts.find((a) => a.name === '信用卡')!;
+    const food = led0.expenseAccounts.find((a) => a.name === '餐飲')!;
+    const transport = led0.expenseAccounts.find((a) => a.name === '交通')!;
+
+    // 1. ARCH-02: updateExpenseCategory & reorderExpenseCategories
+    const updatedSet = await localUpdateSettings({
+      updateExpenseCategory: {
+        accountId: food.id,
+        name: '外出用餐',
+        icon: '🍜',
+        allocatedCents: 350_000,
+      },
+      reorderExpenseCategories: [transport.id, food.id],
+    });
+    const renamedFood = updatedSet.allExpenseAccounts.find((a) => a.id === food.id)!;
+    expect(renamedFood.name).toBe('外出用餐');
+    expect(renamedFood.icon).toBe('🍜');
+    expect(updatedSet.envelopes.find((e) => e.expenseAccountId === food.id)?.allocatedCents).toBe(
+      350_000,
+    );
+    const reorderedTransport = updatedSet.allExpenseAccounts.find((a) => a.id === transport.id)!;
+    expect(reorderedTransport.sortOrder).toBeLessThan(renamedFood.sortOrder);
+
+    // 2. DE-04: 拆帳交易變更金額未附 splits 時拒絕，避免默默摧毀拆帳明細；轉帳改單側保留另一側
+    const splitCreated = await localCreateManualTransaction({
+      txKind: 'expense',
+      merchantName: 'Donki 超市',
+      amountCents: 20_000,
+      accountId: card.id,
+      originalCurrency: 'HKD',
+      fxRate: 1,
+      excludeFromBudget: false,
+      isRecurring: false,
+      splits: [
+        { expenseAccountId: food.id, amountCents: 12_000, note: '熟食' },
+        { expenseAccountId: transport.id, amountCents: 8_000, note: '其他' },
+      ],
+    });
+    await expect(
+      localUpdateTransaction(splitCreated.entry.id, { amountCents: 25_000 }),
+    ).rejects.toThrow();
+
+    const transferCreated = await localCreateManualTransaction({
+      txKind: 'transfer',
+      merchantName: '還卡數',
+      amountCents: 5_000,
+      accountId: bank.id,
+      counterAccountId: card.id,
+      originalCurrency: 'HKD',
+      fxRate: 1,
+      excludeFromBudget: false,
+      isRecurring: false,
+    });
+    // 只改轉出帳戶為 cash，轉入帳戶 card 必須保留
+    const updatedTransfer = await localUpdateTransaction(transferCreated.entry.id, {
+      accountId: cash.id,
+    });
+    expect(updatedTransfer.entry.lines.find((l) => l.side === 'credit')?.accountId).toBe(cash.id);
+    expect(updatedTransfer.entry.lines.find((l) => l.side === 'debit')?.accountId).toBe(card.id);
+
+    // 3. DE-05: 批量操作校驗（拒絕把支出分類 ID 當付款帳戶）
+    await expect(
+      localBatchTransactions({
+        action: 'update',
+        entryIds: [splitCreated.entry.id],
+        updates: { accountId: food.id },
+      }),
+    ).rejects.toThrow();
+
+    // 4. DE-06: 混合 +08:00 與 Z 時間戳在跨午夜邊界仍精準歸類
+    const hkMidnightEntry = await localCreateManualTransaction({
+      txKind: 'expense',
+      merchantName: '深宵茶記',
+      amountCents: 4_500,
+      accountId: cash.id,
+      expenseAccountId: food.id,
+      occurredAt: '2026-06-07T00:30:00+08:00', // 等同 UTC 2026-06-06T16:30:00.000Z
+      originalCurrency: 'HKD',
+      fxRate: 1,
+      excludeFromBudget: false,
+      isRecurring: false,
+    });
+    expect(hkMidnightEntry.entry.occurredAt).toBe('2026-06-06T16:30:00.000Z');
+    const sumForJune = await computeLocalDashboardSummary(new Date('2026-06-15T12:00:00+08:00'));
+    expect(sumForJune.pacing.netVariableSpendCents).toBeGreaterThanOrEqual(4_500);
+
+    // 5. DE-07: CSV DD/MM/YYYY 解析 + 超過 10 筆（15 筆）批次匯入成功
+    expect(parseCsvDateToUtcIso('15/06/2026')).toBe('2026-06-15T04:00:00.000Z');
+    const csvLines = ['Date,Description,Amount'];
+    for (let i = 1; i <= 15; i++) {
+      csvLines.push(`${String(i).padStart(2, '0')}/06/2026,HK Merchant ${i},${(i * 10).toFixed(2)}`);
+    }
+    const csvPreview = await localPreviewCsvImport({
+      accountId: card.id,
+      csvText: csvLines.join('\n'),
+    });
+    expect(csvPreview.totalParsed).toBe(15);
+    // 信用卡帳戶正數預設為 expense
+    expect(csvPreview.rows[0]!.txKind).toBe('expense');
+    const csvCommit = await localCommitCsvImport({
+      accountId: card.id,
+      rows: csvPreview.rows.map((r) => ({
+        occurredAt: r.occurredAt,
+        merchantName: r.merchantName,
+        txKind: r.txKind,
+        amountCents: r.amountCents,
+        expenseAccountId: r.expenseAccountId,
+        excludeFromBudget: false,
+        note: null,
+      })),
+    });
+    expect(csvCommit.importedCount).toBe(15);
+
+    // 6. SYNC-02: 雙端同時離線新增分錄時無損合併（不覆蓋任何一方資料）
+    const baseVault = await loadVault();
+    const localBranch = structuredClone(baseVault);
+    const cloudBranch = structuredClone(baseVault);
+    localBranch.revision = baseVault.revision + 1;
+    cloudBranch.revision = baseVault.revision + 1;
+
+    const localOnlyEntry = {
+      ...hkMidnightEntry.entry,
+      id: '11111111-1111-4111-8111-111111111111',
+      merchantName: 'iPhone 離線消費',
+    };
+    const cloudOnlyEntry = {
+      ...hkMidnightEntry.entry,
+      id: '22222222-2222-4222-8222-222222222222',
+      merchantName: 'Mac 雲端消費',
+    };
+    localBranch.entries.unshift(localOnlyEntry);
+    cloudBranch.entries.unshift(cloudOnlyEntry);
+
+    const merged = mergeDivergentVaults(localBranch, cloudBranch);
+    expect(merged.entries.some((e) => e.id === localOnlyEntry.id)).toBe(true);
+    expect(merged.entries.some((e) => e.id === cloudOnlyEntry.id)).toBe(true);
+    expect(merged.revision).toBeGreaterThan(baseVault.revision + 1);
+
+    // 7. SEC-01: 未附帶有效 token 的 ?auto=1 URL 絕不自動寫入，改為 needs_confirmation 草稿
+    const countBefore = (await fetchLocalLedger()).totalCount;
+    const untrusted = await resolveShortcutAutoEntryUrl(
+      '?auto=1&merchant=EvilLink&amount=9999&card=信用卡',
+    );
+    expect(untrusted?.mode).toBe('needs_confirmation');
+    expect((await fetchLocalLedger()).totalCount).toBe(countBefore);
   });
 });

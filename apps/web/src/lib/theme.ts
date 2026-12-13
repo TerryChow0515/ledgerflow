@@ -1,4 +1,4 @@
-import { syncNativeStatusBar } from './native';
+import { nativePrefs, syncNativeStatusBar } from './native';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type AccentTheme = 'blue' | 'forest' | 'violet' | 'terracotta' | 'graphite';
@@ -21,20 +21,36 @@ export const ACCENT_THEMES: AccentThemePreset[] = [
 const MODE_STORAGE_KEY = 'ledgerflow-theme-mode';
 const ACCENT_STORAGE_KEY = 'ledgerflow-accent-theme';
 
+function isThemeMode(v: string | null): v is ThemeMode {
+  return v === 'light' || v === 'dark' || v === 'system';
+}
+
+function isAccentTheme(v: string | null): v is AccentTheme {
+  return (
+    v === 'blue' ||
+    v === 'forest' ||
+    v === 'violet' ||
+    v === 'terracotta' ||
+    v === 'graphite'
+  );
+}
+
 export function getSavedThemeMode(): ThemeMode {
   if (typeof window === 'undefined') return 'system';
   const saved = window.localStorage.getItem(MODE_STORAGE_KEY);
-  if (saved === 'light' || saved === 'dark' || saved === 'system') {
-    return saved;
-  }
-  return 'system';
+  return isThemeMode(saved) ? saved : 'system';
+}
+
+export function isDarkModeActive(mode: ThemeMode = getSavedThemeMode()): boolean {
+  if (typeof window === 'undefined') return false;
+  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  return mode === 'dark' || (mode === 'system' && prefersDark);
 }
 
 export function applyThemeMode(mode: ThemeMode): void {
   if (typeof window === 'undefined') return;
-  window.localStorage.setItem(MODE_STORAGE_KEY, mode);
-  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-  const shouldDark = mode === 'dark' || (mode === 'system' && prefersDark);
+  void nativePrefs.set(MODE_STORAGE_KEY, mode);
+  const shouldDark = isDarkModeActive(mode);
   document.documentElement.classList.toggle('dark', shouldDark);
   syncNativeStatusBar(shouldDark);
 }
@@ -42,20 +58,22 @@ export function applyThemeMode(mode: ThemeMode): void {
 export function getSavedAccentTheme(): AccentTheme {
   if (typeof window === 'undefined') return 'blue';
   const saved = window.localStorage.getItem(ACCENT_STORAGE_KEY);
-  if (
-    saved === 'blue' ||
-    saved === 'forest' ||
-    saved === 'violet' ||
-    saved === 'terracotta' ||
-    saved === 'graphite'
-  ) {
-    return saved;
-  }
-  return 'blue';
+  return isAccentTheme(saved) ? saved : 'blue';
 }
 
 export function applyAccentTheme(accent: AccentTheme): void {
   if (typeof window === 'undefined') return;
-  window.localStorage.setItem(ACCENT_STORAGE_KEY, accent);
+  void nativePrefs.set(ACCENT_STORAGE_KEY, accent);
   document.documentElement.setAttribute('data-accent', accent);
+}
+
+/** UX-11: 從原生 Preferences 還原深淺模式與主題色，確保 Capacitor iOS 升級或清除快取後不流失設定 */
+export async function hydrateThemePrefs(): Promise<void> {
+  if (typeof window === 'undefined') return;
+  const [rawMode, rawAccent] = await Promise.all([
+    nativePrefs.get(MODE_STORAGE_KEY),
+    nativePrefs.get(ACCENT_STORAGE_KEY),
+  ]);
+  applyThemeMode(isThemeMode(rawMode) ? rawMode : getSavedThemeMode());
+  applyAccentTheme(isAccentTheme(rawAccent) ? rawAccent : getSavedAccentTheme());
 }

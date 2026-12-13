@@ -318,7 +318,11 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
                 }
                 className="w-full rounded-xl border border-black/[0.08] bg-white px-2.5 py-2 text-xs font-medium text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF]"
               >
-                {SUBTYPE_OPTIONS.map((opt) => (
+                {SUBTYPE_OPTIONS.filter((opt) =>
+                  kind === 'liability'
+                    ? opt.value === 'credit_card' || opt.value === 'general'
+                    : opt.value !== 'credit_card',
+                ).map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.defaultIcon} {opt.label}
                   </option>

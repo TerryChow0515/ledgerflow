@@ -1,5 +1,7 @@
 import {
   aaReceivableInlineInputSchema,
+  batchTransactionsSchema,
+  confirmTransactionSchema,
   createAaReceivableSchema,
   createAccountSchema,
   createQuickTemplateSchema,
@@ -48,9 +50,13 @@ import {
   type UpdateSinkingFundInput,
   type UpdateTransactionInput,
 } from '@ledgerflow/shared';
+import { deleteReceiptFromGoogleDrive } from '../google-drive';
 import { computeLocalDashboardSummary } from './vault-analytics';
 import {
   buildEnvelopeDtos,
+  canonicalizeIsoTimestamp,
+  collectAllReferencedReceiptKeysAcrossAllLedgers,
+  deleteLocalReceipt,
   ensureEnvelopesForMonth,
   loadVault,
   mapAaReceivableDto,
@@ -58,10 +64,12 @@ import {
   nextUuid,
   recomputeAllAccountBalances,
   recomputeReservedFundFromSinkingFunds,
+  runVaultTransaction,
   saveVault,
   SYSTEM_EQUITY_NAME,
   SYSTEM_REVENUE_NAME,
   SYSTEM_UNCAT_NAME,
+  toEpochMs,
   type LedgerVaultData,
   type StoredAaReceivable,
   type StoredSinkingFund,
@@ -211,9 +219,10 @@ function buildEntryLines(
   };
 }
 
-function insertManualIntoVault(
+export function insertManualIntoVault(
   vault: LedgerVaultData,
   input: ManualTransactionInput,
+  options?: { source?: JournalEntryDto['source']; skipRecompute?: boolean },
 ): JournalEntryDto {
   const parsed = manualTransactionSchema.safeParse(input);
   if (!parsed.success) {
@@ -254,13 +263,13 @@ function insertManualIntoVault(
     fxRate: data.originalCurrency && data.originalCurrency !== 'HKD' ? (data.fxRate ?? 1) : 1,
     receiptKey: data.receiptKey ?? null,
     note: data.note ?? null,
-    source: 'manual',
+    source: options?.source ?? 'manual',
     status: 'confirmed',
     isRecurring: data.isRecurring ?? false,
     excludeFromBudget: data.excludeFromBudget ?? false,
     isUserLocked: true,
     isSplit,
-    occurredAt: data.occurredAt ?? nowIso,
+    occurredAt: canonicalizeIsoTimestamp(data.occurredAt ?? nowIso),
     createdAt: nowIso,
     tags,
     lines,
@@ -296,16 +305,46 @@ function insertManualIntoVault(
     }
   }
 
-  recomputeAllAccountBalances(vault);
+  if (!options?.skipRecompute) {
+    recomputeAllAccountBalances(vault);
+  }
   return entry;
+}
+
+function applyWarrantyInVault(
+  vault: LedgerVaultData,
+  entryId: string,
+  months: number | null,
+  occurredAtIso?: string,
+): WarrantyRecord | null {
+  if (!vault.warranties) vault.warranties = {};
+  if (!months || months <= 0) {
+    delete vault.warranties[entryId];
+    return null;
+  }
+  const entry = vault.entries.find((e) => e.id === entryId);
+  const baseDate = occurredAtIso ?? entry?.occurredAt ?? new Date().toISOString();
+  const record: WarrantyRecord = {
+    months: Math.trunc(months),
+    expiresAt: addMonthsToDateKey(baseDate, Math.trunc(months)),
+  };
+  vault.warranties[entryId] = record;
+  return record;
 }
 
 export async function localCreateManualTransaction(
   payload: ManualTransactionInput,
+  options?: { warrantyMonths?: number | null },
 ): Promise<{ entry: JournalEntryDto; dailyAllowanceCents: number }> {
-  const vault = await loadVault();
-  const entry = insertManualIntoVault(vault, payload);
-  await saveVault(vault);
+  const entry = await runVaultTransaction(async () => {
+    const vault = await loadVault();
+    const created = insertManualIntoVault(vault, payload);
+    if (options && options.warrantyMonths !== undefined) {
+      applyWarrantyInVault(vault, created.id, options.warrantyMonths, created.occurredAt);
+    }
+    await saveVault(vault);
+    return created;
+  });
   const summary = await computeLocalDashboardSummary();
   return { entry, dailyAllowanceCents: summary.safeToSpend.dailyAllowanceCents };
 }
@@ -321,9 +360,15 @@ export async function localCreateManualBatch(
   if (!parsed.success) {
     throw new LocalEngineError(parsed.error.issues[0]?.message ?? '批量交易資料無效', 400);
   }
-  const vault = await loadVault();
-  const entries = parsed.data.entries.map((item) => insertManualIntoVault(vault, item));
-  await saveVault(vault);
+  const entries = await runVaultTransaction(async () => {
+    const vault = await loadVault();
+    const list = parsed.data.entries.map((item) =>
+      insertManualIntoVault(vault, item, { skipRecompute: true }),
+    );
+    recomputeAllAccountBalances(vault);
+    await saveVault(vault);
+    return list;
+  });
   const summary = await computeLocalDashboardSummary();
   return {
     entries,
@@ -335,87 +380,123 @@ export async function localCreateManualBatch(
 export async function localUpdateTransaction(
   id: string,
   payload: UpdateTransactionInput,
+  options?: { warrantyMonths?: number | null },
 ): Promise<{ entry: JournalEntryDto }> {
   const parsed = updateTransactionSchema.safeParse(payload);
   if (!parsed.success) {
     throw new LocalEngineError(parsed.error.issues[0]?.message ?? '更新交易資料無效', 400);
   }
-  const vault = await loadVault();
-  const idx = vault.entries.findIndex((e) => e.id === id);
-  if (idx < 0) throw new LocalEngineError('找不到指定的交易紀錄', 404);
-  const current = vault.entries[idx]!;
-  if (current.txKind === 'adjustment') {
-    throw new LocalEngineError('校準分錄僅支援刪除，不可直接編輯', 400);
-  }
+  return runVaultTransaction(async () => {
+    const vault = await loadVault();
+    const idx = vault.entries.findIndex((e) => e.id === id);
+    if (idx < 0) throw new LocalEngineError('找不到指定的交易紀錄', 404);
+    const current = vault.entries[idx]!;
+    if (current.txKind === 'adjustment') {
+      throw new LocalEngineError('校準分錄僅支援刪除，不可直接編輯', 400);
+    }
 
-  const d = parsed.data;
-  const nextKind = (d.txKind ?? current.txKind) as 'expense' | 'income' | 'transfer' | 'refund';
-  const nextAmount = d.amountCents ?? current.amountCents;
+    const d = parsed.data;
+    const nextKind = (d.txKind ?? current.txKind) as 'expense' | 'income' | 'transfer' | 'refund';
+    const nextAmount = d.amountCents ?? current.amountCents;
 
-  const existingPayLine = current.lines.find(
-    (l) => l.accountKind === 'asset' || l.accountKind === 'liability',
-  );
-  const existingExpLine = current.lines.find((l) => l.accountKind === 'expense');
-  const existingRevLine = current.lines.find((l) => l.accountKind === 'revenue');
+    // DE-04: 拆帳交易變更金額時必須提供對應的新 splits 或明確改為單一分類
+    if (
+      current.isSplit &&
+      d.amountCents !== undefined &&
+      d.amountCents !== current.amountCents &&
+      !d.splits &&
+      !d.expenseAccountId &&
+      (nextKind === 'expense' || nextKind === 'refund')
+    ) {
+      throw new LocalEngineError('拆帳交易更改金額時，請同步更新拆帳明細金額', 400);
+    }
+    if (d.splits) {
+      const splitSum = d.splits.reduce((s, sp) => s + sp.amountCents, 0);
+      if (splitSum !== nextAmount) {
+        throw new LocalEngineError('拆帳金額總和必須等於交易總金額', 400);
+      }
+    }
 
-  let accountId = d.accountId ?? existingPayLine?.accountId ?? '';
-  let counterAccountId = d.counterAccountId ?? null;
-  if (nextKind === 'transfer' && !d.accountId && !d.counterAccountId) {
-    const srcLine = current.lines.find((l) => l.side === 'credit');
-    const dstLine = current.lines.find((l) => l.side === 'debit');
-    accountId = srcLine?.accountId ?? accountId;
-    counterAccountId = dstLine?.accountId ?? null;
-  }
+    const existingPayLine = current.lines.find(
+      (l) => l.accountKind === 'asset' || l.accountKind === 'liability',
+    );
+    const existingExpLine = current.lines.find((l) => l.accountKind === 'expense');
+    const existingRevLine = current.lines.find((l) => l.accountKind === 'revenue');
 
-  const existingSplits =
-    current.isSplit && !d.splits && !d.expenseAccountId
-      ? current.lines
-          .filter((l) => l.accountKind === 'expense')
-          .map((l) => ({
-            expenseAccountId: l.accountId,
-            amountCents: Math.abs(l.deltaCents),
-            note: l.note,
-          }))
-      : undefined;
+    // DE-04: 轉帳編輯時獨立保留未修改的一側帳戶（避免只改轉出帳戶卻清空轉入帳戶）
+    let accountId = d.accountId ?? existingPayLine?.accountId ?? '';
+    let counterAccountId = d.counterAccountId ?? null;
+    if (nextKind === 'transfer') {
+      const srcLine = current.lines.find((l) => l.side === 'credit');
+      const dstLine = current.lines.find((l) => l.side === 'debit');
+      accountId = d.accountId ?? srcLine?.accountId ?? accountId;
+      counterAccountId = d.counterAccountId ?? dstLine?.accountId ?? null;
+    }
 
-  const { lines, isSplit } = buildEntryLines(vault, current.id, {
-    txKind: nextKind,
-    amountCents: nextAmount,
-    accountId,
-    counterAccountId,
-    expenseAccountId: d.expenseAccountId ?? existingExpLine?.accountId ?? null,
-    revenueAccountId: d.revenueAccountId ?? existingRevLine?.accountId ?? null,
-    splits: d.splits ?? (nextAmount === current.amountCents ? existingSplits : undefined),
+    const existingSplits =
+      current.isSplit &&
+      !d.splits &&
+      !d.expenseAccountId &&
+      (nextKind === 'expense' || nextKind === 'refund')
+        ? current.lines
+            .filter((l) => l.accountKind === 'expense')
+            .map((l) => ({
+              expenseAccountId: l.accountId,
+              amountCents: Math.abs(l.deltaCents),
+              note: l.note,
+            }))
+        : undefined;
+
+    const { lines, isSplit } = buildEntryLines(vault, current.id, {
+      txKind: nextKind,
+      amountCents: nextAmount,
+      accountId,
+      counterAccountId,
+      expenseAccountId: d.expenseAccountId ?? existingExpLine?.accountId ?? null,
+      revenueAccountId: d.revenueAccountId ?? existingRevLine?.accountId ?? null,
+      splits: d.splits ?? existingSplits,
+    });
+
+    const nextCurrency = d.originalCurrency ?? current.originalCurrency;
+    const nextOccurredAt = d.occurredAt
+      ? canonicalizeIsoTimestamp(d.occurredAt)
+      : current.occurredAt;
+
+    const updated: JournalEntryDto = {
+      ...current,
+      txKind: nextKind,
+      merchantName: d.merchantName ?? current.merchantName,
+      amountCents: nextAmount,
+      originalCurrency: nextCurrency,
+      originalAmountCents:
+        nextCurrency === 'HKD'
+          ? null
+          : d.originalAmountCents !== undefined
+            ? d.originalAmountCents
+            : current.originalAmountCents,
+      fxRate: nextCurrency === 'HKD' ? 1 : (d.fxRate ?? current.fxRate),
+      receiptKey: d.receiptKey !== undefined ? d.receiptKey : current.receiptKey,
+      note: d.note !== undefined ? d.note : current.note,
+      occurredAt: nextOccurredAt,
+      excludeFromBudget: d.excludeFromBudget ?? current.excludeFromBudget,
+      isRecurring: d.isRecurring ?? current.isRecurring,
+      tags: d.tags !== undefined ? normalizeTags(d.tags) : (current.tags ?? []),
+      isSplit,
+      lines,
+    };
+
+    vault.entries[idx] = updated;
+    if (options && options.warrantyMonths !== undefined) {
+      applyWarrantyInVault(vault, updated.id, options.warrantyMonths, updated.occurredAt);
+    } else if (d.occurredAt && vault.warranties?.[updated.id]) {
+      // 日期變更時自動重算保養到期日
+      const existingW = vault.warranties[updated.id]!;
+      applyWarrantyInVault(vault, updated.id, existingW.months, updated.occurredAt);
+    }
+    recomputeAllAccountBalances(vault);
+    await saveVault(vault);
+    return { entry: updated };
   });
-
-  const nextCurrency = d.originalCurrency ?? current.originalCurrency;
-  const updated: JournalEntryDto = {
-    ...current,
-    txKind: nextKind,
-    merchantName: d.merchantName ?? current.merchantName,
-    amountCents: nextAmount,
-    originalCurrency: nextCurrency,
-    originalAmountCents:
-      nextCurrency === 'HKD'
-        ? null
-        : d.originalAmountCents !== undefined
-          ? d.originalAmountCents
-          : current.originalAmountCents,
-    fxRate: nextCurrency === 'HKD' ? 1 : (d.fxRate ?? current.fxRate),
-    receiptKey: d.receiptKey !== undefined ? d.receiptKey : current.receiptKey,
-    note: d.note !== undefined ? d.note : current.note,
-    occurredAt: d.occurredAt ?? current.occurredAt,
-    excludeFromBudget: d.excludeFromBudget ?? current.excludeFromBudget,
-    isRecurring: d.isRecurring ?? current.isRecurring,
-    tags: d.tags !== undefined ? normalizeTags(d.tags) : (current.tags ?? []),
-    isSplit,
-    lines,
-  };
-
-  vault.entries[idx] = updated;
-  recomputeAllAccountBalances(vault);
-  await saveVault(vault);
-  return { entry: updated };
 }
 
 const TRASH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
@@ -431,29 +512,54 @@ function pruneExpiredTrash(vault: LedgerVaultData, nowMs = Date.now()): void {
   });
 }
 
-export async function localDeleteTransaction(id: string): Promise<{ deleted: boolean; id: string }> {
-  const vault = await loadVault();
-  const idx = vault.entries.findIndex((e) => e.id === id);
-  if (idx < 0) throw new LocalEngineError('找不到指定的交易紀錄', 404);
-  const [removed] = vault.entries.splice(idx, 1);
-  pruneExpiredTrash(vault);
-  if (removed) {
-    vault.trashedEntries!.unshift({
-      entry: removed,
-      deletedAt: new Date().toISOString(),
-    });
+async function cleanupUnreferencedReceipts(candidateKeys: string[]): Promise<void> {
+  const unique = Array.from(new Set(candidateKeys.filter(Boolean)));
+  if (unique.length === 0) return;
+  const stillReferenced = await collectAllReferencedReceiptKeysAcrossAllLedgers();
+  for (const key of unique) {
+    if (!stillReferenced.has(key)) {
+      await deleteLocalReceipt(key).catch(() => false);
+      void deleteReceiptFromGoogleDrive(key).catch(() => false);
+    }
   }
-  recomputeAllAccountBalances(vault);
-  await saveVault(vault);
-  return { deleted: true, id };
+}
+
+export async function localDeleteTransaction(id: string): Promise<{ deleted: boolean; id: string }> {
+  return runVaultTransaction(async () => {
+    const vault = await loadVault();
+    const idx = vault.entries.findIndex((e) => e.id === id);
+    if (idx < 0) throw new LocalEngineError('找不到指定的交易紀錄', 404);
+    const [removed] = vault.entries.splice(idx, 1);
+    pruneExpiredTrash(vault);
+    if (removed) {
+      vault.trashedEntries!.unshift({
+        entry: removed,
+        deletedAt: new Date().toISOString(),
+      });
+    }
+    recomputeAllAccountBalances(vault);
+    await saveVault(vault);
+    return { deleted: true, id };
+  });
 }
 
 export async function localListTrashedEntries(): Promise<TrashedEntryRecord[]> {
   const vault = await loadVault();
   const before = vault.trashedEntries?.length ?? 0;
-  pruneExpiredTrash(vault);
+  const expiredReceiptKeys: string[] = [];
+  const nowMs = Date.now();
+  for (const rec of vault.trashedEntries ?? []) {
+    const t = new Date(rec.deletedAt).getTime();
+    if (!Number.isFinite(t) || nowMs - t > TRASH_RETENTION_MS) {
+      if (rec.entry.receiptKey) expiredReceiptKeys.push(rec.entry.receiptKey);
+    }
+  }
+  pruneExpiredTrash(vault, nowMs);
   if ((vault.trashedEntries?.length ?? 0) !== before) {
     await saveVault(vault, { silentSync: true, bumpRevision: false });
+    if (expiredReceiptKeys.length > 0) {
+      void cleanupUnreferencedReceipts(expiredReceiptKeys);
+    }
   }
   return (vault.trashedEntries ?? []).slice();
 }
@@ -461,50 +567,80 @@ export async function localListTrashedEntries(): Promise<TrashedEntryRecord[]> {
 export async function localRestoreTrashedEntry(
   entryId: string,
 ): Promise<{ restored: boolean; entry: JournalEntryDto }> {
-  const vault = await loadVault();
-  pruneExpiredTrash(vault);
-  const trash = vault.trashedEntries ?? [];
-  const idx = trash.findIndex((r) => r.entry.id === entryId);
-  if (idx < 0) throw new LocalEngineError('垃圾桶中找不到此交易紀錄', 404);
-  const [rec] = trash.splice(idx, 1);
-  if (!vault.entries.some((e) => e.id === rec!.entry.id)) {
-    vault.entries.unshift(rec!.entry);
-    vault.entries.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
-  }
-  recomputeAllAccountBalances(vault);
-  await saveVault(vault);
-  return { restored: true, entry: rec!.entry };
+  return runVaultTransaction(async () => {
+    const vault = await loadVault();
+    pruneExpiredTrash(vault);
+    const trash = vault.trashedEntries ?? [];
+    const idx = trash.findIndex((r) => r.entry.id === entryId);
+    if (idx < 0) throw new LocalEngineError('垃圾桶中找不到此交易紀錄', 404);
+    const [rec] = trash.splice(idx, 1);
+    if (!vault.entries.some((e) => e.id === rec!.entry.id)) {
+      vault.entries.unshift(rec!.entry);
+      vault.entries.sort((a, b) => toEpochMs(b.occurredAt) - toEpochMs(a.occurredAt));
+    }
+    recomputeAllAccountBalances(vault);
+    await saveVault(vault);
+    return { restored: true, entry: rec!.entry };
+  });
 }
 
 export async function localPermanentDeleteTrashedEntry(
   entryId: string,
 ): Promise<{ deleted: boolean }> {
-  const vault = await loadVault();
-  vault.trashedEntries = (vault.trashedEntries ?? []).filter((r) => r.entry.id !== entryId);
-  if (vault.warranties && entryId in vault.warranties) {
-    delete vault.warranties[entryId];
-  }
-  await saveVault(vault);
+  const removedReceipts: string[] = [];
+  await runVaultTransaction(async () => {
+    const vault = await loadVault();
+    const target = (vault.trashedEntries ?? []).find((r) => r.entry.id === entryId);
+    if (target?.entry.receiptKey) {
+      removedReceipts.push(target.entry.receiptKey);
+    }
+    vault.trashedEntries = (vault.trashedEntries ?? []).filter((r) => r.entry.id !== entryId);
+    if (vault.warranties && entryId in vault.warranties) {
+      delete vault.warranties[entryId];
+    }
+    // 解除已永久刪除交易的 AA 來源關聯
+    for (const aa of vault.aaReceivables) {
+      if (aa.sourceEntryId === entryId) {
+        aa.sourceEntryId = null;
+      }
+    }
+    await saveVault(vault);
+  });
+  await cleanupUnreferencedReceipts(removedReceipts);
   return { deleted: true };
 }
 
 export async function localEmptyTrash(): Promise<{ deletedCount: number }> {
-  const vault = await loadVault();
-  const count = vault.trashedEntries?.length ?? 0;
-  for (const r of vault.trashedEntries ?? []) {
-    if (vault.warranties && r.entry.id in vault.warranties) {
-      delete vault.warranties[r.entry.id];
+  const removedReceipts: string[] = [];
+  const count = await runVaultTransaction(async () => {
+    const vault = await loadVault();
+    const trashed = vault.trashedEntries ?? [];
+    const trashedIds = new Set<string>();
+    for (const r of trashed) {
+      trashedIds.add(r.entry.id);
+      if (r.entry.receiptKey) removedReceipts.push(r.entry.receiptKey);
+      if (vault.warranties && r.entry.id in vault.warranties) {
+        delete vault.warranties[r.entry.id];
+      }
     }
-  }
-  vault.trashedEntries = [];
-  await saveVault(vault);
+    for (const aa of vault.aaReceivables) {
+      if (aa.sourceEntryId && trashedIds.has(aa.sourceEntryId)) {
+        aa.sourceEntryId = null;
+      }
+    }
+    vault.trashedEntries = [];
+    await saveVault(vault);
+    return trashed.length;
+  });
+  await cleanupUnreferencedReceipts(removedReceipts);
   return { deletedCount: count };
 }
 
 function addMonthsToDateKey(isoOrDate: string, months: number): string {
   const base = new Date(isoOrDate);
   const safe = Number.isNaN(base.getTime()) ? new Date() : base;
-  const d = new Date(Date.UTC(safe.getUTCFullYear(), safe.getUTCMonth() + months, safe.getUTCDate()));
+  const hk = getHkDateParts(safe);
+  const d = new Date(Date.UTC(hk.year, hk.month - 1 + months, hk.day));
   const y = d.getUTCFullYear();
   const m = String(d.getUTCMonth() + 1).padStart(2, '0');
   const day = String(d.getUTCDate()).padStart(2, '0');
@@ -516,22 +652,12 @@ export async function localSetEntryWarranty(
   months: number | null,
   occurredAtIso?: string,
 ): Promise<WarrantyRecord | null> {
-  const vault = await loadVault();
-  if (!vault.warranties) vault.warranties = {};
-  if (!months || months <= 0) {
-    delete vault.warranties[entryId];
+  return runVaultTransaction(async () => {
+    const vault = await loadVault();
+    const record = applyWarrantyInVault(vault, entryId, months, occurredAtIso);
     await saveVault(vault);
-    return null;
-  }
-  const entry = vault.entries.find((e) => e.id === entryId);
-  const baseDate = occurredAtIso ?? entry?.occurredAt ?? new Date().toISOString();
-  const record: WarrantyRecord = {
-    months: Math.trunc(months),
-    expiresAt: addMonthsToDateKey(baseDate, Math.trunc(months)),
-  };
-  vault.warranties[entryId] = record;
-  await saveVault(vault);
-  return record;
+    return record;
+  });
 }
 
 export async function localGetEntryWarranty(entryId: string): Promise<WarrantyRecord | null> {
@@ -572,149 +698,192 @@ export async function localBatchTransactions(payload: BatchTransactionsInput): P
   entryIds?: string[];
   entries?: JournalEntryDto[];
 }> {
-  const vault = await loadVault();
-  const idSet = new Set(payload.entryIds);
-
-  if (payload.action === 'delete') {
-    const nowIso = new Date().toISOString();
-    pruneExpiredTrash(vault);
-    const removedEntries = vault.entries.filter((e) => idSet.has(e.id));
-    vault.entries = vault.entries.filter((e) => !idSet.has(e.id));
-    for (const removed of removedEntries) {
-      vault.trashedEntries!.unshift({ entry: removed, deletedAt: nowIso });
-    }
-    recomputeAllAccountBalances(vault);
-    await saveVault(vault);
-    return { deletedCount: removedEntries.length, entryIds: payload.entryIds };
+  const parsed = batchTransactionsSchema.safeParse(payload);
+  if (!parsed.success) {
+    throw new LocalEngineError(parsed.error.issues[0]?.message ?? '批量操作資料無效', 400);
   }
+  const data = parsed.data;
 
-  const updatedEntries: JournalEntryDto[] = [];
-  for (const id of payload.entryIds) {
-    const idx = vault.entries.findIndex((e) => e.id === id);
-    if (idx < 0) continue;
-    const cur = vault.entries[idx]!;
-    if (cur.txKind === 'adjustment') continue;
+  return runVaultTransaction(async () => {
+    const vault = await loadVault();
+    const idSet = new Set(data.entryIds);
 
-    const u = payload.updates;
-    if (u.excludeFromBudget !== undefined) cur.excludeFromBudget = u.excludeFromBudget;
-    if (u.isRecurring !== undefined) cur.isRecurring = u.isRecurring;
+    if (data.action === 'delete') {
+      const nowIso = new Date().toISOString();
+      pruneExpiredTrash(vault);
+      const removedEntries = vault.entries.filter((e) => idSet.has(e.id));
+      vault.entries = vault.entries.filter((e) => !idSet.has(e.id));
+      for (const removed of removedEntries) {
+        vault.trashedEntries!.unshift({ entry: removed, deletedAt: nowIso });
+      }
+      recomputeAllAccountBalances(vault);
+      await saveVault(vault);
+      return { deletedCount: removedEntries.length, entryIds: data.entryIds };
+    }
 
-    if (u.expenseAccountId && (cur.txKind === 'expense' || cur.txKind === 'refund') && !cur.isSplit) {
-      const targetCat = vault.accounts.find((a) => a.id === u.expenseAccountId && a.kind === 'expense');
-      if (targetCat) {
+    const u = data.updates;
+    const targetAcc = u.accountId
+      ? vault.accounts.find((a) => a.id === u.accountId && (a.kind === 'asset' || a.kind === 'liability'))
+      : undefined;
+    if (u.accountId && !targetAcc) {
+      throw new LocalEngineError('批量更改帳戶僅支援資產或負債帳戶', 400);
+    }
+    const targetCat = u.expenseAccountId
+      ? vault.accounts.find((a) => a.id === u.expenseAccountId && a.kind === 'expense')
+      : undefined;
+    if (u.expenseAccountId && !targetCat) {
+      throw new LocalEngineError('找不到指定的支出分類', 404);
+    }
+
+    const updatedEntries: JournalEntryDto[] = [];
+    for (const id of data.entryIds) {
+      const idx = vault.entries.findIndex((e) => e.id === id);
+      if (idx < 0) continue;
+      const cur = vault.entries[idx]!;
+      if (cur.txKind === 'adjustment') continue;
+
+      if (u.excludeFromBudget !== undefined) cur.excludeFromBudget = u.excludeFromBudget;
+      if (u.isRecurring !== undefined) cur.isRecurring = u.isRecurring;
+
+      if (targetCat && (cur.txKind === 'expense' || cur.txKind === 'refund') && !cur.isSplit) {
         cur.lines = cur.lines.map((l) =>
           l.accountKind === 'expense'
             ? { ...l, accountId: targetCat.id, accountName: targetCat.name }
             : l,
         );
       }
-    }
 
-    if (u.accountId) {
-      const targetAcc = vault.accounts.find((a) => a.id === u.accountId);
       if (targetAcc) {
-        const payIdx = cur.lines.findIndex(
-          (l) => l.accountKind === 'asset' || l.accountKind === 'liability',
-        );
-        if (payIdx >= 0) {
-          const line = cur.lines[payIdx]!;
-          const absAmt = Math.abs(line.deltaCents);
-          const nextDelta =
-            cur.txKind === 'expense'
-              ? targetAcc.kind === 'liability'
-                ? absAmt
-                : -absAmt
-              : cur.txKind === 'refund'
-                ? targetAcc.kind === 'liability'
-                  ? -absAmt
-                  : absAmt
-                : line.deltaCents;
-          cur.lines[payIdx] = {
-            ...line,
+        if (cur.txKind === 'income') {
+          // 收入只允許入資產帳戶，略過負債帳戶避免破壞雙式記帳方向
+          if (targetAcc.kind === 'asset') {
+            const revLine = cur.lines.find((l) => l.accountKind === 'revenue');
+            const { lines } = buildEntryLines(vault, cur.id, {
+              txKind: 'income',
+              amountCents: cur.amountCents,
+              accountId: targetAcc.id,
+              revenueAccountId: revLine?.accountId ?? null,
+            });
+            cur.lines = lines;
+          }
+        } else if (cur.txKind === 'transfer') {
+          // 轉帳只更新轉出（credit）側，且不得與轉入（debit）帳戶相同
+          const dstLine = cur.lines.find((l) => l.side === 'debit');
+          if (dstLine && dstLine.accountId !== targetAcc.id) {
+            const { lines } = buildEntryLines(vault, cur.id, {
+              txKind: 'transfer',
+              amountCents: cur.amountCents,
+              accountId: targetAcc.id,
+              counterAccountId: dstLine.accountId,
+            });
+            cur.lines = lines;
+          }
+        } else if (cur.txKind === 'expense' || cur.txKind === 'refund') {
+          const existingSplits = cur.isSplit
+            ? cur.lines
+                .filter((l) => l.accountKind === 'expense')
+                .map((l) => ({
+                  expenseAccountId: l.accountId,
+                  amountCents: Math.abs(l.deltaCents),
+                  note: l.note,
+                }))
+            : undefined;
+          const expLine = cur.lines.find((l) => l.accountKind === 'expense');
+          const { lines } = buildEntryLines(vault, cur.id, {
+            txKind: cur.txKind,
+            amountCents: cur.amountCents,
             accountId: targetAcc.id,
-            accountName: targetAcc.name,
-            accountKind: targetAcc.kind,
-            deltaCents: nextDelta,
-          };
+            expenseAccountId: expLine?.accountId ?? null,
+            splits: existingSplits,
+          });
+          cur.lines = lines;
         }
       }
+      updatedEntries.push(cur);
     }
-    updatedEntries.push(cur);
-  }
 
-  recomputeAllAccountBalances(vault);
-  await saveVault(vault);
-  return { updatedCount: updatedEntries.length, entries: updatedEntries };
+    recomputeAllAccountBalances(vault);
+    await saveVault(vault);
+    return { updatedCount: updatedEntries.length, entries: updatedEntries };
+  });
 }
 
 export async function localConfirmTransaction(
   id: string,
   payload: ConfirmTransactionInput,
 ): Promise<{ entry: JournalEntryDto; createdRuleKeyword: string | null }> {
-  const vault = await loadVault();
-  const idx = vault.entries.findIndex((e) => e.id === id);
-  if (idx < 0) throw new LocalEngineError('找不到指定的待確認交易', 404);
-  const cur = vault.entries[idx]!;
-  let createdRuleKeyword: string | null = null;
+  const parsed = confirmTransactionSchema.safeParse(payload);
+  if (!parsed.success) {
+    throw new LocalEngineError(parsed.error.issues[0]?.message ?? '確認交易資料無效', 400);
+  }
+  const d = parsed.data;
 
-  const payLine = cur.lines.find((l) => l.accountKind === 'asset' || l.accountKind === 'liability');
-  const payAccountId = payLine?.accountId ?? vault.accounts.find((a) => a.kind === 'asset')?.id ?? '';
+  return runVaultTransaction(async () => {
+    const vault = await loadVault();
+    const idx = vault.entries.findIndex((e) => e.id === id);
+    if (idx < 0) throw new LocalEngineError('找不到指定的待確認交易', 404);
+    const cur = vault.entries[idx]!;
+    let createdRuleKeyword: string | null = null;
 
-  if (payload.action === 'transfer' && payload.destinationAccountId) {
-    const { lines } = buildEntryLines(vault, cur.id, {
-      txKind: 'transfer',
-      amountCents: cur.amountCents,
-      accountId: payAccountId,
-      counterAccountId: payload.destinationAccountId,
-    });
-    cur.txKind = 'transfer';
-    cur.lines = lines;
-    cur.isSplit = false;
-  } else if (payload.expenseAccountId) {
-    const cat = vault.accounts.find((a) => a.id === payload.expenseAccountId && a.kind === 'expense');
-    if (!cat) throw new LocalEngineError('找不到指定的支出分類', 404);
-    const { lines } = buildEntryLines(vault, cur.id, {
-      txKind: cur.txKind === 'refund' ? 'refund' : 'expense',
-      amountCents: cur.amountCents,
-      accountId: payAccountId,
-      expenseAccountId: cat.id,
-    });
-    cur.lines = lines;
-    cur.isSplit = false;
+    const payLine = cur.lines.find((l) => l.accountKind === 'asset' || l.accountKind === 'liability');
+    const payAccountId = payLine?.accountId ?? vault.accounts.find((a) => a.kind === 'asset')?.id ?? '';
 
-    if (payload.rememberRule) {
-      const kw = (payload.ruleKeyword?.trim() || payload.merchantName?.trim() || cur.merchantName).slice(0, 80);
-      if (kw) {
-        const existingRule = vault.merchantRules.find(
-          (r) => r.keyword.toLowerCase() === kw.toLowerCase(),
-        );
-        if (existingRule) {
-          existingRule.expenseAccountId = cat.id;
-          existingRule.expenseAccountName = cat.name;
-          existingRule.isActive = true;
-        } else {
-          vault.merchantRules.push({
-            id: nextUuid(),
-            keyword: kw,
-            expenseAccountId: cat.id,
-            expenseAccountName: cat.name,
-            priority: 10,
-            isActive: true,
-          });
+    if (d.action === 'transfer' && d.destinationAccountId) {
+      const { lines } = buildEntryLines(vault, cur.id, {
+        txKind: 'transfer',
+        amountCents: cur.amountCents,
+        accountId: payAccountId,
+        counterAccountId: d.destinationAccountId,
+      });
+      cur.txKind = 'transfer';
+      cur.lines = lines;
+      cur.isSplit = false;
+    } else if (d.expenseAccountId) {
+      const cat = vault.accounts.find((a) => a.id === d.expenseAccountId && a.kind === 'expense');
+      if (!cat) throw new LocalEngineError('找不到指定的支出分類', 404);
+      const { lines } = buildEntryLines(vault, cur.id, {
+        txKind: cur.txKind === 'refund' ? 'refund' : 'expense',
+        amountCents: cur.amountCents,
+        accountId: payAccountId,
+        expenseAccountId: cat.id,
+      });
+      cur.lines = lines;
+      cur.isSplit = false;
+
+      if (d.rememberRule) {
+        const kw = (d.ruleKeyword?.trim() || d.merchantName?.trim() || cur.merchantName).slice(0, 80);
+        if (kw) {
+          const existingRule = vault.merchantRules.find(
+            (r) => r.keyword.toLowerCase() === kw.toLowerCase(),
+          );
+          if (existingRule) {
+            existingRule.expenseAccountId = cat.id;
+            existingRule.expenseAccountName = cat.name;
+            existingRule.isActive = true;
+          } else {
+            vault.merchantRules.push({
+              id: nextUuid(),
+              keyword: kw,
+              expenseAccountId: cat.id,
+              expenseAccountName: cat.name,
+              priority: 10,
+              isActive: true,
+            });
+          }
+          createdRuleKeyword = kw;
         }
-        createdRuleKeyword = kw;
       }
     }
-  }
 
-  if (payload.merchantName?.trim()) {
-    cur.merchantName = payload.merchantName.trim();
-  }
-  cur.status = 'confirmed';
-  cur.isUserLocked = true;
-  recomputeAllAccountBalances(vault);
-  await saveVault(vault);
-  return { entry: cur, createdRuleKeyword };
+    if (d.merchantName?.trim()) {
+      cur.merchantName = d.merchantName.trim();
+    }
+    cur.status = 'confirmed';
+    cur.isUserLocked = true;
+    recomputeAllAccountBalances(vault);
+    await saveVault(vault);
+    return { entry: cur, createdRuleKeyword };
+  });
 }
 
 // --- Accounts & Reconciliation ---
@@ -727,79 +896,90 @@ export async function localCreateAccount(
     throw new LocalEngineError(parsed.error.issues[0]?.message ?? '帳戶資料無效', 400);
   }
   const d = parsed.data;
-  const vault = await loadVault();
-  if (vault.accounts.some((a) => a.name.toLowerCase() === d.name.toLowerCase())) {
-    throw new LocalEngineError(`帳戶名稱「${d.name}」已存在`, 409);
-  }
+  return runVaultTransaction(async () => {
+    const vault = await loadVault();
+    if (vault.accounts.some((a) => a.name.toLowerCase() === d.name.toLowerCase())) {
+      throw new LocalEngineError(`帳戶名稱「${d.name}」已存在`, 409);
+    }
 
-  const nowIso = new Date().toISOString();
-  const maxSort = vault.accounts.reduce((m, a) => Math.max(m, a.sortOrder), 0);
-  const acc: AccountDto = {
-    id: nextUuid(),
-    name: d.name,
-    kind: d.kind,
-    subType: d.subType,
-    currency: d.currency,
-    icon: d.icon || (d.kind === 'liability' ? '💳' : '🏦'),
-    sortOrder: maxSort + 10,
-    balanceCents: 0,
-    isActive: true,
-    statementDay: d.kind === 'liability' ? (d.statementDay ?? null) : null,
-    paymentDueDay: d.kind === 'liability' ? (d.paymentDueDay ?? null) : null,
-    createdAt: nowIso,
-  };
-  vault.accounts.push(acc);
-
-  if (d.initialBalanceCents && d.initialBalanceCents !== 0) {
-    const eq = getSystemAccount(vault, 'equity', SYSTEM_EQUITY_NAME);
-    const entryId = nextUuid();
-    vault.entries.unshift({
-      id: entryId,
-      txKind: 'adjustment',
-      merchantName: `開帳餘額 (${acc.name})`,
-      amountCents: Math.abs(d.initialBalanceCents),
-      originalCurrency: acc.currency,
-      originalAmountCents: acc.currency === 'HKD' ? null : Math.abs(d.initialBalanceCents),
-      fxRate: 1,
-      receiptKey: null,
-      note: '建立帳戶初始餘額',
-      source: 'reconcile',
-      status: 'reconciled',
-      isRecurring: false,
-      excludeFromBudget: true,
-      isUserLocked: true,
-      isSplit: false,
-      occurredAt: nowIso,
+    const nowIso = new Date().toISOString();
+    const maxSort = vault.accounts.reduce((m, a) => Math.max(m, a.sortOrder), 0);
+    const acc: AccountDto = {
+      id: nextUuid(),
+      name: d.name,
+      kind: d.kind,
+      subType: d.subType,
+      currency: d.currency,
+      icon: d.icon || (d.kind === 'liability' ? '💳' : '🏦'),
+      sortOrder: maxSort + 10,
+      balanceCents: 0,
+      isActive: true,
+      statementDay: d.kind === 'liability' ? (d.statementDay ?? null) : null,
+      paymentDueDay: d.kind === 'liability' ? (d.paymentDueDay ?? null) : null,
       createdAt: nowIso,
-      tags: [],
-      lines: [
-        {
-          id: nextUuid(),
-          entryId,
-          accountId: acc.id,
-          accountName: acc.name,
-          accountKind: acc.kind,
-          side: d.initialBalanceCents > 0 ? 'debit' : 'credit',
-          deltaCents: d.initialBalanceCents,
-          note: null,
-        },
-        {
-          id: nextUuid(),
-          entryId,
-          accountId: eq.id,
-          accountName: eq.name,
-          accountKind: 'equity',
-          side: d.initialBalanceCents > 0 ? 'credit' : 'debit',
-          deltaCents: -d.initialBalanceCents,
-          note: null,
-        },
-      ],
-    });
-  }
+    };
+    vault.accounts.push(acc);
 
-  recomputeAllAccountBalances(vault);
-  await saveVault(vault);
-  return { account: acc };
+    if (d.initialBalanceCents && d.initialBalanceCents !== 0) {
+      const eq = getSystemAccount(vault, 'equity', SYSTEM_EQUITY_NAME);
+      const entryId = nextUuid();
+      const accSide =
+        acc.kind === 'liability'
+          ? d.initialBalanceCents > 0
+            ? 'credit'
+            : 'debit'
+          : d.initialBalanceCents > 0
+            ? 'debit'
+            : 'credit';
+      const eqSide = accSide === 'debit' ? 'credit' : 'debit';
+      vault.entries.unshift({
+        id: entryId,
+        txKind: 'adjustment',
+        merchantName: `開帳餘額 (${acc.name})`,
+        amountCents: Math.abs(d.initialBalanceCents),
+        originalCurrency: acc.currency,
+        originalAmountCents: acc.currency === 'HKD' ? null : Math.abs(d.initialBalanceCents),
+        fxRate: 1,
+        receiptKey: null,
+        note: '建立帳戶初始餘額',
+        source: 'reconcile',
+        status: 'reconciled',
+        isRecurring: false,
+        excludeFromBudget: true,
+        isUserLocked: true,
+        isSplit: false,
+        occurredAt: nowIso,
+        createdAt: nowIso,
+        tags: [],
+        lines: [
+          {
+            id: nextUuid(),
+            entryId,
+            accountId: acc.id,
+            accountName: acc.name,
+            accountKind: acc.kind,
+            side: accSide,
+            deltaCents: d.initialBalanceCents,
+            note: null,
+          },
+          {
+            id: nextUuid(),
+            entryId,
+            accountId: eq.id,
+            accountName: eq.name,
+            accountKind: 'equity',
+            side: eqSide,
+            deltaCents: -d.initialBalanceCents,
+            note: null,
+          },
+        ],
+      });
+    }
+
+    recomputeAllAccountBalances(vault);
+    await saveVault(vault);
+    return { account: acc };
+  });
 }
 
 export async function localUpdateAccount(
@@ -865,7 +1045,11 @@ export async function localDeleteCategoryAccount(
     throw new LocalEngineError('系統預設「待分類」不可刪除', 400);
   }
 
-  const usageCount = vault.entries.filter((e) => e.lines.some((l) => l.accountId === id)).length;
+  const activeUsage = vault.entries.filter((e) => e.lines.some((l) => l.accountId === id)).length;
+  const trashUsage = (vault.trashedEntries ?? []).filter((r) =>
+    r.entry.lines.some((l) => l.accountId === id),
+  ).length;
+  const usageCount = activeUsage + trashUsage;
 
   if (usageCount === 0) {
     vault.accounts = vault.accounts.filter((a) => a.id !== id);
@@ -895,6 +1079,14 @@ export async function localDeleteCategoryAccount(
 
   for (const e of vault.entries) {
     for (const l of e.lines) {
+      if (l.accountId === id) {
+        l.accountId = target.id;
+        l.accountName = target.name;
+      }
+    }
+  }
+  for (const rec of vault.trashedEntries ?? []) {
+    for (const l of rec.entry.lines) {
       if (l.accountId === id) {
         l.accountId = target.id;
         l.accountName = target.name;
@@ -945,6 +1137,16 @@ export async function localReconcileAccount(
   const nowIso = new Date().toISOString();
   const entryId = nextUuid();
 
+  const accSideForDiff =
+    acc.kind === 'liability'
+      ? diffCents > 0
+        ? 'credit'
+        : 'debit'
+      : diffCents > 0
+        ? 'debit'
+        : 'credit';
+  const counterSideForDiff = accSideForDiff === 'debit' ? 'credit' : 'debit';
+
   if (parsed.data.mode === 'expense' && parsed.data.expenseAccountId) {
     const expAcc = vault.accounts.find((a) => a.id === parsed.data.expenseAccountId);
     if (!expAcc) throw new LocalEngineError('找不到指定的補記分類', 404);
@@ -975,7 +1177,7 @@ export async function localReconcileAccount(
           accountId: acc.id,
           accountName: acc.name,
           accountKind: acc.kind,
-          side: diffCents > 0 ? 'debit' : 'credit',
+          side: accSideForDiff,
           deltaCents: diffCents,
           note: null,
         },
@@ -1024,7 +1226,7 @@ export async function localReconcileAccount(
         accountId: acc.id,
         accountName: acc.name,
         accountKind: acc.kind,
-        side: diffCents > 0 ? 'debit' : 'credit',
+        side: accSideForDiff,
         deltaCents: diffCents,
         note: null,
       },
@@ -1034,7 +1236,7 @@ export async function localReconcileAccount(
         accountId: eq.id,
         accountName: eq.name,
         accountKind: 'equity',
-        side: diffCents > 0 ? 'credit' : 'debit',
+        side: counterSideForDiff,
         deltaCents: -diffCents,
         note: null,
       },
@@ -1094,8 +1296,9 @@ export async function localUpdateSettings(
     throw new LocalEngineError(parsed.error.issues[0]?.message ?? '設定資料格式無效', 400);
   }
   const d = parsed.data;
-  const vault = await loadVault();
-  const nowIso = new Date().toISOString();
+  await runVaultTransaction(async () => {
+    const vault = await loadVault();
+    const nowIso = new Date().toISOString();
 
   if (d.budgetSettings) {
     vault.budgetSettings = {
@@ -1165,6 +1368,88 @@ export async function localUpdateSettings(
     });
   }
 
+  if (d.updateExpenseCategory) {
+    const u = d.updateExpenseCategory;
+    const cat = vault.accounts.find((a) => a.id === u.accountId && a.kind === 'expense');
+    if (!cat) throw new LocalEngineError('找不到指定的支出分類', 404);
+    if (u.name !== undefined && u.name.toLowerCase() !== cat.name.toLowerCase()) {
+      if (cat.name === SYSTEM_UNCAT_NAME) {
+        throw new LocalEngineError('系統預設「待分類」不可更改名稱', 400);
+      }
+      if (
+        vault.accounts.some(
+          (a) => a.id !== cat.id && a.kind === 'expense' && a.name.toLowerCase() === u.name!.toLowerCase(),
+        )
+      ) {
+        throw new LocalEngineError(`分類「${u.name}」已存在`, 409);
+      }
+      cat.name = u.name;
+      for (const e of vault.entries) {
+        for (const l of e.lines) {
+          if (l.accountId === cat.id) l.accountName = u.name;
+        }
+      }
+      for (const rec of vault.trashedEntries ?? []) {
+        for (const l of rec.entry.lines) {
+          if (l.accountId === cat.id) l.accountName = u.name;
+        }
+      }
+      for (const r of vault.merchantRules) {
+        if (r.expenseAccountId === cat.id) r.expenseAccountName = u.name;
+      }
+    }
+    if (u.icon !== undefined) cat.icon = u.icon;
+    if (u.isActive !== undefined) {
+      if (cat.name === SYSTEM_UNCAT_NAME && !u.isActive) {
+        throw new LocalEngineError('系統預設「待分類」不可停用', 400);
+      }
+      cat.isActive = u.isActive;
+    }
+
+    const cycle = getHkBillingCycle(vault.budgetSettings.paydayOfMonth);
+    const targetMonthKey = u.monthKey ?? cycle.cycleKey;
+    if (
+      u.allocatedCents !== undefined ||
+      u.isEssential !== undefined ||
+      u.icon !== undefined
+    ) {
+      ensureEnvelopesForMonth(vault, targetMonthKey);
+      const env = vault.envelopes.find(
+        (e) => e.expenseAccountId === cat.id && e.monthKey === targetMonthKey,
+      );
+      if (env) {
+        if (u.allocatedCents !== undefined) env.allocatedCents = u.allocatedCents;
+        if (u.isEssential !== undefined) env.isEssential = u.isEssential;
+        if (u.icon !== undefined) env.icon = u.icon;
+      } else {
+        vault.envelopes.push({
+          id: nextUuid(),
+          expenseAccountId: cat.id,
+          monthKey: targetMonthKey,
+          icon: u.icon ?? cat.icon ?? '📌',
+          allocatedCents: u.allocatedCents ?? 0,
+          isEssential: u.isEssential ?? false,
+        });
+      }
+    }
+  }
+
+  if (d.reorderExpenseCategories) {
+    d.reorderExpenseCategories.forEach((catId, index) => {
+      const cat = vault.accounts.find((a) => a.id === catId && a.kind === 'expense');
+      if (cat) cat.sortOrder = (index + 1) * 10;
+    });
+  }
+
+  if (d.toggleAccountActive) {
+    const acc = vault.accounts.find((a) => a.id === d.toggleAccountActive!.accountId);
+    if (!acc) throw new LocalEngineError('找不到指定的帳戶', 404);
+    if (acc.kind === 'expense' && acc.name === SYSTEM_UNCAT_NAME && !d.toggleAccountActive.isActive) {
+      throw new LocalEngineError('系統預設「待分類」不可停用', 400);
+    }
+    acc.isActive = d.toggleAccountActive.isActive;
+  }
+
   if (d.upsertMerchantRule) {
     const r = d.upsertMerchantRule;
     const cat = vault.accounts.find((a) => a.id === r.expenseAccountId);
@@ -1222,11 +1507,12 @@ export async function localUpdateSettings(
     }
   }
 
-  if (d.deleteRecurringRuleId) {
-    vault.recurringRules = vault.recurringRules.filter((r) => r.id !== d.deleteRecurringRuleId);
-  }
+    if (d.deleteRecurringRuleId) {
+      vault.recurringRules = vault.recurringRules.filter((r) => r.id !== d.deleteRecurringRuleId);
+    }
 
-  await saveVault(vault);
+    await saveVault(vault);
+  });
   return localGetSettings();
 }
 
@@ -1490,19 +1776,35 @@ export async function localUpdateAaReceivable(
   if (!parsed.success) {
     throw new LocalEngineError(parsed.error.issues[0]?.message ?? '更新 AA 資料無效', 400);
   }
-  const vault = await loadVault();
-  const item = vault.aaReceivables.find((r) => r.id === id);
-  if (!item) throw new LocalEngineError('找不到指定的 AA 待收款項目', 404);
-  const d = parsed.data;
-  if (d.counterpartyName !== undefined) item.counterpartyName = d.counterpartyName;
-  if (d.note !== undefined) item.note = d.note;
-  if (d.status !== undefined) {
-    item.status = d.status;
-    if (d.status === 'settled') item.settledCents = item.totalCents;
-  }
-  item.updatedAt = new Date().toISOString();
-  await saveVault(vault);
-  return { receivable: mapAaReceivableDto(item, new Map(vault.accounts.map((a) => [a.id, a]))) };
+  return runVaultTransaction(async () => {
+    const vault = await loadVault();
+    const item = vault.aaReceivables.find((r) => r.id === id);
+    if (!item) throw new LocalEngineError('找不到指定的 AA 待收款項目', 404);
+    const d = parsed.data;
+    if (d.counterpartyName !== undefined) item.counterpartyName = d.counterpartyName;
+    if (d.merchantName !== undefined) item.merchantName = d.merchantName;
+    if (d.totalCents !== undefined) {
+      if (d.totalCents < item.settledCents) {
+        throw new LocalEngineError('應收總額不可小於已收金額', 400);
+      }
+      item.totalCents = d.totalCents;
+      if (item.settledCents >= item.totalCents) {
+        item.status = 'settled';
+      }
+    }
+    if (d.expenseAccountId !== undefined) item.expenseAccountId = d.expenseAccountId;
+    if (d.note !== undefined) item.note = d.note;
+    if (d.status !== undefined) {
+      if (d.status === 'open' && item.settledCents >= item.totalCents) {
+        throw new LocalEngineError('此項目已全數收妥，請先調高應收總額再重新開啟', 400);
+      }
+      item.status = d.status;
+      if (d.status === 'settled') item.settledCents = item.totalCents;
+    }
+    item.updatedAt = new Date().toISOString();
+    await saveVault(vault);
+    return { receivable: mapAaReceivableDto(item, new Map(vault.accounts.map((a) => [a.id, a]))) };
+  });
 }
 
 export async function localSettleAaReceivable(
@@ -1514,43 +1816,49 @@ export async function localSettleAaReceivable(
     throw new LocalEngineError(parsed.error.issues[0]?.message ?? '結算收款資料無效', 400);
   }
   const d = parsed.data;
-  const vault = await loadVault();
-  const item = vault.aaReceivables.find((r) => r.id === id);
-  if (!item) throw new LocalEngineError('找不到指定的 AA 待收款項目', 404);
-  const remaining = item.totalCents - item.settledCents;
-  const settleAmt = d.amountCents ?? remaining;
-  if (settleAmt <= 0 || settleAmt > remaining) {
-    throw new LocalEngineError('收款金額須大於 0 且不可超過尚欠餘額', 400);
-  }
+  return runVaultTransaction(async () => {
+    const vault = await loadVault();
+    const item = vault.aaReceivables.find((r) => r.id === id);
+    if (!item) throw new LocalEngineError('找不到指定的 AA 待收款項目', 404);
+    const remaining = item.totalCents - item.settledCents;
+    const settleAmt = d.amountCents ?? remaining;
+    if (settleAmt <= 0 || settleAmt > remaining) {
+      throw new LocalEngineError('收款金額須大於 0 且不可超過尚欠餘額', 400);
+    }
 
-  const sourceEntry = item.sourceEntryId
-    ? vault.entries.find((e) => e.id === item.sourceEntryId)
-    : undefined;
+    const sourceEntry = item.sourceEntryId
+      ? vault.entries.find((e) => e.id === item.sourceEntryId)
+      : undefined;
 
-  const entry = insertManualIntoVault(vault, {
-    txKind: 'refund',
-    merchantName: `AA 收款：${item.counterpartyName}（${item.merchantName}）`,
-    amountCents: settleAmt,
-    accountId: d.accountId,
-    expenseAccountId:
-      item.expenseAccountId ??
-      getSystemAccount(vault, 'expense', SYSTEM_UNCAT_NAME).id,
-    excludeFromBudget: sourceEntry?.excludeFromBudget ?? false,
-    note: d.note ?? `AA 墊支回款 (${item.counterpartyName})`,
-    occurredAt: d.occurredAt ?? new Date().toISOString(),
-    tags: sourceEntry?.tags ?? [],
+    const entry = insertManualIntoVault(vault, {
+      txKind: 'refund',
+      merchantName: `AA 收款：${item.counterpartyName}（${item.merchantName}）`,
+      amountCents: settleAmt,
+      accountId: d.accountId,
+      expenseAccountId:
+        d.expenseAccountId ??
+        item.expenseAccountId ??
+        getSystemAccount(vault, 'expense', SYSTEM_UNCAT_NAME).id,
+      excludeFromBudget:
+        d.excludeFromBudget !== undefined
+          ? d.excludeFromBudget
+          : (sourceEntry?.excludeFromBudget ?? false),
+      note: d.note ?? `AA 墊支回款 (${item.counterpartyName})`,
+      occurredAt: d.occurredAt ?? new Date().toISOString(),
+      tags: sourceEntry?.tags ?? [],
+    });
+
+    item.settledCents += settleAmt;
+    if (item.settledCents >= item.totalCents) {
+      item.status = 'settled';
+    }
+    item.updatedAt = new Date().toISOString();
+    await saveVault(vault);
+    return {
+      receivable: mapAaReceivableDto(item, new Map(vault.accounts.map((a) => [a.id, a]))),
+      entry,
+    };
   });
-
-  item.settledCents += settleAmt;
-  if (item.settledCents >= item.totalCents) {
-    item.status = 'settled';
-  }
-  item.updatedAt = new Date().toISOString();
-  await saveVault(vault);
-  return {
-    receivable: mapAaReceivableDto(item, new Map(vault.accounts.map((a) => [a.id, a]))),
-    entry,
-  };
 }
 
 export async function localDeleteAaReceivable(id: string): Promise<{ deleted: boolean; id: string }> {
@@ -1567,86 +1875,97 @@ export async function localMaterializeRecurringEntries(now = new Date()): Promis
   entries: JournalEntryDto[];
   cycleKey: string;
 }> {
-  const vault = await loadVault();
-  const payday = vault.budgetSettings.paydayOfMonth;
-  const cycle = getHkBillingCycle(payday, now);
-  const hk = getHkDateParts(now);
+  return runVaultTransaction(async () => {
+    const vault = await loadVault();
+    const payday = vault.budgetSettings.paydayOfMonth;
+    const cycle = getHkBillingCycle(payday, now);
+    const hk = getHkDateParts(now);
+    const startMs = toEpochMs(cycle.startIso);
+    const endMs = toEpochMs(cycle.endExclusiveIso);
 
-  const generated: JournalEntryDto[] = [];
-  const defaultAsset = vault.accounts.find((a) => a.kind === 'asset' && a.isActive);
-  const defaultPay = defaultAsset ?? vault.accounts.find((a) => a.kind === 'liability' && a.isActive);
-  if (!defaultPay) {
-    return { generatedCount: 0, entries: [], cycleKey: cycle.cycleKey };
-  }
-
-  for (const rule of vault.recurringRules) {
-    if (!rule.isActive) continue;
-    if (rule.lastGeneratedCycle === cycle.cycleKey) continue;
-
-    const dueDateKey = resolveBillingCycleDueDateKey(rule.dayOfMonth, cycle);
-    if (!dueDateKey || dueDateKey > hk.dateKey) continue;
-
-    const pattern = normalizeMerchantName(rule.merchantPattern || rule.title);
-    const alreadyPaid = vault.entries.some(
-      (e) =>
-        e.txKind === 'expense' &&
-        e.occurredAt >= cycle.startIso &&
-        e.occurredAt < cycle.endExclusiveIso &&
-        pattern.length > 0 &&
-        normalizeMerchantName(e.merchantName).includes(pattern),
-    );
-    if (alreadyPaid) {
-      rule.lastGeneratedCycle = cycle.cycleKey;
-      continue;
+    const generated: JournalEntryDto[] = [];
+    let dirty = false;
+    const defaultAsset = vault.accounts.find((a) => a.kind === 'asset' && a.isActive);
+    const defaultPay = defaultAsset ?? vault.accounts.find((a) => a.kind === 'liability' && a.isActive);
+    if (!defaultPay) {
+      return { generatedCount: 0, entries: [], cycleKey: cycle.cycleKey };
     }
 
-    const payAcc =
-      (rule.accountId ? vault.accounts.find((a) => a.id === rule.accountId && a.isActive) : null) ??
-      defaultPay;
-    const expAcc =
-      (rule.expenseAccountId ? vault.accounts.find((a) => a.id === rule.expenseAccountId) : null) ??
-      getSystemAccount(vault, 'expense', SYSTEM_UNCAT_NAME);
+    for (const rule of vault.recurringRules) {
+      if (!rule.isActive) continue;
+      if (rule.lastGeneratedCycle === cycle.cycleKey) continue;
 
-    const entryId = nextUuid();
-    const nowIso = now.toISOString();
-    const { lines } = buildEntryLines(vault, entryId, {
-      txKind: 'expense',
-      amountCents: rule.amountCents,
-      accountId: payAcc.id,
-      expenseAccountId: expAcc.id,
-    });
+      const dueDateKey = resolveBillingCycleDueDateKey(rule.dayOfMonth, cycle);
+      if (!dueDateKey || dueDateKey > hk.dateKey) continue;
 
-    const entry: JournalEntryDto = {
-      id: entryId,
-      txKind: 'expense',
-      merchantName: rule.title,
-      amountCents: rule.amountCents,
-      originalCurrency: 'HKD',
-      originalAmountCents: null,
-      fxRate: 1,
-      receiptKey: null,
-      note: `固定帳單自動生成（每月 ${rule.dayOfMonth} 日）`,
-      source: 'manual',
-      status: 'pending_review',
-      isRecurring: true,
-      excludeFromBudget: false,
-      isUserLocked: false,
-      isSplit: false,
-      occurredAt: `${dueDateKey}T09:00:00+08:00`,
-      createdAt: nowIso,
-      tags: [],
-      lines,
-    };
+      const pattern = normalizeMerchantName(rule.merchantPattern || rule.title);
+      const alreadyPaid = vault.entries.some((e) => {
+        if (e.txKind !== 'expense') return false;
+        const ms = toEpochMs(e.occurredAt);
+        return (
+          ms >= startMs &&
+          ms < endMs &&
+          pattern.length > 0 &&
+          normalizeMerchantName(e.merchantName).includes(pattern)
+        );
+      });
+      if (alreadyPaid) {
+        rule.lastGeneratedCycle = cycle.cycleKey;
+        dirty = true;
+        continue;
+      }
 
-    vault.entries.unshift(entry);
-    rule.lastGeneratedCycle = cycle.cycleKey;
-    generated.push(entry);
-  }
+      const payAcc =
+        (rule.accountId ? vault.accounts.find((a) => a.id === rule.accountId && a.isActive) : null) ??
+        defaultPay;
+      const expAcc =
+        (rule.expenseAccountId ? vault.accounts.find((a) => a.id === rule.expenseAccountId) : null) ??
+        getSystemAccount(vault, 'expense', SYSTEM_UNCAT_NAME);
 
-  if (generated.length > 0) {
-    recomputeAllAccountBalances(vault);
-    await saveVault(vault);
-  }
+      const entryId = nextUuid();
+      const nowIso = now.toISOString();
+      const { lines } = buildEntryLines(vault, entryId, {
+        txKind: 'expense',
+        amountCents: rule.amountCents,
+        accountId: payAcc.id,
+        expenseAccountId: expAcc.id,
+      });
 
-  return { generatedCount: generated.length, entries: generated, cycleKey: cycle.cycleKey };
+      const entry: JournalEntryDto = {
+        id: entryId,
+        txKind: 'expense',
+        merchantName: rule.title,
+        amountCents: rule.amountCents,
+        originalCurrency: 'HKD',
+        originalAmountCents: null,
+        fxRate: 1,
+        receiptKey: null,
+        note: `固定帳單自動生成（每月 ${rule.dayOfMonth} 日）`,
+        source: 'manual',
+        status: 'pending_review',
+        isRecurring: true,
+        excludeFromBudget: false,
+        isUserLocked: false,
+        isSplit: false,
+        occurredAt: canonicalizeIsoTimestamp(`${dueDateKey}T09:00:00+08:00`),
+        createdAt: nowIso,
+        tags: [],
+        lines,
+      };
+
+      vault.entries.unshift(entry);
+      rule.lastGeneratedCycle = cycle.cycleKey;
+      generated.push(entry);
+      dirty = true;
+    }
+
+    if (dirty) {
+      if (generated.length > 0) {
+        recomputeAllAccountBalances(vault);
+      }
+      await saveVault(vault);
+    }
+
+    return { generatedCount: generated.length, entries: generated, cycleKey: cycle.cycleKey };
+  });
 }

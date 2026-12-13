@@ -10,6 +10,7 @@
     "cap:sync": "npm run build:native && npx cap sync ios",
     "deploy": "wrangler pages deploy dist --project-name ledgerflow-hk --branch main",
     "preview": "vite preview",
+    "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {

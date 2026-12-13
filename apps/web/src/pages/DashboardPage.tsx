@@ -69,8 +69,11 @@ export function DashboardPage({
     return map;
   }, [summary?.envelopes]);
 
-  // 預設只顯示最新 5 筆交易，讓首頁維持 Apple Wallet 級清爽視野
+  // UX-01: 優先採用後端／本機引擎跨全帳本計算的連續記帳天數，避免超過 100 筆分頁時失真
   const loggingStreakDays = useMemo(() => {
+    if (typeof summary?.loggingStreakDays === 'number') {
+      return summary.loggingStreakDays;
+    }
     const loggedDates = new Set<string>();
     for (const e of recentEntries) {
       if (e.txKind === 'adjustment') continue;
@@ -93,7 +96,7 @@ export function DashboardPage({
       cursorMs -= 86400_000;
     }
     return streak;
-  }, [recentEntries]);
+  }, [recentEntries, summary?.loggingStreakDays]);
 
   const groupedRecent = useMemo(() => {
     const todayKey = summary?.asOfHkDate;

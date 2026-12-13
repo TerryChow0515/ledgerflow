@@ -121,7 +121,71 @@ let activeLedgerIdMemory: string = DEFAULT_LEDGER_ID;
 let ledgersMemory: LedgerBookMeta[] | null = null;
 const memoryVaultByLedger = new Map<string, LedgerVaultData>();
 let cachedVault: LedgerVaultData | null = null;
+let sharedIdbPromise: Promise<IDBDatabase> | null = null;
+let vaultWriteQueue: Promise<unknown> = Promise.resolve();
 const vaultMutatedListeners = new Set<(vault: LedgerVaultData) => void>();
+const ledgerChangedListeners = new Set<(ledgerId: string) => void>();
+const ledgerDeletedListeners = new Set<(ledgerId: string) => void>();
+
+export function onActiveLedgerChanged(cb: (ledgerId: string) => void): () => void {
+  ledgerChangedListeners.add(cb);
+  return () => {
+    ledgerChangedListeners.delete(cb);
+  };
+}
+
+export function onLedgerDeleted(cb: (ledgerId: string) => void): () => void {
+  ledgerDeletedListeners.add(cb);
+  return () => {
+    ledgerDeletedListeners.delete(cb);
+  };
+}
+
+export function mergeLedgerRegistryFromCloud(cloudLedgers: LedgerBookMeta[]): LedgerBookMeta[] {
+  const local = listLedgers();
+  const byId = new Map<string, LedgerBookMeta>();
+  for (const item of local) byId.set(item.id, item);
+  for (const item of cloudLedgers) {
+    if (item && typeof item.id === 'string' && typeof item.name === 'string' && !byId.has(item.id)) {
+      byId.set(item.id, item);
+    }
+  }
+  const merged = Array.from(byId.values());
+  saveLedgerRegistry(merged);
+  return merged;
+}
+
+export function getDriveVaultFilenameForLedger(ledgerId: string): string {
+  return ledgerId === DEFAULT_LEDGER_ID
+    ? 'ledgerflow-vault-v3.json'
+    : `ledgerflow-vault-v3-${ledgerId}.json`;
+}
+
+/**
+ * 序列化所有帳本讀寫異動，避免併發 async 操作覆寫舊狀態（DE-09）。
+ */
+export function runVaultTransaction<T>(fn: () => Promise<T>): Promise<T> {
+  const next = vaultWriteQueue.then(fn, fn);
+  vaultWriteQueue = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
+}
+
+/**
+ * 統一將任意 ISO 字串轉為 UTC 毫秒時間戳，避免 `+08:00` 與 `Z` 字串比較錯位（DE-06）。
+ */
+export function toEpochMs(iso: string): number {
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+export function canonicalizeIsoTimestamp(iso?: string | null): string {
+  if (!iso) return new Date().toISOString();
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
+}
 
 export function listLedgers(): LedgerBookMeta[] {
   if (typeof window !== 'undefined') {
@@ -176,8 +240,7 @@ export function getActiveLedgerMeta(): LedgerBookMeta {
 }
 
 export function getActiveDriveVaultFilename(): string {
-  const id = getActiveLedgerId();
-  return id === DEFAULT_LEDGER_ID ? 'ledgerflow-vault-v3.json' : `ledgerflow-vault-v3-${id}.json`;
+  return getDriveVaultFilenameForLedger(getActiveLedgerId());
 }
 
 export function switchActiveLedger(ledgerId: string): LedgerBookMeta {
@@ -191,6 +254,13 @@ export function switchActiveLedger(ledgerId: string): LedgerBookMeta {
   if (typeof window !== 'undefined') {
     try {
       window.localStorage.setItem(ACTIVE_LEDGER_KEY, target.id);
+    } catch {
+      // ignore
+    }
+  }
+  for (const cb of ledgerChangedListeners) {
+    try {
+      cb(target.id);
     } catch {
       // ignore
     }
@@ -221,11 +291,23 @@ export async function createLedger(
   return meta;
 }
 
-export function renameLedger(ledgerId: string, name: string, icon?: string): LedgerBookMeta {
+export function renameLedger(
+  ledgerId: string,
+  name: string,
+  icon?: string,
+  color?: string,
+): LedgerBookMeta {
   const cleanName = name.trim().slice(0, 40);
   if (!cleanName) throw new Error('帳本名稱不可為空');
   const list = listLedgers().map((l) =>
-    l.id === ledgerId ? { ...l, name: cleanName, icon: icon?.trim() || l.icon } : l,
+    l.id === ledgerId
+      ? {
+          ...l,
+          name: cleanName,
+          icon: icon?.trim() || l.icon,
+          color: color?.trim() || l.color,
+        }
+      : l,
   );
   saveLedgerRegistry(list);
   const updated = list.find((l) => l.id === ledgerId);
@@ -240,27 +322,53 @@ export async function deleteLedger(ledgerId: string): Promise<void> {
   const list = listLedgers();
   const next = list.filter((l) => l.id !== ledgerId);
   if (next.length === 0) throw new Error('最少須保留一本帳本');
+
+  // 先讀取待刪帳本內引用到的收據鍵，稍後清理未被其他帳本引用的收據（DE-08）
+  const deletingVault = await readVaultFromStorage(ledgerId);
+  const candidateReceiptKeys = new Set<string>();
+  if (deletingVault) {
+    for (const e of deletingVault.entries) {
+      if (e.receiptKey) candidateReceiptKeys.add(e.receiptKey);
+    }
+    for (const t of deletingVault.trashedEntries ?? []) {
+      if (t.entry.receiptKey) candidateReceiptKeys.add(t.entry.receiptKey);
+    }
+  }
+
   saveLedgerRegistry(next);
   memoryVaultByLedger.delete(ledgerId);
 
   try {
     const db = await openVaultIdb();
-    try {
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_VAULT, 'readwrite');
-        tx.objectStore(STORE_VAULT).delete(ledgerId);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      });
-    } finally {
-      db.close();
-    }
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_VAULT, 'readwrite');
+      tx.objectStore(STORE_VAULT).delete(ledgerId);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
   } catch {
     // ignore
   }
   if (typeof window !== 'undefined') {
     try {
       window.localStorage.removeItem(`${FALLBACK_LS_PREFIX}${ledgerId}`);
+    } catch {
+      // ignore
+    }
+  }
+
+  if (candidateReceiptKeys.size > 0) {
+    const remainingKeys = await collectAllReferencedReceiptKeysAcrossAllLedgers();
+    for (const key of candidateReceiptKeys) {
+      if (!remainingKeys.has(key)) {
+        await deleteLocalReceipt(key);
+      }
+    }
+  }
+
+  for (const cb of ledgerDeletedListeners) {
+    try {
+      cb(ledgerId);
     } catch {
       // ignore
     }
@@ -413,8 +521,10 @@ export function createStarterVault(now = new Date()): LedgerVaultData {
 }
 
 function openVaultIdb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (sharedIdbPromise) return sharedIdbPromise;
+  sharedIdbPromise = new Promise<IDBDatabase>((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
+      sharedIdbPromise = null;
       reject(new Error('IndexedDB unavailable'));
       return;
     }
@@ -428,74 +538,131 @@ function openVaultIdb(): Promise<IDBDatabase> {
         db.createObjectStore(STORE_RECEIPTS, { keyPath: 'receiptKey' });
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error ?? new Error('無法開啟本機帳本資料庫'));
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => {
+        db.close();
+        sharedIdbPromise = null;
+      };
+      db.onclose = () => {
+        sharedIdbPromise = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      sharedIdbPromise = null;
+      reject(req.error ?? new Error('無法開啟本機帳本資料庫'));
+    };
   });
+  return sharedIdbPromise;
+}
+
+function readFallbackLocalStorageVault(ledgerId: string): LedgerVaultData | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw =
+      window.localStorage.getItem(`${FALLBACK_LS_PREFIX}${ledgerId}`) ??
+      (ledgerId === DEFAULT_LEDGER_ID
+        ? window.localStorage.getItem('ledgerflow-vault-v3-fallback')
+        : null);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as LedgerVaultData;
+    if (parsed && Array.isArray(parsed.accounts)) return parsed;
+  } catch {
+    // ignore
+  }
+  return null;
 }
 
 async function readVaultFromStorage(ledgerId: string): Promise<LedgerVaultData | null> {
+  let idbVault: LedgerVaultData | null = null;
   try {
     const db = await openVaultIdb();
-    try {
-      const result = await new Promise<LedgerVaultData | undefined>((resolve, reject) => {
-        const tx = db.transaction(STORE_VAULT, 'readonly');
-        const req = tx.objectStore(STORE_VAULT).get(ledgerId);
-        req.onsuccess = () => resolve(req.result as LedgerVaultData | undefined);
-        req.onerror = () => reject(req.error);
-      });
-      if (result && Array.isArray(result.accounts)) {
-        return result;
-      }
-    } finally {
-      db.close();
+    const result = await new Promise<LedgerVaultData | undefined>((resolve, reject) => {
+      const tx = db.transaction(STORE_VAULT, 'readonly');
+      const req = tx.objectStore(STORE_VAULT).get(ledgerId);
+      req.onsuccess = () => resolve(req.result as LedgerVaultData | undefined);
+      req.onerror = () => reject(req.error);
+    });
+    if (result && Array.isArray(result.accounts)) {
+      idbVault = result;
     }
   } catch {
     if (memoryVaultByLedger.has(ledgerId)) {
       return memoryVaultByLedger.get(ledgerId) ?? null;
     }
-    if (typeof window !== 'undefined') {
-      try {
-        const raw =
-          window.localStorage.getItem(`${FALLBACK_LS_PREFIX}${ledgerId}`) ??
-          (ledgerId === DEFAULT_LEDGER_ID
-            ? window.localStorage.getItem('ledgerflow-vault-v3-fallback')
-            : null);
-        if (raw) {
-          const parsed = JSON.parse(raw) as LedgerVaultData;
-          if (parsed && Array.isArray(parsed.accounts)) return parsed;
-        }
-      } catch {
-        // ignore
-      }
-    }
   }
-  return null;
+
+  // DE-09: 若 IDB 為空或版本落後於 localStorage 備援，自動復原較新版本，避免以空帳本覆寫資料
+  const lsVault = readFallbackLocalStorageVault(ledgerId);
+  if (idbVault && lsVault) {
+    const lsNewer =
+      (lsVault.revision ?? 0) > (idbVault.revision ?? 0) ||
+      toEpochMs(lsVault.updatedAt) > toEpochMs(idbVault.updatedAt);
+    return lsNewer ? lsVault : idbVault;
+  }
+  return idbVault ?? lsVault ?? memoryVaultByLedger.get(ledgerId) ?? null;
 }
 
 async function writeVaultToStorage(ledgerId: string, vault: LedgerVaultData): Promise<void> {
   memoryVaultByLedger.set(ledgerId, vault);
   try {
     const db = await openVaultIdb();
-    try {
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_VAULT, 'readwrite');
-        tx.objectStore(STORE_VAULT).put(vault, ledgerId);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      });
-      return;
-    } finally {
-      db.close();
-    }
-  } catch {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_VAULT, 'readwrite');
+      tx.objectStore(STORE_VAULT).put(vault, ledgerId);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    return;
+  } catch (idbErr) {
     if (typeof window !== 'undefined') {
       try {
         window.localStorage.setItem(`${FALLBACK_LS_PREFIX}${ledgerId}`, JSON.stringify(vault));
-      } catch {
-        // ignore
+        return;
+      } catch (lsErr) {
+        const isQuota =
+          (lsErr instanceof DOMException && lsErr.name === 'QuotaExceededError') ||
+          (idbErr instanceof DOMException && idbErr.name === 'QuotaExceededError');
+        if (isQuota) {
+          throw new Error(
+            '裝置本機儲存空間已滿，無法寫入帳本。請先清理瀏覽器空間或於設定頁匯出 JSON 備份後再試。',
+          );
+        }
+        throw lsErr;
       }
     }
   }
+}
+
+export async function collectAllReferencedReceiptKeysAcrossAllLedgers(): Promise<Set<string>> {
+  const keys = new Set<string>();
+  const ledgers = listLedgers();
+  const activeId = getActiveLedgerId();
+  for (const book of ledgers) {
+    const v = book.id === activeId && cachedVault ? cachedVault : await readVaultFromStorage(book.id);
+    if (!v) continue;
+    for (const e of v.entries) {
+      if (e.receiptKey) keys.add(e.receiptKey);
+    }
+    for (const t of v.trashedEntries ?? []) {
+      if (t.entry.receiptKey) keys.add(t.entry.receiptKey);
+    }
+  }
+  return keys;
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (ev) => {
+    if (
+      ev.key === ACTIVE_LEDGER_KEY ||
+      ev.key === LEDGERS_REGISTRY_KEY ||
+      (ev.key && ev.key.startsWith(FALLBACK_LS_PREFIX))
+    ) {
+      cachedVault = null;
+      ledgersMemory = null;
+    }
+  });
 }
 
 export function onVaultMutated(cb: (vault: LedgerVaultData) => void): () => void {
@@ -647,32 +814,24 @@ export function ensureEnvelopesForMonth(vault: LedgerVaultData, monthKey: string
 
 export async function putLocalReceipt(record: StoredReceiptRecord): Promise<void> {
   const db = await openVaultIdb();
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_RECEIPTS, 'readwrite');
-      tx.objectStore(STORE_RECEIPTS).put(record);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  } finally {
-    db.close();
-  }
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_RECEIPTS, 'readwrite');
+    tx.objectStore(STORE_RECEIPTS).put(record);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
 }
 
 export async function getLocalReceipt(receiptKey: string): Promise<StoredReceiptRecord | null> {
   try {
     const db = await openVaultIdb();
-    try {
-      const rec = await new Promise<StoredReceiptRecord | undefined>((resolve, reject) => {
-        const tx = db.transaction(STORE_RECEIPTS, 'readonly');
-        const req = tx.objectStore(STORE_RECEIPTS).get(receiptKey);
-        req.onsuccess = () => resolve(req.result as StoredReceiptRecord | undefined);
-        req.onerror = () => reject(req.error);
-      });
-      return rec ?? null;
-    } finally {
-      db.close();
-    }
+    const rec = await new Promise<StoredReceiptRecord | undefined>((resolve, reject) => {
+      const tx = db.transaction(STORE_RECEIPTS, 'readonly');
+      const req = tx.objectStore(STORE_RECEIPTS).get(receiptKey);
+      req.onsuccess = () => resolve(req.result as StoredReceiptRecord | undefined);
+      req.onerror = () => reject(req.error);
+    });
+    return rec ?? null;
   } catch {
     return null;
   }
@@ -681,16 +840,12 @@ export async function getLocalReceipt(receiptKey: string): Promise<StoredReceipt
 export async function listAllLocalReceipts(): Promise<StoredReceiptRecord[]> {
   try {
     const db = await openVaultIdb();
-    try {
-      return await new Promise<StoredReceiptRecord[]>((resolve, reject) => {
-        const tx = db.transaction(STORE_RECEIPTS, 'readonly');
-        const req = tx.objectStore(STORE_RECEIPTS).getAll();
-        req.onsuccess = () => resolve((req.result as StoredReceiptRecord[]) ?? []);
-        req.onerror = () => reject(req.error);
-      });
-    } finally {
-      db.close();
-    }
+    return await new Promise<StoredReceiptRecord[]>((resolve, reject) => {
+      const tx = db.transaction(STORE_RECEIPTS, 'readonly');
+      const req = tx.objectStore(STORE_RECEIPTS).getAll();
+      req.onsuccess = () => resolve((req.result as StoredReceiptRecord[]) ?? []);
+      req.onerror = () => reject(req.error);
+    });
   } catch {
     return [];
   }
@@ -699,17 +854,13 @@ export async function listAllLocalReceipts(): Promise<StoredReceiptRecord[]> {
 export async function deleteLocalReceipt(receiptKey: string): Promise<boolean> {
   try {
     const db = await openVaultIdb();
-    try {
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_RECEIPTS, 'readwrite');
-        tx.objectStore(STORE_RECEIPTS).delete(receiptKey);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      });
-      return true;
-    } finally {
-      db.close();
-    }
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_RECEIPTS, 'readwrite');
+      tx.objectStore(STORE_RECEIPTS).delete(receiptKey);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    return true;
   } catch {
     return false;
   }
@@ -724,12 +875,15 @@ export function buildEnvelopeDtos(
   const accountsById = new Map(vault.accounts.map((a) => [a.id, a]));
   const stored = ensureEnvelopesForMonth(vault, monthKey);
   const envMap = new Map(stored.map((e) => [e.expenseAccountId, e]));
+  const startMs = toEpochMs(cycleStartIso);
+  const endMs = toEpochMs(cycleEndIso);
 
   const spentByCat = new Map<string, number>();
   for (const entry of vault.entries) {
     if (entry.excludeFromBudget) continue;
     if (entry.txKind !== 'expense' && entry.txKind !== 'refund') continue;
-    if (entry.occurredAt < cycleStartIso || entry.occurredAt >= cycleEndIso) continue;
+    const occMs = toEpochMs(entry.occurredAt);
+    if (occMs < startMs || occMs >= endMs) continue;
     for (const line of entry.lines) {
       if (line.accountKind === 'expense') {
         spentByCat.set(line.accountId, (spentByCat.get(line.accountId) ?? 0) + line.deltaCents);

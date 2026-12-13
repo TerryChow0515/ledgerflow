@@ -1,6 +1,8 @@
 import {
+  csvImportCommitSchema,
   DEFAULT_FX_RATES_TO_HKD,
   getHkBillingCycleByOffset,
+  getHkDateKey,
   getHkDateParts,
   jsonRestorePayloadSchema,
   normalizeMerchantName,
@@ -15,16 +17,21 @@ import {
   type JournalEntryDto,
   type OrphanReceiptCleanupResultDto,
 } from '@ledgerflow/shared';
-import { LocalEngineError, localCreateManualBatch } from './vault-core';
+import { deleteReceiptFromGoogleDrive } from '../google-drive';
+import { insertManualIntoVault, LocalEngineError } from './vault-core';
 import {
+  canonicalizeIsoTimestamp,
+  collectAllReferencedReceiptKeysAcrossAllLedgers,
   deleteLocalReceipt,
   listAllLocalReceipts,
   loadVault,
   nextUuid,
   recomputeAllAccountBalances,
   recomputeReservedFundFromSinkingFunds,
+  runVaultTransaction,
   saveVault,
   SYSTEM_UNCAT_NAME,
+  toEpochMs,
   type LedgerVaultData,
 } from './vault-store';
 
@@ -94,7 +101,8 @@ export async function getLocalFxRates(): Promise<FxRatesResponseDto> {
 
 function csvCell(val: string | number | boolean | null | undefined): string {
   const s = val === null || val === undefined ? '' : String(val);
-  const safe = /^[=+\-@]/.test(s) ? `'${s}` : s;
+  // SEC-05: 防範 Excel / Google Sheets 公式注入（包含前導空白、Tab 與 CR）
+  const safe = /^[\s\t\r]*[=+\-@]|^[\t\r]/.test(s) ? `'${s}` : s;
   return `"${safe.replace(/"/g, '""')}"`;
 }
 
@@ -105,17 +113,22 @@ export async function buildLocalExportFile(
 ): Promise<{ filename: string; blob: Blob }> {
   const vault = await loadVault();
   const hk = getHkDateParts();
-  let entries = vault.entries.slice().sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+  let entries = vault.entries
+    .slice()
+    .sort((a, b) => toEpochMs(b.occurredAt) - toEpochMs(a.occurredAt));
 
   if (scope === 'cycle') {
     const cycle = getHkBillingCycleByOffset(vault.budgetSettings.paydayOfMonth, cycleOffset);
-    entries = entries.filter(
-      (e) => e.occurredAt >= cycle.startIso && e.occurredAt < cycle.endExclusiveIso,
-    );
+    const startMs = toEpochMs(cycle.startIso);
+    const endMs = toEpochMs(cycle.endExclusiveIso);
+    entries = entries.filter((e) => {
+      const t = toEpochMs(e.occurredAt);
+      return t >= startMs && t < endMs;
+    });
   }
 
   if (format === 'json') {
-    // 產出與 v1.6 100% 相容的完整備份 JSON（可隨時在任何版本無縫還原）
+    // 產出與 v1.6 100% 相容的完整備份 JSON（附帶回收桶與保養期，可無損還原）
     const entryTags: Array<{ entryId: string; tag: string; createdAt: string }> = [];
     for (const e of entries) {
       for (const tag of e.tags ?? []) {
@@ -139,6 +152,12 @@ export async function buildLocalExportFile(
       entryTags,
       entryCount: entries.length,
       entries,
+      ...(scope === 'all'
+        ? {
+            trashedEntries: vault.trashedEntries ?? [],
+            warranties: vault.warranties ?? {},
+          }
+        : {}),
     };
     const blob = new Blob([JSON.stringify(snapshot, null, 2)], {
       type: 'application/json;charset=utf-8',
@@ -230,6 +249,79 @@ function parseCsvLines(text: string): string[][] {
   return rows;
 }
 
+const MONTH_ABBR_MAP: Record<string, number> = {
+  jan: 1,
+  feb: 2,
+  mar: 3,
+  apr: 4,
+  may: 5,
+  jun: 6,
+  jul: 7,
+  aug: 8,
+  sep: 9,
+  oct: 10,
+  nov: 11,
+  dec: 12,
+};
+
+/**
+ * DE-07: 明確按香港銀行常見日期格式解析為標準 UTC ISO 時間戳：
+ * 支援 DD/MM/YYYY、DD-MM-YYYY、YYYY/MM/DD、YYYY-MM-DD、DD MMM YYYY 以及完整 ISO 時間戳。
+ */
+export function parseCsvDateToUtcIso(rawDate: string): string | null {
+  const s = rawDate.trim();
+  if (!s) return null;
+
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const buildHkIso = (y: number, m: number, d: number, time = '12:00:00'): string | null => {
+    if (y < 1990 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+    const candidate = `${y}-${pad2(m)}-${pad2(d)}T${time}+08:00`;
+    const dt = new Date(candidate);
+    if (Number.isNaN(dt.getTime())) return null;
+    // 確保日期沒有溢位（如 2 月 31 日）
+    const hk = getHkDateParts(dt);
+    if (hk.year !== y || hk.month !== m || hk.day !== d) return null;
+    return dt.toISOString();
+  };
+
+  // 1. 完整 ISO 時間戳 (含 T 與時區)
+  if (/^\d{4}-\d{2}-\d{2}T/.test(s)) {
+    const dt = new Date(s);
+    return Number.isNaN(dt.getTime()) ? null : dt.toISOString();
+  }
+
+  // 2. YYYY-MM-DD 或 YYYY/MM/DD（可選附帶 HH:mm[:ss]）
+  const ymd = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (ymd) {
+    const time = ymd[4] ? `${pad2(Number(ymd[4]))}:${ymd[5]}:${ymd[6] ?? '00'}` : '12:00:00';
+    return buildHkIso(Number(ymd[1]), Number(ymd[2]), Number(ymd[3]), time);
+  }
+
+  // 3. DD/MM/YYYY 或 DD-MM-YYYY（香港銀行月結單最常見，如 HSBC / 恒生 / 中銀 / Citi）
+  const dmy = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (dmy) {
+    const first = Number(dmy[1]);
+    const second = Number(dmy[2]);
+    const year = Number(dmy[3]);
+    const time = dmy[4] ? `${pad2(Number(dmy[4]))}:${dmy[5]}:${dmy[6] ?? '00'}` : '12:00:00';
+    // 優先當 DD/MM/YYYY；若 second > 12 則回退 MM/DD/YYYY
+    const day = second > 12 && first <= 12 ? second : first;
+    const month = second > 12 && first <= 12 ? first : second;
+    return buildHkIso(year, month, day, time);
+  }
+
+  // 4. DD MMM YYYY（如 15 Mar 2026 / 15-Mar-2026）
+  const dMonY = s.match(/^(\d{1,2})[\s-]+([A-Za-z]{3})[A-Za-z]*[\s-]+(\d{4})$/);
+  if (dMonY) {
+    const m = MONTH_ABBR_MAP[dMonY[2]!.toLowerCase()];
+    if (m) return buildHkIso(Number(dMonY[3]), m, Number(dMonY[1]));
+  }
+
+  // 5. 其他可解析日期回退
+  const fallback = new Date(s);
+  return Number.isNaN(fallback.getTime()) ? null : fallback.toISOString();
+}
+
 export async function localPreviewCsvImport(
   payload: CsvImportPreviewInput,
 ): Promise<CsvImportPreviewResponseDto> {
@@ -253,6 +345,9 @@ export async function localPreviewCsvImport(
     throw new LocalEngineError('未能自動識別 CSV 的日期與金額欄位，請確認標題列名稱', 400);
   }
 
+  const targetAccount = vault.accounts.find((a) => a.id === payload.accountId);
+  const isCreditCardAccount = targetAccount?.kind === 'liability';
+
   const uncat = vault.accounts.find((a) => a.kind === 'expense' && a.name === SYSTEM_UNCAT_NAME);
   const byId = new Map(vault.accounts.map((a) => [a.id, a]));
   const activeRules = vault.merchantRules
@@ -266,8 +361,8 @@ export async function localPreviewCsvImport(
   for (let i = 1; i < matrix.length; i++) {
     const cols = matrix[i]!;
     const rawDate = cols[dateCol] ?? '';
-    const parsedDate = new Date(rawDate.replace(/\//g, '-'));
-    if (Number.isNaN(parsedDate.getTime())) {
+    const occurredAt = parseCsvDateToUtcIso(rawDate);
+    if (!occurredAt) {
       skippedCount += 1;
       continue;
     }
@@ -276,7 +371,9 @@ export async function localPreviewCsvImport(
     let txKind: 'expense' | 'income' | 'refund' = 'expense';
 
     if (amtCol >= 0) {
-      const raw = (cols[amtCol] ?? '').replace(/[HK$,\s]/gi, '');
+      const rawCell = (cols[amtCol] ?? '').trim();
+      const hasCrSuffix = /\bCR$/i.test(rawCell);
+      const raw = rawCell.replace(/\bCR$/i, '').replace(/[HK$,\s]/gi, '');
       if (!raw) {
         skippedCount += 1;
         continue;
@@ -292,7 +389,12 @@ export async function localPreviewCsvImport(
         skippedCount += 1;
         continue;
       }
-      txKind = isNeg ? 'expense' : 'income';
+      if (isCreditCardAccount) {
+        // 信用卡月結單：正數為簽帳消費，負數或 CR 後綴為退款／回贈
+        txKind = isNeg || hasCrSuffix ? 'refund' : 'expense';
+      } else {
+        txKind = isNeg ? 'expense' : 'income';
+      }
     } else {
       const rawDebit = debitCol >= 0 ? (cols[debitCol] ?? '').replace(/[HK$,\s-]/gi, '') : '';
       const rawCredit = creditCol >= 0 ? (cols[creditCol] ?? '').replace(/[HK$,\s+]/gi, '') : '';
@@ -302,7 +404,7 @@ export async function localPreviewCsvImport(
           txKind = 'expense';
         } else if (rawCredit) {
           amountCents = parseHkdStringToCents(rawCredit);
-          txKind = 'income';
+          txKind = isCreditCardAccount ? 'refund' : 'income';
         }
       } catch {
         skippedCount += 1;
@@ -321,11 +423,10 @@ export async function localPreviewCsvImport(
     );
     const matchedCatId = matchedRule?.expenseAccountId ?? uncat?.id ?? null;
 
-    const occurredAt = parsedDate.toISOString();
-    const dayKey = occurredAt.slice(0, 10);
+    const dayKey = getHkDateKey(occurredAt);
     const isDuplicate = vault.entries.some(
       (e) =>
-        e.occurredAt.slice(0, 10) === dayKey &&
+        getHkDateKey(e.occurredAt) === dayKey &&
         e.amountCents === amountCents &&
         normalizeMerchantName(e.merchantName) === normMerch,
     );
@@ -350,7 +451,9 @@ export async function localPreviewCsvImport(
     totalParsed: rows.length,
     duplicateCount,
     skippedCount,
-    detectedFormat: '通用香港銀行 / 電子錢包 CSV',
+    detectedFormat: isCreditCardAccount
+      ? '香港信用卡月結單 CSV'
+      : '通用香港銀行 / 電子錢包 CSV',
     rows,
   };
 }
@@ -358,18 +461,44 @@ export async function localPreviewCsvImport(
 export async function localCommitCsvImport(
   payload: CsvImportCommitInput,
 ): Promise<{ importedCount: number; entries: JournalEntryDto[] }> {
-  const entriesToCreate = payload.rows.map((r) => ({
-    txKind: r.txKind,
-    merchantName: r.merchantName,
-    amountCents: r.amountCents,
-    accountId: payload.accountId,
-    expenseAccountId: r.txKind === 'income' ? undefined : (r.expenseAccountId ?? undefined),
-    occurredAt: r.occurredAt,
-    note: r.note ?? 'CSV 批次匯入',
-  }));
+  const parsed = csvImportCommitSchema.safeParse(payload);
+  if (!parsed.success) {
+    throw new LocalEngineError(parsed.error.issues[0]?.message ?? 'CSV 匯入資料無效', 400);
+  }
+  const data = parsed.data;
 
-  const res = await localCreateManualBatch({ entries: entriesToCreate });
-  return { importedCount: res.entries.length, entries: res.entries };
+  // DE-07: 直接在單一事務中寫入最多 500 筆 CSV 交易（不受 manualBatch 10 筆上限限制）
+  return runVaultTransaction(async () => {
+    const vault = await loadVault();
+    const uncat = vault.accounts.find((a) => a.kind === 'expense' && a.name === SYSTEM_UNCAT_NAME);
+    const imported: JournalEntryDto[] = [];
+
+    for (const r of data.rows) {
+      const expenseAccountId =
+        r.txKind === 'income'
+          ? undefined
+          : (r.expenseAccountId ?? uncat?.id ?? undefined);
+      const entry = insertManualIntoVault(
+        vault,
+        {
+          txKind: r.txKind,
+          merchantName: r.merchantName,
+          amountCents: r.amountCents,
+          accountId: data.accountId,
+          expenseAccountId,
+          excludeFromBudget: r.excludeFromBudget ?? false,
+          occurredAt: r.occurredAt,
+          note: r.note ?? 'CSV 批次匯入',
+        },
+        { source: 'csv_import', skipRecompute: true },
+      );
+      imported.push(entry);
+    }
+
+    recomputeAllAccountBalances(vault);
+    await saveVault(vault);
+    return { importedCount: imported.length, entries: imported };
+  });
 }
 
 export async function localPreviewJsonRestore(payload: unknown): Promise<BackupRestorePreviewDto> {
@@ -381,9 +510,19 @@ export async function localPreviewJsonRestore(payload: unknown): Promise<BackupR
     );
   }
   const d = parsed.data;
+  const accountIds = new Set(d.accounts.map((a) => a.id));
+  for (const e of d.entries) {
+    for (const l of e.lines) {
+      if (!accountIds.has(l.accountId)) {
+        throw new LocalEngineError(`備份檔分錄「${e.merchantName}」引用了不存在的帳戶 ID`, 400);
+      }
+    }
+  }
   const vault = await loadVault();
 
-  const dates = d.entries.map((e) => e.occurredAt).sort();
+  const dates = d.entries
+    .map((e) => canonicalizeIsoTimestamp(e.occurredAt))
+    .sort((a, b) => toEpochMs(a) - toEpochMs(b));
   const totalLiquidAssetsCents = d.accounts
     .filter((a) => a.kind === 'asset' && a.isActive)
     .reduce((s, a) => s + a.balanceCents, 0);
@@ -432,127 +571,28 @@ export async function localCommitJsonRestore(
     );
   }
   const d = parsed.data;
-  const current = await loadVault();
   const accountsById = new Map(d.accounts.map((a) => [a.id, a]));
-
-  // 合併 entryTags 與 entry.tags
-  const tagsByEntryId = new Map<string, string[]>();
-  for (const row of d.entryTags) {
-    const list = tagsByEntryId.get(row.entryId) ?? [];
-    list.push(row.tag);
-    tagsByEntryId.set(row.entryId, list);
+  for (const e of d.entries) {
+    for (const l of e.lines) {
+      if (!accountsById.has(l.accountId)) {
+        throw new LocalEngineError(`備份檔分錄「${e.merchantName}」引用了不存在的帳戶 ID，已取消還原`, 400);
+      }
+    }
   }
 
-  const nowIso = new Date().toISOString();
-  const nextVault: LedgerVaultData = {
-    version: '3.0',
-    revision: current.revision + 1,
-    updatedAt: nowIso,
-    budgetSettings: d.budgetSettings
-      ? {
-          paydayOfMonth: d.budgetSettings.paydayOfMonth,
-          monthlySavingsGoalCents: d.budgetSettings.monthlySavingsGoalCents,
-          reservedFundCents: d.budgetSettings.reservedFundCents,
-          updatedAt: d.budgetSettings.updatedAt ?? nowIso,
-        }
-      : {
-          paydayOfMonth: 7,
-          monthlySavingsGoalCents: 0,
-          reservedFundCents: 0,
-          updatedAt: nowIso,
-        },
-    accounts: d.accounts.map((a) => ({
-      id: a.id,
-      name: a.name,
-      kind: a.kind,
-      subType: a.subType,
-      currency: a.currency,
-      icon: a.icon ?? '📌',
-      sortOrder: a.sortOrder,
-      balanceCents: a.balanceCents,
-      isActive: a.isActive,
-      statementDay: a.statementDay ?? null,
-      paymentDueDay: a.paymentDueDay ?? null,
-      createdAt: a.createdAt ?? nowIso,
-    })),
-    envelopes: d.envelopes.map((e) => ({
-      id: e.id ?? nextUuid(),
-      expenseAccountId: e.expenseAccountId,
-      monthKey: e.monthKey,
-      icon: e.icon ?? '📌',
-      allocatedCents: e.allocatedCents,
-      isEssential: e.isEssential,
-    })),
-    merchantRules: d.merchantRules.map((r) => ({
-      id: r.id ?? nextUuid(),
-      keyword: r.keyword,
-      expenseAccountId: r.expenseAccountId,
-      expenseAccountName: accountsById.get(r.expenseAccountId)?.name,
-      priority: r.priority,
-      isActive: r.isActive,
-    })),
-    recurringRules: d.recurringRules.map((r) => ({
-      id: r.id ?? nextUuid(),
-      title: r.title,
-      merchantPattern: r.merchantPattern ?? null,
-      amountCents: r.amountCents,
-      lastAmountCents: r.lastAmountCents ?? null,
-      dayOfMonth: r.dayOfMonth,
-      expenseAccountId: r.expenseAccountId ?? null,
-      accountId: r.accountId ?? null,
-      lastGeneratedCycle: r.lastGeneratedCycle ?? null,
-      isActive: r.isActive,
-    })),
-    quickTemplates: d.quickTemplates.map((t) => ({
-      id: t.id ?? nextUuid(),
-      title: t.title,
-      icon: t.icon,
-      txKind: t.txKind,
-      merchantName: t.merchantName,
-      amountCents: t.amountCents ?? null,
-      accountId: t.accountId ?? null,
-      counterAccountId: t.counterAccountId ?? null,
-      expenseAccountId: t.expenseAccountId ?? null,
-      note: t.note ?? null,
-      excludeFromBudget: t.excludeFromBudget,
-      sortOrder: t.sortOrder,
-      createdAt: t.createdAt ?? nowIso,
-    })),
-    sinkingFunds: d.sinkingFunds.map((f) => ({
-      id: f.id,
-      name: f.name,
-      icon: f.icon,
-      color: f.color,
-      targetAmountCents: f.targetAmountCents,
-      currentAmountCents: f.currentAmountCents,
-      targetDate: f.targetDate ?? null,
-      isActive: f.isActive,
-      sortOrder: f.sortOrder,
-      createdAt: f.createdAt ?? nowIso,
-      updatedAt: f.updatedAt ?? nowIso,
-    })),
-    sinkingFundEvents: d.sinkingFundEvents.map((ev) => ({
-      id: ev.id ?? nextUuid(),
-      fundId: ev.fundId,
-      eventType: ev.eventType,
-      amountCents: ev.amountCents,
-      note: ev.note ?? null,
-      createdAt: ev.createdAt ?? nowIso,
-    })),
-    aaReceivables: d.aaReceivables.map((aa) => ({
-      id: aa.id ?? nextUuid(),
-      sourceEntryId: aa.sourceEntryId ?? null,
-      counterpartyName: aa.counterpartyName,
-      merchantName: aa.merchantName,
-      totalCents: aa.totalCents,
-      settledCents: aa.settledCents,
-      expenseAccountId: aa.expenseAccountId ?? null,
-      status: aa.status,
-      note: aa.note ?? null,
-      createdAt: aa.createdAt ?? nowIso,
-      updatedAt: aa.updatedAt ?? nowIso,
-    })),
-    entries: d.entries.map((e) => {
+  return runVaultTransaction(async () => {
+    const current = await loadVault();
+
+    // 合併 entryTags 與 entry.tags
+    const tagsByEntryId = new Map<string, string[]>();
+    for (const row of d.entryTags) {
+      const list = tagsByEntryId.get(row.entryId) ?? [];
+      list.push(row.tag);
+      tagsByEntryId.set(row.entryId, list);
+    }
+
+    const nowIso = new Date().toISOString();
+    const mapRestoredEntry = (e: (typeof d.entries)[number]): JournalEntryDto => {
       const mergedTags = Array.from(
         new Set([...(e.tags ?? []), ...(tagsByEntryId.get(e.id) ?? [])]),
       );
@@ -572,8 +612,8 @@ export async function localCommitJsonRestore(
         excludeFromBudget: e.excludeFromBudget,
         isUserLocked: e.isUserLocked,
         isSplit: Boolean(e.isSplit),
-        occurredAt: e.occurredAt,
-        createdAt: e.createdAt ?? nowIso,
+        occurredAt: canonicalizeIsoTimestamp(e.occurredAt),
+        createdAt: canonicalizeIsoTimestamp(e.createdAt ?? nowIso),
         tags: mergedTags,
         lines: e.lines.map((l) => {
           const acc = accountsById.get(l.accountId);
@@ -581,45 +621,159 @@ export async function localCommitJsonRestore(
             id: l.id ?? nextUuid(),
             entryId: e.id,
             accountId: l.accountId,
-            accountName: acc?.name ?? '帳戶',
-            accountKind: acc?.kind ?? 'asset',
+            accountName: acc?.name ?? l.accountName ?? '帳戶',
+            accountKind: acc?.kind ?? l.accountKind ?? 'asset',
             side: l.side,
             deltaCents: l.deltaCents,
             note: l.note ?? null,
           };
         }),
       };
-    }),
-    dedupeKeys: {},
-  };
+    };
 
-  recomputeAllAccountBalances(nextVault);
-  recomputeReservedFundFromSinkingFunds(nextVault);
-  await saveVault(nextVault);
+    const nextVault: LedgerVaultData = {
+      version: '3.0',
+      revision: current.revision + 1,
+      updatedAt: nowIso,
+      budgetSettings: d.budgetSettings
+        ? {
+            paydayOfMonth: d.budgetSettings.paydayOfMonth,
+            monthlySavingsGoalCents: d.budgetSettings.monthlySavingsGoalCents,
+            reservedFundCents: d.budgetSettings.reservedFundCents,
+            updatedAt: d.budgetSettings.updatedAt ?? nowIso,
+          }
+        : {
+            paydayOfMonth: 7,
+            monthlySavingsGoalCents: 0,
+            reservedFundCents: 0,
+            updatedAt: nowIso,
+          },
+      accounts: d.accounts.map((a) => ({
+        id: a.id,
+        name: a.name,
+        kind: a.kind,
+        subType: a.subType,
+        currency: a.currency,
+        icon: a.icon ?? '📌',
+        sortOrder: a.sortOrder,
+        balanceCents: a.balanceCents,
+        isActive: a.isActive,
+        statementDay: a.statementDay ?? null,
+        paymentDueDay: a.paymentDueDay ?? null,
+        createdAt: a.createdAt ?? nowIso,
+      })),
+      envelopes: d.envelopes.map((e) => ({
+        id: e.id ?? nextUuid(),
+        expenseAccountId: e.expenseAccountId,
+        monthKey: e.monthKey,
+        icon: e.icon ?? '📌',
+        allocatedCents: e.allocatedCents,
+        isEssential: e.isEssential,
+      })),
+      merchantRules: d.merchantRules.map((r) => ({
+        id: r.id ?? nextUuid(),
+        keyword: r.keyword,
+        expenseAccountId: r.expenseAccountId,
+        expenseAccountName: accountsById.get(r.expenseAccountId)?.name,
+        priority: r.priority,
+        isActive: r.isActive,
+      })),
+      recurringRules: d.recurringRules.map((r) => ({
+        id: r.id ?? nextUuid(),
+        title: r.title,
+        merchantPattern: r.merchantPattern ?? null,
+        amountCents: r.amountCents,
+        lastAmountCents: r.lastAmountCents ?? null,
+        dayOfMonth: r.dayOfMonth,
+        expenseAccountId: r.expenseAccountId ?? null,
+        accountId: r.accountId ?? null,
+        lastGeneratedCycle: r.lastGeneratedCycle ?? null,
+        isActive: r.isActive,
+      })),
+      quickTemplates: d.quickTemplates.map((t) => ({
+        id: t.id ?? nextUuid(),
+        title: t.title,
+        icon: t.icon,
+        txKind: t.txKind,
+        merchantName: t.merchantName,
+        amountCents: t.amountCents ?? null,
+        accountId: t.accountId ?? null,
+        counterAccountId: t.counterAccountId ?? null,
+        expenseAccountId: t.expenseAccountId ?? null,
+        note: t.note ?? null,
+        excludeFromBudget: t.excludeFromBudget,
+        sortOrder: t.sortOrder,
+        createdAt: t.createdAt ?? nowIso,
+      })),
+      sinkingFunds: d.sinkingFunds.map((f) => ({
+        id: f.id,
+        name: f.name,
+        icon: f.icon,
+        color: f.color,
+        targetAmountCents: f.targetAmountCents,
+        currentAmountCents: f.currentAmountCents,
+        targetDate: f.targetDate ?? null,
+        isActive: f.isActive,
+        sortOrder: f.sortOrder,
+        createdAt: f.createdAt ?? nowIso,
+        updatedAt: f.updatedAt ?? nowIso,
+      })),
+      sinkingFundEvents: d.sinkingFundEvents.map((ev) => ({
+        id: ev.id ?? nextUuid(),
+        fundId: ev.fundId,
+        eventType: ev.eventType,
+        amountCents: ev.amountCents,
+        note: ev.note ?? null,
+        createdAt: ev.createdAt ?? nowIso,
+      })),
+      aaReceivables: d.aaReceivables.map((aa) => ({
+        id: aa.id ?? nextUuid(),
+        sourceEntryId: aa.sourceEntryId ?? null,
+        counterpartyName: aa.counterpartyName,
+        merchantName: aa.merchantName,
+        totalCents: aa.totalCents,
+        settledCents: aa.settledCents,
+        expenseAccountId: aa.expenseAccountId ?? null,
+        status: aa.status,
+        note: aa.note ?? null,
+        createdAt: aa.createdAt ?? nowIso,
+        updatedAt: aa.updatedAt ?? nowIso,
+      })),
+      entries: d.entries.map(mapRestoredEntry),
+      dedupeKeys: {},
+      trashedEntries: (d.trashedEntries ?? []).map((t) => ({
+        entry: mapRestoredEntry(t.entry),
+        deletedAt: canonicalizeIsoTimestamp(t.deletedAt),
+      })),
+      warranties: d.warranties ? { ...d.warranties } : {},
+    };
 
-  return {
-    restored: true,
-    counts: {
-      accounts: nextVault.accounts.length,
-      envelopes: nextVault.envelopes.length,
-      merchantRules: nextVault.merchantRules.length,
-      recurringRules: nextVault.recurringRules.length,
-      quickTemplates: nextVault.quickTemplates.length,
-      sinkingFunds: nextVault.sinkingFunds.length,
-      entries: nextVault.entries.length,
-      aaReceivables: nextVault.aaReceivables.length,
-      entryTags: d.entryTags.length,
-    },
-  };
+    recomputeAllAccountBalances(nextVault);
+    recomputeReservedFundFromSinkingFunds(nextVault);
+    await saveVault(nextVault);
+
+    return {
+      restored: true,
+      counts: {
+        accounts: nextVault.accounts.length,
+        envelopes: nextVault.envelopes.length,
+        merchantRules: nextVault.merchantRules.length,
+        recurringRules: nextVault.recurringRules.length,
+        quickTemplates: nextVault.quickTemplates.length,
+        sinkingFunds: nextVault.sinkingFunds.length,
+        entries: nextVault.entries.length,
+        aaReceivables: nextVault.aaReceivables.length,
+        entryTags: d.entryTags.length,
+      },
+    };
+  });
 }
 
 export async function localCleanupOrphanReceipts(options?: {
   dryRun?: boolean;
 }): Promise<OrphanReceiptCleanupResultDto> {
-  const vault = await loadVault();
-  const referenced = new Set(
-    vault.entries.map((e) => e.receiptKey).filter((k): k is string => Boolean(k)),
-  );
+  // DE-08: 跨所有帳本及 30 天回收桶收集仍被引用的收據鍵，避免誤刪其他帳本或可復原交易的收據
+  const referenced = await collectAllReferencedReceiptKeysAcrossAllLedgers();
   const allLocal = await listAllLocalReceipts();
   const orphans = allLocal.filter((r) => !referenced.has(r.receiptKey));
   const deletedKeys: string[] = [];
@@ -627,6 +781,7 @@ export async function localCleanupOrphanReceipts(options?: {
   if (!options?.dryRun) {
     for (const o of orphans) {
       await deleteLocalReceipt(o.receiptKey);
+      void deleteReceiptFromGoogleDrive(o.receiptKey).catch(() => false);
       deletedKeys.push(o.receiptKey);
     }
   }

@@ -107,7 +107,7 @@ export function LedgerDialogs({
 
             <p className="mb-3 text-xs text-[#6E6E73] dark:text-[#98989D]">
               將套用至已選取的 <strong className="text-[#1D1D1F] dark:text-white">{selectedCount}</strong>{' '}
-              筆交易（於單一 SQL Transaction 中原子執行）。
+              筆交易，並即時重算帳戶餘額。
             </p>
 
             {batchDialog.type === 'category' && (
@@ -180,7 +180,7 @@ export function LedgerDialogs({
 
             {batchDialog.type === 'delete' && (
               <div className="mb-4 rounded-xl border border-[#FF3B30]/25 bg-[#FF3B30]/10 p-3 text-xs text-[#FF3B30] dark:border-[#FF453A]/30 dark:bg-[#FF453A]/15 dark:text-[#FF453A]">
-                刪除後將自動重算並原子回滾所有相關帳戶結餘，此操作無法復原。
+                刪除後將移至「最近刪除」（30 天內可隨時還原），並自動重算相關帳戶結餘。
               </div>
             )}
 
@@ -244,7 +244,7 @@ export function LedgerDialogs({
 
             <p className="mb-4 text-[13px] leading-relaxed text-[#6E6E73] dark:text-[#AEAEB2]">
               確定刪除「<strong className="text-[#1D1D1F] dark:text-white">{pendingDeleteEntry.merchantName}</strong>」
-              （<span className="tabular-nums font-semibold">{formatHkd(pendingDeleteEntry.amountCents)}</span>）？系統將自動原子回滾相關帳戶餘額，此操作無法復原。
+              （<span className="tabular-nums font-semibold">{formatHkd(pendingDeleteEntry.amountCents)}</span>）？系統將移至「最近刪除」（保留 30 天，隨時可撤銷或還原）並自動重算帳戶餘額。
             </p>
 
             <div className="grid grid-cols-2 gap-2.5">

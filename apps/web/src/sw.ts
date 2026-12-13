@@ -16,11 +16,21 @@ precacheAndRoute(self.__WB_MANIFEST);
 self.addEventListener('fetch', (event) => {
   if (event.request.mode === 'navigate') {
     event.respondWith(
-      fetch(event.request).catch(async () => {
+      (async () => {
+        const controller = new AbortController();
+        const timer = self.setTimeout(() => controller.abort(), 2500);
+        try {
+          const response = await fetch(event.request, { signal: controller.signal });
+          if (response.ok) return response;
+        } catch {
+          // 逾時或斷網，改回傳離線預快取
+        } finally {
+          self.clearTimeout(timer);
+        }
         const cached = await matchPrecache('/index.html');
         if (cached) return cached;
         return new Response('離線載入失敗，請恢復連線後重試', { status: 503 });
-      }),
+      })(),
     );
   }
 });

@@ -1,6 +1,10 @@
 import { useState } from 'react';
-import { Check, Copy, Play, Smartphone, Zap } from 'lucide-react';
-import { processShortcutAutoEntryUrl } from '../../lib/shortcut-auto-entry';
+import { Check, Copy, Play, RefreshCw, ShieldCheck, Smartphone, Zap } from 'lucide-react';
+import {
+  getOrCreateShortcutToken,
+  processShortcutAutoEntryUrl,
+  regenerateShortcutToken,
+} from '../../lib/shortcut-auto-entry';
 import { triggerHaptic } from '../../lib/native';
 
 export function SettingsShortcutWizardPanel({
@@ -12,6 +16,7 @@ export function SettingsShortcutWizardPanel({
   setError: (msg: string | null) => void;
   onAutoEntryCreated: () => void;
 }) {
+  const [token, setToken] = useState<string>(() => getOrCreateShortcutToken());
   const [copied, setCopied] = useState(false);
   const [testing, setTesting] = useState(false);
 
@@ -20,17 +25,23 @@ export function SettingsShortcutWizardPanel({
       ? window.location.origin
       : 'https://ledgerflow-hk.pages.dev';
 
-  const shortcutTemplateUrl = `${origin}/?auto=1&merchant=商戶名稱&amount=交易金額&card=卡片名稱`;
+  const shortcutTemplateUrl = `${origin}/?auto=1&token=${token}&merchant=商戶名稱&amount=交易金額&card=卡片名稱`;
 
   async function handleCopy() {
     try {
       await navigator.clipboard.writeText(shortcutTemplateUrl);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
-      showToast('已複製 Apple Pay 捷徑網址範本');
+      showToast('已複製含安全權杖的 Apple Pay 捷徑網址範本');
     } catch {
       setError('無法自動複製，請手動長按複製下方網址');
     }
+  }
+
+  function handleRotateToken() {
+    const next = regenerateShortcutToken();
+    setToken(next);
+    showToast('已重設本機捷徑安全權杖，請同步更新 iPhone 捷徑內的網址');
   }
 
   async function handleSimulateTest() {
@@ -38,7 +49,7 @@ export function SettingsShortcutWizardPanel({
     setTesting(true);
     try {
       const res = await processShortcutAutoEntryUrl(
-        `?auto=1&merchant=${encodeURIComponent('7-Eleven (Apple Pay 測試)')}&amount=24.50&card=${encodeURIComponent('信用卡')}&dedupe=test_${Date.now()}`,
+        `?auto=1&token=${encodeURIComponent(token)}&merchant=${encodeURIComponent('7-Eleven (Apple Pay 測試)')}&amount=24.50&card=${encodeURIComponent('信用卡')}&dedupe=test_${Date.now()}`,
       );
       if (res) {
         triggerHaptic('success');
@@ -70,18 +81,36 @@ export function SettingsShortcutWizardPanel({
         </div>
 
         <div className="rounded-2xl bg-[#1C1C1E] p-3 text-[11px] text-[#F2F2F7] dark:bg-black">
-          <div className="mb-1.5 flex items-center justify-between text-[#98989D]">
-            <span>iOS 捷徑「打開 URL」範本</span>
-            <button
-              type="button"
-              onClick={() => void handleCopy()}
-              className="inline-flex items-center gap-1 font-semibold text-[#30D158]"
-            >
-              {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-              {copied ? '已複製' : '複製網址'}
-            </button>
+          <div className="mb-1.5 flex items-center justify-between gap-2 text-[#98989D]">
+            <span>iOS 捷徑「打開 URL」範本（含專屬安全權杖）</span>
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleRotateToken}
+                className="inline-flex items-center gap-1 text-[#98989D] transition hover:text-white"
+                title="重設安全權杖"
+              >
+                <RefreshCw className="h-3 w-3" />
+                重設權杖
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCopy()}
+                className="inline-flex items-center gap-1 font-semibold text-[#30D158]"
+              >
+                {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                {copied ? '已複製' : '複製網址'}
+              </button>
+            </div>
           </div>
           <code className="block break-all font-mono leading-relaxed">{shortcutTemplateUrl}</code>
+        </div>
+
+        <div className="flex items-start gap-2 rounded-xl bg-[#34C759]/10 px-3 py-2 text-[11px] leading-relaxed text-[#248A3D] dark:bg-[#30D158]/16 dark:text-[#30D158]">
+          <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>
+            安全保護：只有包含此裝置專屬 <code className="font-mono">token</code> 的捷徑網址才會自動入帳；若外部連結缺少權杖，智帳通會改為開啟記帳視窗待你確認。
+          </span>
         </div>
 
         <div className="space-y-2 rounded-2xl bg-[#F2F2F7]/85 p-3.5 text-[12px] leading-relaxed text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]">

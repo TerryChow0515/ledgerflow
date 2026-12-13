@@ -23,6 +23,8 @@ export class PdfPasswordRequiredError extends Error {
 
 export interface PdfExtractionResult {
   pageCount: number;
+  parsedPageCount: number;
+  truncated: boolean;
   lines: string[];
   detectedBankHint: string | null;
 }
@@ -192,32 +194,40 @@ export async function extractTextLinesFromPdfFile(
   }
 
   const allLines: string[] = [];
-  const maxPages = Math.min(pdfDoc.numPages, 40);
+  const MAX_PDF_PAGES = 40;
+  const maxPages = Math.min(pdfDoc.numPages, MAX_PDF_PAGES);
+  const truncated = pdfDoc.numPages > MAX_PDF_PAGES;
 
   for (let p = 1; p <= maxPages; p++) {
     const page = await pdfDoc.getPage(p);
     const content = await page.getTextContent();
 
-    const rows: Array<{ y: number; items: Array<{ x: number; text: string }> }> = [];
-
+    // PERF-04: 先收集並按 Y 軸降序排列，單次線性掃描分組為行（O(N log N)），避免大型月結單 O(N²) 卡頓
+    const positioned: Array<{ x: number; y: number; text: string }> = [];
     for (const rawItem of content.items) {
       if (!('str' in rawItem) || typeof rawItem.str !== 'string') continue;
       const text = rawItem.str.trim();
       if (!text) continue;
       const transform = rawItem.transform as number[] | undefined;
-      const x = transform?.[4] ?? 0;
-      const y = transform?.[5] ?? 0;
-
-      let targetRow = rows.find((r) => Math.abs(r.y - y) <= 3.5);
-      if (!targetRow) {
-        targetRow = { y, items: [] };
-        rows.push(targetRow);
-      }
-      targetRow.items.push({ x, text });
+      positioned.push({
+        x: transform?.[4] ?? 0,
+        y: transform?.[5] ?? 0,
+        text,
+      });
     }
 
     // PDF Y 軸由下往上，故 Y 越大代表越靠頁頂
-    rows.sort((a, b) => b.y - a.y);
+    positioned.sort((a, b) => b.y - a.y);
+
+    const rows: Array<{ y: number; items: Array<{ x: number; text: string }> }> = [];
+    for (const item of positioned) {
+      const lastRow = rows[rows.length - 1];
+      if (lastRow && Math.abs(lastRow.y - item.y) <= 3.5) {
+        lastRow.items.push({ x: item.x, text: item.text });
+      } else {
+        rows.push({ y: item.y, items: [{ x: item.x, text: item.text }] });
+      }
+    }
 
     for (const row of rows) {
       row.items.sort((a, b) => a.x - b.x);
@@ -235,6 +245,8 @@ export async function extractTextLinesFromPdfFile(
 
   return {
     pageCount: pdfDoc.numPages,
+    parsedPageCount: maxPages,
+    truncated,
     lines: allLines,
     detectedBankHint,
   };
@@ -374,10 +386,10 @@ function guessCategoryForStatementMerchant(
   const norm = normalizeMerchantName(merchant);
   const activeExpense = expenseAccounts.filter((a) => a.kind === 'expense' && a.isActive);
 
-  // 1. 用戶自訂商戶規則優先
+  // 1. 用戶自訂商戶規則優先（priority 數字愈小愈優先）
   const matchedRule = merchantRules
     .filter((r) => r.isActive)
-    .sort((a, b) => b.priority - a.priority)
+    .sort((a, b) => a.priority - b.priority)
     .find((r) => {
       const kw = normalizeMerchantName(r.keyword);
       return kw.length > 0 && norm.includes(kw);

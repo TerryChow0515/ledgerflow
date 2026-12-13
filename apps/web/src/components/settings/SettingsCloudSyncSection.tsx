@@ -17,6 +17,7 @@ import {
   disableAppLock,
   enableAppLockPin,
   readAppLockSync,
+  verifyAppLockPin,
   type AppLockConfig,
 } from '../../lib/app-lock';
 import {
@@ -24,6 +25,7 @@ import {
   readByokAiSettingsSync,
   saveByokAiSettings,
   testByokAiConnection,
+  validateByokAiBaseUrl,
   type ByokAiProvider,
 } from '../../lib/byok-ai';
 import {
@@ -36,7 +38,11 @@ import {
   syncWithGoogleDrive,
   type DriveSyncSnapshot,
 } from '../../lib/google-drive';
-import { checkNativeBiometricAvailability, triggerHaptic } from '../../lib/native';
+import {
+  checkNativeBiometricAvailability,
+  triggerHaptic,
+  verifyNativeBiometric,
+} from '../../lib/native';
 
 interface SettingsCloudSyncSectionProps {
   showToast: (msg: string) => void;
@@ -79,6 +85,9 @@ export function SettingsCloudSyncSection({
   const [pinConfirm, setPinConfirm] = useState('');
   const [preferBio, setPreferBio] = useState(true);
   const [showPinSetup, setShowPinSetup] = useState(false);
+  const [showDisableConfirm, setShowDisableConfirm] = useState(false);
+  const [disablePinInput, setDisablePinInput] = useState('');
+  const [disableBusy, setDisableBusy] = useState(false);
 
   useEffect(() => {
     const unsub = subscribeDriveSync(setDriveSnap);
@@ -156,15 +165,21 @@ export function SettingsCloudSyncSection({
       return;
     }
     const preset = BYOK_PROVIDER_PRESETS[aiProvider];
-    await saveByokAiSettings({
-      provider: aiProvider,
-      apiKey: trimmedKey,
-      model: aiModel.trim() || preset.defaultModel,
-      baseUrl: aiBaseUrl.trim() || preset.defaultBaseUrl,
-    });
-    setAiConfigured(true);
-    triggerHaptic('success');
-    showToast('已在本機安全儲存個人 AI 金鑰（可立即使用粵語助手與收據 OCR）');
+    try {
+      const safeBaseUrl = validateByokAiBaseUrl(aiBaseUrl.trim() || preset.defaultBaseUrl);
+      await saveByokAiSettings({
+        provider: aiProvider,
+        apiKey: trimmedKey,
+        model: aiModel.trim() || preset.defaultModel,
+        baseUrl: safeBaseUrl,
+      });
+      setAiBaseUrl(safeBaseUrl);
+      setAiConfigured(true);
+      triggerHaptic('success');
+      showToast('已在本機安全儲存個人 AI 金鑰（可立即使用粵語助手與收據 OCR）');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '儲存 AI 設定失敗');
+    }
   }
 
   async function handleTestAi() {
@@ -177,11 +192,12 @@ export function SettingsCloudSyncSection({
     const preset = BYOK_PROVIDER_PRESETS[aiProvider];
     setAiTesting(true);
     try {
+      const safeBaseUrl = validateByokAiBaseUrl(aiBaseUrl.trim() || preset.defaultBaseUrl);
       const reply = await testByokAiConnection({
         provider: aiProvider,
         apiKey: trimmedKey,
         model: aiModel.trim() || preset.defaultModel,
-        baseUrl: aiBaseUrl.trim() || preset.defaultBaseUrl,
+        baseUrl: safeBaseUrl,
       });
       triggerHaptic('success');
       showToast(`AI 測試成功：${reply}`);
@@ -224,11 +240,46 @@ export function SettingsCloudSyncSection({
     }
   }
 
-  async function handleDisableLock() {
-    await disableAppLock();
-    setLockCfg(null);
-    onAppLockChanged?.(null);
-    showToast('已關閉 App 安全密碼鎖');
+  async function handleRequestDisableLock() {
+    setError(null);
+    if (!lockCfg?.enabled) return;
+    if (biometricLabel && lockCfg.preferBiometric) {
+      const bioOk = await verifyNativeBiometric('驗證身份以關閉智帳通安全密碼鎖');
+      if (bioOk) {
+        await disableAppLock();
+        setLockCfg(null);
+        setShowDisableConfirm(false);
+        setDisablePinInput('');
+        onAppLockChanged?.(null);
+        showToast('已關閉 App 安全密碼鎖');
+        return;
+      }
+    }
+    setShowDisableConfirm((v) => !v);
+    setDisablePinInput('');
+  }
+
+  async function handleConfirmDisableLock(e: React.FormEvent) {
+    e.preventDefault();
+    if (!lockCfg?.enabled) return;
+    setError(null);
+    setDisableBusy(true);
+    try {
+      const ok = await verifyAppLockPin(disablePinInput, lockCfg);
+      if (!ok) {
+        setError('目前密碼不正確，未能關閉安全密碼鎖');
+        setDisablePinInput('');
+        return;
+      }
+      await disableAppLock();
+      setLockCfg(null);
+      setShowDisableConfirm(false);
+      setDisablePinInput('');
+      onAppLockChanged?.(null);
+      showToast('已關閉 App 安全密碼鎖');
+    } finally {
+      setDisableBusy(false);
+    }
   }
 
   const syncStatusLabel = (() => {
@@ -330,7 +381,7 @@ export function SettingsCloudSyncSection({
                 type="button"
                 disabled={driveBusy || driveSnap.status === 'syncing'}
                 onClick={() => void handleManualSync(false)}
-                className="inline-flex items-center justify-center gap-1.5 rounded-[12px] bg-[#007AFF] py-2.5 text-[12px] font-semibold text-white transition active:opacity-80 disabled:opacity-50 dark:bg-[#0A84FF]"
+                className="lf-accent-bg inline-flex items-center justify-center gap-1.5 rounded-[12px] py-2.5 text-[12px] font-semibold transition active:opacity-80 disabled:opacity-50"
               >
                 <RefreshCw
                   className={`h-3.5 w-3.5 ${driveBusy || driveSnap.status === 'syncing' ? 'animate-spin' : ''}`}
@@ -371,7 +422,7 @@ export function SettingsCloudSyncSection({
                 type="button"
                 disabled={driveBusy}
                 onClick={() => void handleGoogleSignIn()}
-                className="flex-1 rounded-[12px] bg-[#007AFF] py-2.5 text-[13px] font-semibold text-white transition active:opacity-80 disabled:opacity-50 dark:bg-[#0A84FF]"
+                className="lf-accent-bg flex-1 rounded-[12px] py-2.5 text-[13px] font-semibold transition active:opacity-80 disabled:opacity-50"
               >
                 {driveBusy ? '連接 Google 中...' : '登入 Google 啟用跨裝置同步'}
               </button>
@@ -441,6 +492,9 @@ export function SettingsCloudSyncSection({
 
           <p className="rounded-xl bg-[#F2F2F7]/85 px-3 py-2 text-[11px] leading-relaxed text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]">
             {BYOK_PROVIDER_PRESETS[aiProvider].hint}
+            <span className="mt-1 block opacity-85">
+              私隱提示：僅於你主動提問 AI 助手、掃描收據或選用 AI 讀 PDF 時，瀏覽器會經 HTTPS 直接傳送必要摘要與最近 20 筆紀錄予你所選的供應商。
+            </span>
           </p>
 
           <div className="space-y-2">
@@ -497,7 +551,7 @@ export function SettingsCloudSyncSection({
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
             <button
               type="submit"
-              className="flex-1 rounded-[12px] bg-[#007AFF] py-2 text-[12px] font-semibold text-white transition active:opacity-80 dark:bg-[#0A84FF]"
+              className="lf-accent-bg flex-1 rounded-[12px] py-2 text-[12px] font-semibold transition active:opacity-80"
             >
               儲存 AI 金鑰
             </button>
@@ -552,29 +606,58 @@ export function SettingsCloudSyncSection({
                 <button
                   type="button"
                   onClick={onLockNow}
-                  className="rounded-full bg-[#007AFF]/12 px-2.5 py-1 text-[11px] font-semibold text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#0A84FF]"
+                  className="lf-accent-soft rounded-full px-2.5 py-1 text-[11px] font-semibold"
                 >
                   立即鎖定
                 </button>
               )}
               <button
                 type="button"
-                onClick={() => void handleDisableLock()}
+                onClick={() => void handleRequestDisableLock()}
                 className="rounded-full bg-[#FF3B30]/12 px-2.5 py-1 text-[11px] font-semibold text-[#FF3B30] dark:bg-[#FF453A]/18 dark:text-[#FF453A]"
               >
-                關閉
+                {showDisableConfirm ? '取消' : '關閉'}
               </button>
             </div>
           ) : (
             <button
               type="button"
               onClick={() => setShowPinSetup((v) => !v)}
-              className="shrink-0 rounded-full bg-[#007AFF]/12 px-3 py-1.5 text-[12px] font-semibold text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#0A84FF]"
+              className="lf-accent-soft shrink-0 rounded-full px-3 py-1.5 text-[12px] font-semibold"
             >
               {showPinSetup ? '取消' : '設定密碼鎖'}
             </button>
           )}
         </div>
+
+        {showDisableConfirm && lockCfg?.enabled && (
+          <form
+            onSubmit={(e) => void handleConfirmDisableLock(e)}
+            className="space-y-2 rounded-2xl bg-[#FF3B30]/8 p-3 animate-fade-in dark:bg-[#FF453A]/12"
+          >
+            <p className="text-[11px] font-semibold text-[#FF3B30] dark:text-[#FF453A]">
+              請先輸入目前安全密碼以確認關閉密碼鎖：
+            </p>
+            <div className="flex items-center gap-2">
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                value={disablePinInput}
+                onChange={(e) => setDisablePinInput(e.target.value.replace(/\D/g, ''))}
+                placeholder="輸入目前 4–6 位密碼"
+                className="min-w-0 flex-1 rounded-xl border border-black/[0.08] bg-white px-3 py-1.5 text-[13px] text-[#1D1D1F] outline-none dark:border-white/[0.1] dark:bg-[#1C1C1E] dark:text-white"
+              />
+              <button
+                type="submit"
+                disabled={disableBusy || disablePinInput.length < 4}
+                className="shrink-0 rounded-xl bg-[#FF3B30] px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-45 dark:bg-[#FF453A]"
+              >
+                {disableBusy ? '驗證中...' : '確認關閉'}
+              </button>
+            </div>
+          </form>
+        )}
 
         {showPinSetup && !lockCfg?.enabled && (
           <form
@@ -613,7 +696,7 @@ export function SettingsCloudSyncSection({
             )}
             <button
               type="submit"
-              className="flex w-full items-center justify-center gap-1 rounded-xl bg-[#007AFF] py-2 text-[13px] font-semibold text-white dark:bg-[#0A84FF]"
+              className="lf-accent-bg flex w-full items-center justify-center gap-1 rounded-xl py-2 text-[13px] font-semibold"
             >
               <ShieldCheck className="h-3.5 w-3.5" />
               儲存並啟用安全鎖

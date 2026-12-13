@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Delete, Fingerprint, Lock, ShieldCheck } from 'lucide-react';
-import { verifyAppLockPin, type AppLockConfig } from '../lib/app-lock';
+import {
+  clearFailedPinAttempts,
+  readAppLockRateLimitState,
+  verifyAppLockPin,
+  type AppLockConfig,
+} from '../lib/app-lock';
 import {
   checkNativeBiometricAvailability,
   triggerHaptic,
@@ -17,8 +22,26 @@ const KEYPAD_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'
 export function AppLockOverlay({ config, onUnlocked }: AppLockOverlayProps) {
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [verifying, setVerifying] = useState(false);
   const [biometricLabel, setBiometricLabel] = useState<string | null>(null);
   const [checkingBio, setCheckingBio] = useState(false);
+  const [lockoutSecLeft, setLockoutSecLeft] = useState<number>(() => {
+    const rl = readAppLockRateLimitState();
+    return rl.lockedUntilMs > Date.now() ? Math.ceil((rl.lockedUntilMs - Date.now()) / 1000) : 0;
+  });
+
+  useEffect(() => {
+    if (lockoutSecLeft <= 0) return;
+    const timer = window.setInterval(() => {
+      const rl = readAppLockRateLimitState();
+      const left = rl.lockedUntilMs > Date.now() ? Math.ceil((rl.lockedUntilMs - Date.now()) / 1000) : 0;
+      setLockoutSecLeft(left);
+      if (left <= 0) {
+        setError(null);
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [lockoutSecLeft]);
 
   async function tryBiometric() {
     setCheckingBio(true);
@@ -26,6 +49,7 @@ export function AppLockOverlay({ config, onUnlocked }: AppLockOverlayProps) {
     const ok = await verifyNativeBiometric('解鎖智帳通 LedgerFlow 帳本');
     setCheckingBio(false);
     if (ok) {
+      clearFailedPinAttempts();
       onUnlocked();
     }
   }
@@ -47,49 +71,48 @@ export function AppLockOverlay({ config, onUnlocked }: AppLockOverlayProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function handleDigit(digit: string) {
+  function handleDigit(digit: string) {
+    if (lockoutSecLeft > 0 || verifying) return;
     triggerHaptic('light');
     setError(null);
-    const next = (pin + digit).slice(0, 6);
-    setPin(next);
+    setPin((prev) => (prev + digit).slice(0, 6));
+  }
 
-    if (next.length >= 4) {
-      const ok = await verifyAppLockPin(next, config);
+  async function handleManualVerify() {
+    if (pin.length < 4 || lockoutSecLeft > 0 || verifying) return;
+    setVerifying(true);
+    setError(null);
+    try {
+      const ok = await verifyAppLockPin(pin, config);
       if (ok) {
         triggerHaptic('success');
         onUnlocked();
         return;
       }
-      if (next.length === 6) {
-        triggerHaptic('warning');
-        setError('密碼不正確，請重新輸入');
-        setPin('');
-      }
-    }
-  }
-
-  async function handleManualVerify() {
-    if (pin.length < 4) return;
-    const ok = await verifyAppLockPin(pin, config);
-    if (ok) {
-      triggerHaptic('success');
-      onUnlocked();
-    } else {
       triggerHaptic('warning');
-      setError('密碼不正確，請重新輸入');
       setPin('');
+      const rl = readAppLockRateLimitState();
+      if (rl.lockedUntilMs > Date.now()) {
+        const secs = Math.ceil((rl.lockedUntilMs - Date.now()) / 1000);
+        setLockoutSecLeft(secs);
+        setError(`嘗試次數過多，請於 ${secs} 秒後重試`);
+      } else {
+        setError('密碼不正確，請重新輸入');
+      }
+    } finally {
+      setVerifying(false);
     }
   }
 
   return (
     <div className="fixed inset-0 z-70 flex flex-col items-center justify-between bg-[#F2F2F7] px-6 py-12 text-[#1D1D1F] safe-top safe-bottom dark:bg-black dark:text-white">
       <div className="mt-6 flex flex-col items-center text-center">
-        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#007AFF]/12 text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#0A84FF]">
+        <div className="lf-accent-soft flex h-14 w-14 items-center justify-center rounded-2xl">
           <Lock className="h-7 w-7" />
         </div>
         <h1 className="mt-4 text-[22px] font-bold tracking-tight">智帳通已鎖定</h1>
         <p className="mt-1 text-[13px] text-[#8E8E93]">
-          {biometricLabel ? `使用 ${biometricLabel} 或輸入安全密碼解鎖` : '輸入安全密碼以檢視帳務'}
+          {biometricLabel ? `使用 ${biometricLabel} 或輸入安全密碼解鎖` : '輸入 4–6 位安全密碼並點擊確認解鎖'}
         </p>
 
         {/* PIN 點陣指示器 */}
@@ -99,7 +122,7 @@ export function AppLockOverlay({ config, onUnlocked }: AppLockOverlayProps) {
               key={idx}
               className={`h-3.5 w-3.5 rounded-full transition-all ${
                 idx < pin.length
-                  ? 'scale-110 bg-[#007AFF] dark:bg-[#0A84FF]'
+                  ? 'scale-110 lf-accent-bg'
                   : idx < 4
                     ? 'border border-[#8E8E93]/50 bg-transparent'
                     : 'border border-dashed border-[#8E8E93]/30 bg-transparent'
@@ -108,9 +131,9 @@ export function AppLockOverlay({ config, onUnlocked }: AppLockOverlayProps) {
           ))}
         </div>
 
-        {error && (
+        {(error || lockoutSecLeft > 0) && (
           <p className="mt-3 text-[12px] font-semibold text-[#FF3B30] dark:text-[#FF453A]">
-            {error}
+            {lockoutSecLeft > 0 ? `嘗試次數過多，請於 ${lockoutSecLeft} 秒後重試` : error}
           </p>
         )}
       </div>
@@ -126,7 +149,7 @@ export function AppLockOverlay({ config, onUnlocked }: AppLockOverlayProps) {
                   type="button"
                   disabled={checkingBio}
                   onClick={() => void tryBiometric()}
-                  className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#007AFF]/12 text-[#007AFF] transition active:scale-95 dark:bg-[#0A84FF]/20 dark:text-[#0A84FF]"
+                  className="lf-accent-soft mx-auto flex h-16 w-16 items-center justify-center rounded-full transition active:scale-95"
                   aria-label={`使用 ${biometricLabel} 解鎖`}
                 >
                   <Fingerprint className="h-7 w-7" />
@@ -140,11 +163,12 @@ export function AppLockOverlay({ config, onUnlocked }: AppLockOverlayProps) {
                 <button
                   key={idx}
                   type="button"
+                  disabled={lockoutSecLeft > 0 || verifying}
                   onClick={() => {
                     triggerHaptic('light');
                     setPin((p) => p.slice(0, -1));
                   }}
-                  className="mx-auto flex h-16 w-16 items-center justify-center rounded-full text-[#6E6E73] transition active:scale-95 dark:text-[#98989D]"
+                  className="mx-auto flex h-16 w-16 items-center justify-center rounded-full text-[#6E6E73] transition active:scale-95 disabled:opacity-40 dark:text-[#98989D]"
                   aria-label="刪除一位數"
                 >
                   <Delete className="h-6 w-6" />
@@ -155,8 +179,9 @@ export function AppLockOverlay({ config, onUnlocked }: AppLockOverlayProps) {
               <button
                 key={key}
                 type="button"
-                onClick={() => void handleDigit(key)}
-                className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-white text-[24px] font-semibold tabular-nums shadow-[0_1px_3px_rgba(0,0,0,0.06)] transition active:scale-95 active:bg-[#E5E5EA] dark:bg-[#1C1C1E] dark:active:bg-[#2C2C2E]"
+                disabled={lockoutSecLeft > 0 || verifying}
+                onClick={() => handleDigit(key)}
+                className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-white text-[24px] font-semibold tabular-nums shadow-[0_1px_3px_rgba(0,0,0,0.06)] transition active:scale-95 active:bg-[#E5E5EA] disabled:opacity-40 dark:bg-[#1C1C1E] dark:active:bg-[#2C2C2E]"
               >
                 {key}
               </button>
@@ -164,16 +189,15 @@ export function AppLockOverlay({ config, onUnlocked }: AppLockOverlayProps) {
           })}
         </div>
 
-        {pin.length >= 4 && (
-          <button
-            type="button"
-            onClick={() => void handleManualVerify()}
-            className="flex w-full items-center justify-center gap-1.5 rounded-2xl bg-[#007AFF] py-3 text-[15px] font-semibold text-white transition active:opacity-80 dark:bg-[#0A84FF]"
-          >
-            <ShieldCheck className="h-4 w-4" />
-            確認解鎖
-          </button>
-        )}
+        <button
+          type="button"
+          disabled={pin.length < 4 || lockoutSecLeft > 0 || verifying}
+          onClick={() => void handleManualVerify()}
+          className="lf-accent-bg flex w-full items-center justify-center gap-1.5 rounded-2xl py-3 text-[15px] font-semibold transition active:opacity-80 disabled:opacity-40"
+        >
+          <ShieldCheck className="h-4 w-4" />
+          {verifying ? '驗證中...' : '確認解鎖'}
+        </button>
       </div>
     </div>
   );

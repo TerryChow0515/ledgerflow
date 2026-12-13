@@ -127,7 +127,11 @@ export interface JournalEntryDto {
   lines: JournalLineDto[];
 }
 
-export type AlertType = 'POSSIBLE_DUPLICATE' | 'SUBSCRIPTION_HIKE' | 'CREDIT_CARD_DUE';
+export type AlertType =
+  | 'POSSIBLE_DUPLICATE'
+  | 'SUBSCRIPTION_HIKE'
+  | 'CREDIT_CARD_DUE'
+  | 'WARRANTY_EXPIRING';
 
 export interface DashboardAlertDto {
   id: string;
@@ -230,6 +234,10 @@ export interface DashboardSummaryDto {
     openCount: number;
     totalPendingCents: number;
   };
+  /** 全帳本連續記帳天數（不受列表分頁 100 筆上限影響） */
+  loggingStreakDays?: number;
+  /** 本週期每日淨支出（港幣分），供熱力圖精準顯示 */
+  cycleDailySpendCents?: Record<string, number>;
 }
 
 export interface LedgerResponseDto {

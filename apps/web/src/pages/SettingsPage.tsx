@@ -14,7 +14,7 @@ import {
   Trash2,
   Zap,
 } from 'lucide-react';
-import { formatHkd, type QuickTemplateDto, type SettingsResponseDto } from '@ledgerflow/shared';
+import type { QuickTemplateDto, SettingsResponseDto } from '@ledgerflow/shared';
 import type { RefreshScope } from '../lib/api';
 import type { AppLockConfig } from '../lib/app-lock';
 import {
@@ -22,12 +22,14 @@ import {
   localListTrashedEntries,
 } from '../lib/local-engine/vault-core';
 import { getActiveLedgerMeta, listLedgers } from '../lib/local-engine/vault-store';
+import { displayHkd } from '../lib/privacy';
 import {
   ACCENT_THEMES,
   applyAccentTheme,
   applyThemeMode,
   getSavedAccentTheme,
   getSavedThemeMode,
+  isDarkModeActive,
   type AccentTheme,
   type ThemeMode,
 } from '../lib/theme';
@@ -50,6 +52,7 @@ export type SettingsSubView =
   | 'ledgers'
   | 'categories'
   | 'budget'
+  | 'backup'
   | 'recurring'
   | 'rules'
   | 'shortcut'
@@ -60,6 +63,7 @@ interface SettingsPageProps {
   settings: SettingsResponseDto | null;
   templates?: QuickTemplateDto[];
   loading: boolean;
+  hideAmounts?: boolean;
   initialSubView?: SettingsSubView;
   onSubViewConsumed?: () => void;
   onUpdated: (scope?: RefreshScope) => void;
@@ -78,7 +82,8 @@ interface SettingsPageProps {
 const SUBVIEW_TITLES: Record<Exclude<SettingsSubView, 'hub'>, string> = {
   ledgers: '帳本管理',
   categories: '支出分類與排序',
-  budget: '出糧週期、預算與備份',
+  budget: '出糧週期與預算',
+  backup: '匯入、匯出與資料備份',
   recurring: '固定開支與訂閱',
   rules: '商戶自動歸類規則',
   shortcut: 'Apple Pay 捷徑自動記帳',
@@ -90,6 +95,7 @@ export function SettingsPage({
   settings,
   templates = [],
   loading,
+  hideAmounts = false,
   initialSubView,
   onSubViewConsumed,
   onUpdated,
@@ -197,7 +203,7 @@ export function SettingsPage({
     {
       key: 'budget',
       title: '預算與週期',
-      subtitle: `${settings.budgetSettings.paydayOfMonth}號 · ${formatHkd(totalBudgetCents)}`,
+      subtitle: `${settings.budgetSettings.paydayOfMonth}號 · ${displayHkd(totalBudgetCents, hideAmounts)}`,
       icon: CalendarClock,
       iconBg: 'bg-[#34C759]/14 text-[#248A3D] dark:bg-[#30D158]/22 dark:text-[#30D158]',
       onClick: () => setSubView('budget'),
@@ -246,7 +252,7 @@ export function SettingsPage({
       subtitle: 'PDF 月結單 / CSV / JSON',
       icon: Download,
       iconBg: 'bg-[#5AC8FA]/18 text-[#007AFF] dark:bg-[#64D2FF]/20 dark:text-[#64D2FF]',
-      onClick: () => setSubView('budget'),
+      onClick: () => setSubView('backup'),
     },
     {
       key: 'trash',
@@ -365,6 +371,7 @@ export function SettingsPage({
             <div className="grid grid-cols-5 gap-2">
               {ACCENT_THEMES.map((preset) => {
                 const selected = accentTheme === preset.id;
+                const darkActive = isDarkModeActive(themeMode);
                 return (
                   <button
                     key={preset.id}
@@ -378,7 +385,7 @@ export function SettingsPage({
                           ? 'ring-2 ring-[#1D1D1F] ring-offset-2 dark:ring-white dark:ring-offset-[#1C1C1E]'
                           : 'opacity-85'
                       }`}
-                      style={{ backgroundColor: preset.swatch }}
+                      style={{ backgroundColor: darkActive ? preset.darkSwatch : preset.swatch }}
                     >
                       {selected && <span className="h-2.5 w-2.5 rounded-full bg-white" />}
                     </span>
@@ -431,7 +438,7 @@ export function SettingsPage({
 
           {/* 版本與公開私隱／條款連結（符合 Google OAuth 驗證規範） */}
           <div className="space-y-1 pb-2 text-center text-[11px] text-[#8E8E93]">
-            <p>智帳通 LedgerFlow v3.3 · 零伺服器本機優先版</p>
+            <p>智帳通 LedgerFlow v3.5 · 零伺服器本機優先版</p>
             <p className="flex items-center justify-center gap-3">
               <a
                 href="/privacy.html"
@@ -466,8 +473,9 @@ export function SettingsPage({
         />
       )}
 
-      {subView === 'budget' && (
+      {(subView === 'budget' || subView === 'backup') && (
         <SettingsGeneralTab
+          section={subView}
           settings={settings}
           templates={templates}
           saving={saving}
@@ -480,9 +488,6 @@ export function SettingsPage({
           onOpenPdfImport={onOpenPdfImport}
           onOpenJsonRestore={() => setJsonRestoreOpen(true)}
           onOpenOnboarding={onOpenOnboarding}
-          onAppLockChanged={onAppLockChanged}
-          onLockNow={onLockNow}
-          onCloudPulled={onCloudPulled}
         />
       )}
 

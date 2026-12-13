@@ -8,7 +8,7 @@ import {
 } from '@ledgerflow/shared';
 import { nativePrefs } from './native';
 import { computeLocalAnalytics, computeLocalDashboardSummary } from './local-engine/vault-analytics';
-import { getLocalReceipt, loadVault, SYSTEM_UNCAT_NAME } from './local-engine/vault-store';
+import { getLocalReceipt, loadVault, SYSTEM_UNCAT_NAME, toEpochMs } from './local-engine/vault-store';
 
 export type ByokAiProvider = 'gemini' | 'openrouter' | 'custom';
 
@@ -77,12 +77,33 @@ export async function hydrateByokAiSettings(): Promise<ByokAiSettings | null> {
   return readByokAiSettingsSync();
 }
 
+export function validateByokAiBaseUrl(baseUrl: string): string {
+  const clean = baseUrl.trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(clean);
+  } catch {
+    throw new Error('無效的 AI Base URL，請輸入完整 https:// 網址');
+  }
+  const isLocalDev =
+    parsed.protocol === 'http:' &&
+    (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+  if (parsed.protocol !== 'https:' && !isLocalDev) {
+    throw new Error('為保護 API Key 與帳本私隱，自訂 AI 端點必須使用 https:// 加密連線');
+  }
+  return clean;
+}
+
 export async function saveByokAiSettings(settings: ByokAiSettings | null): Promise<void> {
   if (!settings || !settings.apiKey.trim()) {
     await nativePrefs.remove(BYOK_AI_STORAGE_KEY);
     return;
   }
-  await nativePrefs.set(BYOK_AI_STORAGE_KEY, JSON.stringify(settings));
+  const safeBaseUrl = validateByokAiBaseUrl(settings.baseUrl);
+  await nativePrefs.set(
+    BYOK_AI_STORAGE_KEY,
+    JSON.stringify({ ...settings, baseUrl: safeBaseUrl }),
+  );
 }
 
 function stripJsonFences(raw: string): string {
@@ -114,12 +135,13 @@ async function callByokJson<T>(
   userText: string,
   image?: { mimeType: string; base64: string },
 ): Promise<T> {
+  const safeBaseUrl = validateByokAiBaseUrl(settings.baseUrl);
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), 30_000);
 
   try {
     if (settings.provider === 'gemini') {
-      const base = settings.baseUrl.replace(/\/+$/, '');
+      const base = safeBaseUrl.replace(/\/+$/, '');
       const url = `${base}/models/${encodeURIComponent(settings.model)}:generateContent`;
       const parts: Array<Record<string, unknown>> = [{ text: userText }];
       if (image) {
@@ -169,9 +191,9 @@ async function callByokJson<T>(
     }
 
     // OpenRouter 或自訂 OpenAI 相容端點
-    const endpoint = settings.baseUrl.endsWith('/chat/completions')
-      ? settings.baseUrl
-      : `${settings.baseUrl.replace(/\/+$/, '')}/chat/completions`;
+    const endpoint = safeBaseUrl.endsWith('/chat/completions')
+      ? safeBaseUrl
+      : `${safeBaseUrl.replace(/\/+$/, '')}/chat/completions`;
     const userContent: unknown = image
       ? [
           { type: 'text', text: userText },
@@ -264,7 +286,7 @@ export async function askByokAiAssistant(
 
   const recent20 = vault.entries
     .slice()
-    .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
+    .sort((a, b) => toEpochMs(b.occurredAt) - toEpochMs(a.occurredAt))
     .slice(0, 20)
     .map((e) => ({
       date: e.occurredAt.slice(0, 10),

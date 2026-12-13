@@ -15,7 +15,7 @@ import {
   type UpdateTransactionInput,
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
-import { localGetEntryWarranty, localSetEntryWarranty } from '../lib/local-engine/vault-core';
+import { localGetEntryWarranty } from '../lib/local-engine/vault-core';
 import { ModalSheet } from './ModalSheet';
 import { TagInput } from './TagInput';
 import { AdjustmentReadonlySheet } from './edit-entry/AdjustmentReadonlySheet';
@@ -116,6 +116,7 @@ export function EditEntryModal({
 
   useEffect(() => {
     if (!entry) return;
+    let cancelled = false;
     setError(null);
     setConfirmingDelete(false);
     setOccurredAtLocal(toHkDateTimeLocalValue(entry.occurredAt));
@@ -130,16 +131,21 @@ export function EditEntryModal({
     setWarrantyMonths(null);
     setWarrantyExpiresAt(null);
     void localGetEntryWarranty(entry.id).then((w) => {
+      if (cancelled) return;
       if (w) {
         setWarrantyMonths(w.months);
         setWarrantyExpiresAt(w.expiresAt);
       }
     });
 
+    const finalize = () => {
+      cancelled = true;
+    };
+
     if (entry.txKind === 'adjustment') {
       setIsSplitMode(false);
       setSplitRows([]);
-      return;
+      return finalize;
     }
 
     setTxKind(entry.txKind);
@@ -604,12 +610,9 @@ export function EditEntryModal({
 
     setSubmitting(true);
     try {
-      await api.updateTransaction(entry.id, payload);
-      if (txKind === 'expense') {
-        await localSetEntryWarranty(entry.id, warrantyMonths, occurredAtIso);
-      } else {
-        await localSetEntryWarranty(entry.id, null);
-      }
+      await api.updateTransaction(entry.id, payload, {
+        warrantyMonths: txKind === 'expense' ? warrantyMonths : null,
+      });
       onSuccess();
       onClose();
     } catch (err) {
@@ -916,7 +919,24 @@ export function EditEntryModal({
                     type="button"
                     onClick={() => {
                       setWarrantyMonths(opt.months);
-                      setWarrantyExpiresAt(null);
+                      if (opt.months) {
+                        const base = occurredAtLocal
+                          ? new Date(`${occurredAtLocal}:00+08:00`)
+                          : new Date(entry.occurredAt);
+                        const safe = Number.isNaN(base.getTime()) ? new Date() : base;
+                        const d = new Date(
+                          Date.UTC(
+                            safe.getUTCFullYear(),
+                            safe.getUTCMonth() + opt.months,
+                            safe.getUTCDate(),
+                          ),
+                        );
+                        setWarrantyExpiresAt(
+                          `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`,
+                        );
+                      } else {
+                        setWarrantyExpiresAt(null);
+                      }
                     }}
                     className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
                       warrantyMonths === opt.months

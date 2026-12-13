@@ -1,18 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Bell,
-  Check,
   Compass,
-  Copy,
   Download,
   FileJson,
   FileSpreadsheet,
   FileText,
   Info,
   Lock,
-  Smartphone,
   Sparkles,
-  SunMoon,
   Trash2,
   Zap,
 } from 'lucide-react';
@@ -29,12 +25,10 @@ import {
   requestNotificationPermissionIfNeeded,
   setDailyReminderEnabled,
 } from '../../lib/notifications';
-import type { AppLockConfig } from '../../lib/app-lock';
-import { applyThemeMode, getSavedThemeMode, type ThemeMode } from '../../lib/theme';
 import { SinkingFundsSection } from '../SinkingFundsSection';
-import { SettingsCloudSyncSection } from './SettingsCloudSyncSection';
 
 interface SettingsGeneralTabProps {
+  section?: 'budget' | 'backup' | 'all';
   settings: SettingsResponseDto;
   templates: QuickTemplateDto[];
   saving: boolean;
@@ -47,12 +41,10 @@ interface SettingsGeneralTabProps {
   onOpenPdfImport?: () => void;
   onOpenJsonRestore: () => void;
   onOpenOnboarding?: () => void;
-  onAppLockChanged?: (cfg: AppLockConfig | null) => void;
-  onLockNow?: () => void;
-  onCloudPulled?: () => void;
 }
 
 export function SettingsGeneralTab({
+  section = 'all',
   settings,
   templates,
   saving,
@@ -65,11 +57,9 @@ export function SettingsGeneralTab({
   onOpenPdfImport,
   onOpenJsonRestore,
   onOpenOnboarding,
-  onAppLockChanged,
-  onLockNow,
-  onCloudPulled,
 }: SettingsGeneralTabProps) {
-  const [themeMode, setThemeMode] = useState<ThemeMode>(() => getSavedThemeMode());
+  const showBudget = section === 'all' || section === 'budget';
+  const showBackup = section === 'all' || section === 'backup';
   const [dailyReminder, setDailyReminder] = useState<boolean>(() => getDailyReminderEnabled());
   const [reminderHint, setReminderHint] = useState<string | null>(null);
   const [payday, setPayday] = useState('7');
@@ -88,18 +78,7 @@ export function SettingsGeneralTab({
   const [tplCatId, setTplCatId] = useState('');
   const [tplAccId, setTplAccId] = useState('');
 
-  const [showWebhookDocs, setShowWebhookDocs] = useState(false);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const copyTimerRef = useRef<number | null>(null);
   const sinkingFundsSectionRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-    };
-  }, []);
 
   useEffect(() => {
     setPayday(String(settings.budgetSettings.paydayOfMonth));
@@ -120,11 +99,6 @@ export function SettingsGeneralTab({
   const visibleExpenseAccounts = settings.expenseAccounts.filter((a) => a.name !== '待分類');
   const sinkingFunds = settings.sinkingFunds ?? [];
   const hasSinkingFunds = sinkingFunds.length > 0;
-
-  function handleThemeChange(mode: ThemeMode) {
-    setThemeMode(mode);
-    applyThemeMode(mode);
-  }
 
   async function handleToggleDailyReminder() {
     setReminderHint(null);
@@ -220,67 +194,10 @@ export function SettingsGeneralTab({
     }
   }
 
-  const webhookUrl = `${window.location.origin}/api/transactions/webhook`;
-  const ingestTextUrl = `${window.location.origin}/api/transactions/ingest-text`;
-  const shortcutJson = JSON.stringify(
-    {
-      merchantName: '譚仔三哥',
-      amount: 'HK$64.00',
-      accountName: 'Mox 信用卡',
-    },
-    null,
-    2,
-  );
-
-  async function copyText(key: string, text: string) {
-    try {
-      await navigator.clipboard.writeText(text);
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-      setCopiedKey(key);
-      copyTimerRef.current = window.setTimeout(() => {
-        copyTimerRef.current = null;
-        setCopiedKey(null);
-      }, 1800);
-    } catch {
-      // ignore clipboard errors on insecure context
-    }
-  }
-
   return (
     <div className="space-y-5 animate-tab-enter">
-      {/* 外觀主題 */}
-      <section className="ios-card p-4">
-        <div className="mb-3 flex items-center gap-2">
-          <SunMoon className="h-4 w-4 text-[#007AFF] dark:text-[#0A84FF]" />
-          <h3 className="text-[15px] font-semibold text-[#1D1D1F] dark:text-white">深淺色外觀</h3>
-        </div>
-        <div className="ios-segmented grid grid-cols-3">
-          {(
-            [
-              { key: 'system', label: '跟隨系統' },
-              { key: 'light', label: '淺色模式' },
-              { key: 'dark', label: '深色模式' },
-            ] as const
-          ).map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => handleThemeChange(item.key)}
-              className={`py-1.5 text-[12px] font-semibold transition ${
-                themeMode === item.key
-                  ? 'ios-segmented-item-active'
-                  : 'text-[#6E6E73] dark:text-[#98989D]'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-      </section>
-
       {/* 新手引導 & PWA 每日提醒 */}
+      {showBudget && (
       <section className="ios-card space-y-3 p-4">
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -327,7 +244,7 @@ export function SettingsGeneralTab({
             <button
               type="button"
               onClick={onOpenOnboarding}
-              className="flex w-full items-center justify-center gap-1.5 rounded-[12px] bg-[#007AFF]/10 py-2.5 text-[12px] font-semibold text-[#007AFF] transition active:opacity-75 dark:bg-[#0A84FF]/18 dark:text-[#0A84FF]"
+              className="lf-accent-soft flex w-full items-center justify-center gap-1.5 rounded-[12px] py-2.5 text-[12px] font-semibold transition active:opacity-75"
             >
               <Compass className="h-3.5 w-3.5" />
               重新開啟 1 分鐘新手引導
@@ -335,17 +252,10 @@ export function SettingsGeneralTab({
           </div>
         )}
       </section>
-
-      {/* v3.0: Google Drive 私人雲端同步、個人 AI 金鑰 (BYOK) 與 Face ID 安全鎖 */}
-      <SettingsCloudSyncSection
-        showToast={showToast}
-        setError={setError}
-        onAppLockChanged={onAppLockChanged}
-        onLockNow={onLockNow}
-        onCloudPulled={onCloudPulled}
-      />
+      )}
 
       {/* 出糧日、儲蓄目標、儲蓄罐鎖定與信封預算 */}
+      {showBudget && (
       <form onSubmit={handleSaveBudgetAndEnvelopes} className="ios-card space-y-4 p-4">
         <div className="flex items-center justify-between">
           <h3 className="text-[15px] font-semibold text-[#1D1D1F] dark:text-white">
@@ -460,8 +370,10 @@ export function SettingsGeneralTab({
           {saving ? '儲存中...' : '儲存週期與預算設定'}
         </button>
       </form>
+      )}
 
       {/* 大額目標儲蓄罐管理 */}
+      {showBudget && (
       <div ref={sinkingFundsSectionRef}>
         <SinkingFundsSection
           funds={sinkingFunds}
@@ -470,8 +382,10 @@ export function SettingsGeneralTab({
           onChanged={() => onUpdated('settings')}
         />
       </div>
+      )}
 
       {/* 資料備份、JSON 還原、CSV 匯入與收據清理 */}
+      {showBackup && (
       <section className="ios-card space-y-3 p-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -595,8 +509,10 @@ export function SettingsGeneralTab({
           </p>
         )}
       </section>
+      )}
 
       {/* 常用快捷範本管理（1 秒入帳） */}
+      {showBudget && (
       <section className="ios-card space-y-3 p-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -735,80 +651,10 @@ export function SettingsGeneralTab({
           ))}
         </div>
       </section>
-
-      {/* 進階：Webhook 與 API 端點（預設摺疊保持畫面清爽） */}
-      <section className="ios-card p-4">
-        <button
-          type="button"
-          onClick={() => setShowWebhookDocs((v) => !v)}
-          className="flex w-full items-center justify-between text-left"
-        >
-          <div className="flex items-center gap-2">
-            <Smartphone className="h-4 w-4 text-[#34C759] dark:text-[#30D158]" />
-            <h3 className="text-[14px] font-bold text-[#1D1D1F] dark:text-white">
-              自動匯入 API 端點（進階）
-            </h3>
-          </div>
-          <span className="rounded-full bg-[#767680]/12 px-2.5 py-0.5 text-[11px] font-semibold text-[#6E6E73] dark:bg-[#767680]/28 dark:text-[#98989D]">
-            {showWebhookDocs ? '收合' : '展開'}
-          </span>
-        </button>
-
-        {showWebhookDocs && (
-          <div className="mt-3 space-y-2.5 animate-fade-in">
-            <p className="text-xs leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
-              Webhook 支援自動清洗 <code>HK$</code>、逗號與空白，並回傳 <code>merchant</code>、
-              <code>amountDisplay</code>、<code>dailyAllowanceDisplay</code>。
-            </p>
-            <div className="rounded-xl bg-[#1C1C1E] p-3 text-[11px] text-[#F2F2F7] dark:bg-black">
-              <div className="mb-1 flex items-center justify-between text-[#98989D]">
-                <span>Apple Pay Webhook (POST)</span>
-                <button
-                  type="button"
-                  onClick={() => void copyText('url', webhookUrl)}
-                  className="inline-flex items-center gap-1 text-[#30D158] hover:underline"
-                >
-                  {copiedKey === 'url' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                  {copiedKey === 'url' ? '已複製' : '複製'}
-                </button>
-              </div>
-              <code className="break-all font-mono">{webhookUrl}</code>
-            </div>
-
-            <div className="rounded-xl bg-[#1C1C1E] p-3 text-[11px] text-[#F2F2F7] dark:bg-black">
-              <div className="mb-1 flex items-center justify-between text-[#98989D]">
-                <span>Email / SMS 純文字解析 (POST)</span>
-                <button
-                  type="button"
-                  onClick={() => void copyText('ingest', ingestTextUrl)}
-                  className="inline-flex items-center gap-1 text-[#30D158] hover:underline"
-                >
-                  {copiedKey === 'ingest' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                  {copiedKey === 'ingest' ? '已複製' : '複製'}
-                </button>
-              </div>
-              <code className="break-all font-mono">{ingestTextUrl}</code>
-            </div>
-
-            <div className="rounded-xl bg-[#1C1C1E] p-3 text-[11px] text-[#F2F2F7] dark:bg-black">
-              <div className="mb-1 flex items-center justify-between text-[#98989D]">
-                <span>JSON Body 範例</span>
-                <button
-                  type="button"
-                  onClick={() => void copyText('json', shortcutJson)}
-                  className="inline-flex items-center gap-1 text-[#30D158] hover:underline"
-                >
-                  {copiedKey === 'json' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                  {copiedKey === 'json' ? '已複製' : '複製'}
-                </button>
-              </div>
-              <pre className="overflow-x-auto font-mono">{shortcutJson}</pre>
-            </div>
-          </div>
-        )}
-      </section>
+      )}
 
       {/* 架構與私隱說明 */}
+      {showBackup && (
       <section className="ios-card space-y-2.5 p-4">
         <div className="flex items-center gap-2">
           <Info className="h-4 w-4 text-[#5856D6] dark:text-[#5E5CE6]" />
@@ -818,20 +664,21 @@ export function SettingsGeneralTab({
         </div>
         <div className="space-y-2 text-[12px] leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
           <p>
-            智帳通 v3.0 採用純本機優先（Local-First）PWA 架構，無須 Neon、Cloudflare 資料庫或任何第三方後端伺服器：
+            智帳通 v3.5 採用純本機優先（Local-First）PWA 架構，無須 Neon、Cloudflare 資料庫或任何第三方後端伺服器：
           </p>
           <ul className="list-disc space-y-1 pl-4">
             <li>
               <strong className="text-[#1D1D1F] dark:text-white">100% 離線秒開與私人雲端同步：</strong>
-              所有複式帳本與收據即時儲存於你的裝置 IndexedDB，登入 Google 後自動加密同步至你個人 Google Drive 隱藏空間（<code className="font-mono">appDataFolder</code>）。
+              所有複式帳本與收據即時儲存於你的裝置 IndexedDB，登入 Google 後透過 HTTPS 自動同步至你個人 Google Drive 隱藏空間（<code className="font-mono">appDataFolder</code>）。
             </li>
             <li>
               <strong className="text-[#1D1D1F] dark:text-white">個人 AI 金鑰（BYOK）：</strong>
-              手動記帳與報表永久免費；若填寫個人 Gemini 或 OpenRouter API Key，請求將由你的瀏覽器直接連線至 AI 服務商，絕不經第三方伺服器轉發。
+              手動記帳、本機 PDF 月結單與粵語語音解析永久免費；若填寫個人 Gemini 或 OpenRouter API Key，請求將由你的瀏覽器直接經 HTTPS 連線至 AI 服務商，絕不經第三方伺服器轉發。
             </li>
           </ul>
         </div>
       </section>
+      )}
     </div>
   );
 }

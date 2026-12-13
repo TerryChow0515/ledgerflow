@@ -20,6 +20,7 @@ import {
   formatHkd,
   fromHkDateTimeLocalValue,
   getCurrencyInfo,
+  isNonLiquidAssetSubType,
   normalizeTags,
   parseHkdStringToCents,
   resolveCategoryIcon,
@@ -35,12 +36,10 @@ import {
   type ReceiptOcrDraftDto,
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
-import { localSetEntryWarranty } from '../lib/local-engine/vault-core';
+import { nextUuid } from '../lib/local-engine/vault-store';
 import { evaluateCalculatorExpression, hasCalculatorOperator } from '../lib/calculator';
 import { compressReceiptImage } from '../lib/image';
 import { captureReceiptNativeFile, isNativeApp, triggerHaptic } from '../lib/native';
-import { deletePendingReceiptBlob } from '../lib/offline-db';
-import { createClientDedupeKey, type OfflineQueueItem } from '../lib/offline-queue';
 import { useToast } from '../lib/useToast';
 import { parseCantoneseVoiceInput } from '../lib/voice';
 import { ModalSheet } from './ModalSheet';
@@ -77,7 +76,6 @@ interface QuickEntryModalProps {
   initialDraft?: AiTransactionDraftItemDto | null;
   availableTags?: string[];
   autoTriggerReceipt?: boolean;
-  onQueuedOffline?: (item: OfflineQueueItem) => void;
 }
 
 const LAST_ACCOUNT_STORAGE_KEY = 'ledgerflow-last-account-id';
@@ -139,7 +137,6 @@ export function QuickEntryModal({
   initialDraft = null,
   availableTags = [],
   autoTriggerReceipt = false,
-  onQueuedOffline,
 }: QuickEntryModalProps) {
   const [txKind, setTxKind] = useState<EntryTabKind>('expense');
   const [expr, setExpr] = useState('');
@@ -163,7 +160,6 @@ export function QuickEntryModal({
 
   // 收據圖片與 AI 讀單狀態
   const [receiptKey, setReceiptKey] = useState<string | null>(null);
-  const [pendingReceiptLocalId, setPendingReceiptLocalId] = useState<string | null>(null);
   const [receiptPreviewUrl, setReceiptPreviewUrl] = useState<string | null>(null);
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const [parsingOcr, setParsingOcr] = useState(false);
@@ -358,7 +354,9 @@ export function QuickEntryModal({
     const savedId = readSavedLastAccountId();
     const allPayment = [...assetAccounts, ...liabilityAccounts];
     const nonPendingExpenses = expenseAccounts.filter((a) => a.name !== '待分類');
-    const firstAsset = assetAccounts[0]?.id ?? '';
+    const firstLiquidAsset =
+      assetAccounts.find((a) => !isNonLiquidAssetSubType(a.subType))?.id ?? '';
+    const firstAsset = firstLiquidAsset || assetAccounts[0]?.id || '';
     const firstLiability = liabilityAccounts[0]?.id ?? '';
     const firstExpense = nonPendingExpenses[0]?.id ?? expenseAccounts[0]?.id ?? '';
 
@@ -541,7 +539,6 @@ export function QuickEntryModal({
       const compressed = await compressReceiptImage(file);
       const res = await api.uploadReceipt(compressed);
       setReceiptKey(res.receiptKey);
-      setPendingReceiptLocalId(null);
       setReceiptPreviewUrl(URL.createObjectURL(compressed));
       triggerHaptic('success');
       showBriefToast('收據已儲存並附加 ✓');
@@ -601,7 +598,6 @@ export function QuickEntryModal({
       const compressed = await compressReceiptImage(file);
       const res = await api.uploadReceipt(compressed);
       setReceiptKey(res.receiptKey);
-      setPendingReceiptLocalId(null);
       setReceiptPreviewUrl(URL.createObjectURL(compressed));
       setUploadingReceipt(false);
       await runOcrForReceiptKey(res.receiptKey);
@@ -719,7 +715,7 @@ export function QuickEntryModal({
         isRecurring: false,
         excludeFromBudget: false,
         occurredAt: draft.occurredAt || new Date().toISOString(),
-        clientDedupeKey: createClientDedupeKey(),
+        clientDedupeKey: `qm_${nextUuid()}`,
         tags: normalizedTags.length > 0 ? normalizedTags : undefined,
       });
 
@@ -1087,7 +1083,7 @@ export function QuickEntryModal({
     }
 
     const frozenOccurredAt = occurredAtIso ?? new Date().toISOString();
-    const clientDedupeKey = createClientDedupeKey();
+    const clientDedupeKey = `qm_${nextUuid()}`;
     const normalizedTags = normalizeTags(tags);
 
     const payload: ManualTransactionInput = {
@@ -1120,7 +1116,6 @@ export function QuickEntryModal({
       setMerchantName('');
       setNote('');
       setReceiptKey(null);
-      setPendingReceiptLocalId(null);
       setReceiptPreviewUrl(null);
       setTags([]);
       setAaOpen(false);
@@ -1134,10 +1129,9 @@ export function QuickEntryModal({
 
     setSubmitting(true);
     try {
-      const created = await api.createManualTransaction(payload);
-      if (txKind === 'expense' && warrantyMonths && created?.entry?.id) {
-        await localSetEntryWarranty(created.entry.id, warrantyMonths, frozenOccurredAt);
-      }
+      const created = await api.createManualTransaction(payload, {
+        warrantyMonths: txKind === 'expense' ? warrantyMonths : null,
+      });
       if (created?.entry) {
         onCreated?.(created.entry);
       }
@@ -1589,19 +1583,13 @@ export function QuickEntryModal({
                 disabled={uploadingReceipt || parsingOcr}
                 onClick={() => void handleReceiptButtonClick()}
                 className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
-                  receiptKey || pendingReceiptLocalId
+                  receiptKey
                     ? 'bg-[#34C759] text-white dark:bg-[#30D158]'
                     : 'bg-white text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.04)] dark:bg-[#2C2C2E] dark:text-[#EBEBF5]'
                 }`}
               >
                 <Camera className="h-3 w-3" />
-                {uploadingReceipt
-                  ? '上傳中...'
-                  : receiptKey
-                    ? '已附單'
-                    : pendingReceiptLocalId
-                      ? '離線收據'
-                      : '收據'}
+                {uploadingReceipt ? '上傳中...' : receiptKey ? '已附單' : '收據'}
               </button>
               <input
                 ref={fileInputRef}
@@ -1667,7 +1655,7 @@ export function QuickEntryModal({
             />
           )}
 
-          {(receiptKey || pendingReceiptLocalId) && receiptPreviewUrl && (
+          {receiptKey && receiptPreviewUrl && (
             <div className="flex items-center justify-between rounded-2xl bg-white p-2 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:bg-[#2C2C2E]">
               <div className="flex items-center gap-2.5">
                 <img
@@ -1676,28 +1664,22 @@ export function QuickEntryModal({
                   className="h-10 w-10 rounded-lg object-cover"
                 />
                 <span className="text-[12px] font-semibold text-[#34C759] dark:text-[#30D158]">
-                  {pendingReceiptLocalId ? '收據已離線暫存（連線自動上傳）' : '已附上收據圖片'}
+                  已附上收據圖片
                 </span>
               </div>
               <div className="flex items-center gap-1.5">
-                {receiptKey && (
-                  <button
-                    type="button"
-                    disabled={parsingOcr || uploadingReceipt}
-                    onClick={() => void handleAiOcrButtonClick()}
-                    className="rounded-full bg-[#007AFF]/12 px-2.5 py-1 text-[11px] font-semibold text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#0A84FF]"
-                  >
-                    {parsingOcr ? '辨識中...' : ocrDraft ? '重新讀單' : 'AI 讀單'}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  disabled={parsingOcr || uploadingReceipt}
+                  onClick={() => void handleAiOcrButtonClick()}
+                  className="lf-accent-soft rounded-full px-2.5 py-1 text-[11px] font-semibold"
+                >
+                  {parsingOcr ? '辨識中...' : ocrDraft ? '重新讀單' : 'AI 讀單'}
+                </button>
                 <button
                   type="button"
                   onClick={() => {
-                    if (pendingReceiptLocalId) {
-                      void deletePendingReceiptBlob(pendingReceiptLocalId);
-                    }
                     setReceiptKey(null);
-                    setPendingReceiptLocalId(null);
                     setReceiptPreviewUrl(null);
                     setOcrDraft(null);
                   }}

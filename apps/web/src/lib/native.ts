@@ -240,7 +240,34 @@ export function subscribeNativeLifecycle(callbacks: {
   onBackground?: () => void;
   onNetworkChange?: (connected: boolean) => void;
 }): () => void {
-  if (!isNativeApp()) return () => {};
+  // UX-10: Web / PWA 瀏覽器亦支援 visibilitychange 生命週期，確保離開背景逾 60 秒自動上鎖與返回同步
+  if (!isNativeApp()) {
+    const cleanups: Array<() => void> = [];
+    if (typeof document !== 'undefined' && (callbacks.onResume || callbacks.onBackground)) {
+      const onVis = () => {
+        if (document.visibilityState === 'hidden') {
+          callbacks.onBackground?.();
+        } else if (document.visibilityState === 'visible') {
+          callbacks.onResume?.();
+        }
+      };
+      document.addEventListener('visibilitychange', onVis);
+      cleanups.push(() => document.removeEventListener('visibilitychange', onVis));
+    }
+    if (typeof window !== 'undefined' && callbacks.onNetworkChange) {
+      const onOnline = () => callbacks.onNetworkChange?.(true);
+      const onOffline = () => callbacks.onNetworkChange?.(false);
+      window.addEventListener('online', onOnline);
+      window.addEventListener('offline', onOffline);
+      cleanups.push(() => {
+        window.removeEventListener('online', onOnline);
+        window.removeEventListener('offline', onOffline);
+      });
+    }
+    return () => {
+      for (const fn of cleanups) fn();
+    };
+  }
   const removers: Array<Promise<{ remove: () => Promise<void> }>> = [];
 
   if (callbacks.onResume || callbacks.onBackground) {
@@ -267,5 +294,18 @@ export function subscribeNativeLifecycle(callbacks: {
     for (const p of removers) {
       void p.then((h) => h.remove()).catch(() => {});
     }
+  };
+}
+
+/**
+ * UX-10: 監聽 Capacitor 原生自訂 URL Scheme（如 ledgerflow://?auto=1&...）喚醒事件。
+ */
+export function subscribeNativeAppUrlOpen(onUrlOpen: (url: string) => void): () => void {
+  if (!isNativeApp()) return () => {};
+  const handlePromise = CapApp.addListener('appUrlOpen', (event) => {
+    if (event?.url) onUrlOpen(event.url);
+  });
+  return () => {
+    void handlePromise.then((h) => h.remove()).catch(() => {});
   };
 }

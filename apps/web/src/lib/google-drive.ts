@@ -1,23 +1,33 @@
 import { nativePrefs } from './native';
 import {
   getActiveDriveVaultFilename,
+  getActiveLedgerId,
+  getDriveVaultFilenameForLedger,
   getLocalReceipt,
   listAllLocalReceipts,
+  listLedgers,
   loadVault,
+  mergeLedgerRegistryFromCloud,
+  onActiveLedgerChanged,
+  onLedgerDeleted,
   onVaultMutated,
   putLocalReceipt,
   recomputeAllAccountBalances,
   recomputeReservedFundFromSinkingFunds,
   saveVault,
+  toEpochMs,
+  type LedgerBookMeta,
   type LedgerVaultData,
 } from './local-engine/vault-store';
 
 const GOOGLE_SCOPES = 'openid email profile https://www.googleapis.com/auth/drive.appdata';
+const LEDGERS_MANIFEST_FILENAME = 'ledgerflow-ledgers-manifest-v3.json';
 const RECEIPT_DRIVE_PREFIX = 'lf_rcpt__';
 
 const PROFILE_STORAGE_KEY = 'ledgerflow-google-profile-v3';
 const CLIENT_ID_OVERRIDE_KEY = 'ledgerflow-google-client-id-v3';
-const SYNC_META_KEY = 'ledgerflow-drive-sync-meta-v3';
+const SYNC_META_MAP_KEY = 'ledgerflow-drive-sync-meta-map-v3';
+const LEGACY_SYNC_META_KEY = 'ledgerflow-drive-sync-meta-v3';
 const GUEST_DISMISSED_KEY = 'ledgerflow-guest-mode-v3';
 
 export interface GoogleUserProfile {
@@ -42,6 +52,12 @@ export interface DriveSyncSnapshot {
   lastSyncedAt: string | null;
   lastError: string | null;
   hasUnsyncedChanges: boolean;
+}
+
+interface PerLedgerSyncMeta {
+  lastSyncedAt: string | null;
+  lastSyncedRevision: number;
+  driveFileId: string | null;
 }
 
 interface GoogleTokenResponse {
@@ -71,10 +87,8 @@ interface GoogleGsiGlobal {
 
 let accessToken: string | null = null;
 let tokenExpiresAtMs = 0;
-let cachedDriveVaultFileId: string | null = null;
 let cachedUser: GoogleUserProfile | null = null;
-let lastSyncedAt: string | null = null;
-let lastSyncedRevision = 0;
+let syncMetaByLedger: Record<string, PerLedgerSyncMeta> = {};
 let lastError: string | null = null;
 let currentStatus: DriveSyncStatus = 'guest';
 let hasUnsyncedChanges = false;
@@ -88,6 +102,27 @@ const cloudPullListeners = new Set<() => void>();
 
 const DEFAULT_PUBLIC_GOOGLE_CLIENT_ID =
   '479254442494-r55rkmkkuf76eq6tg9glsbl7b9ujp16i.apps.googleusercontent.com';
+
+function getActiveLedgerMetaRecord(): PerLedgerSyncMeta {
+  const id = getActiveLedgerId();
+  return (
+    syncMetaByLedger[id] ?? {
+      lastSyncedAt: null,
+      lastSyncedRevision: 0,
+      driveFileId: null,
+    }
+  );
+}
+
+function setActiveLedgerMetaRecord(patch: Partial<PerLedgerSyncMeta>): PerLedgerSyncMeta {
+  const id = getActiveLedgerId();
+  const next: PerLedgerSyncMeta = {
+    ...getActiveLedgerMetaRecord(),
+    ...patch,
+  };
+  syncMetaByLedger[id] = next;
+  return next;
+}
 
 export function getGoogleClientId(): string {
   const envId = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() ?? '';
@@ -104,11 +139,14 @@ export function getGoogleClientId(): string {
 
 export async function saveGoogleClientIdOverride(clientId: string): Promise<void> {
   const clean = clientId.trim();
-  if (clean) {
-    await nativePrefs.set(CLIENT_ID_OVERRIDE_KEY, clean);
-  } else {
+  if (!clean) {
     await nativePrefs.remove(CLIENT_ID_OVERRIDE_KEY);
+    return;
   }
+  if (!/^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/.test(clean)) {
+    throw new Error('Google OAuth Client ID 格式不正確（應以 .apps.googleusercontent.com 結尾）');
+  }
+  await nativePrefs.set(CLIENT_ID_OVERRIDE_KEY, clean);
 }
 
 export function isGuestModeChosen(): boolean {
@@ -129,10 +167,11 @@ export async function setGuestModeChosen(chosen: boolean): Promise<void> {
 }
 
 export function getDriveSyncSnapshot(): DriveSyncSnapshot {
+  const meta = getActiveLedgerMetaRecord();
   return {
     status: currentStatus,
     user: cachedUser,
-    lastSyncedAt,
+    lastSyncedAt: meta.lastSyncedAt,
     lastError,
     hasUnsyncedChanges,
   };
@@ -189,25 +228,44 @@ function loadGsiScript(): Promise<void> {
   if (gsiScriptPromise) return gsiScriptPromise;
 
   gsiScriptPromise = new Promise<void>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      gsiScriptPromise = null;
+      reject(new Error('載入 Google 登入服務逾時，請檢查網路連線後重試'));
+    }, 15_000);
+
+    const finishOk = () => {
+      window.clearTimeout(timer);
+      if ((window as unknown as { google?: GoogleGsiGlobal }).google?.accounts?.oauth2) {
+        resolve();
+      } else {
+        gsiScriptPromise = null;
+        reject(new Error('Google Identity Services 尚未就緒，請重新整理再試'));
+      }
+    };
+    const finishErr = () => {
+      window.clearTimeout(timer);
+      gsiScriptPromise = null;
+      reject(new Error('無法連線至 Google 登入服務，請確認網路連線'));
+    };
+
     const existing = document.querySelector<HTMLScriptElement>(
       'script[src="https://accounts.google.com/gsi/client"]',
     );
     if (existing) {
-      existing.addEventListener('load', () => resolve(), { once: true });
-      existing.addEventListener('error', () => reject(new Error('無法載入 Google 登入服務')), {
-        once: true,
-      });
-      return;
+      if ((window as unknown as { google?: GoogleGsiGlobal }).google?.accounts?.oauth2) {
+        finishOk();
+        return;
+      }
+      // 既有的 script 可能已完成載入但失敗，移除重載避免永遠掛住（SYNC-03）
+      existing.remove();
     }
+
     const script = document.createElement('script');
     script.src = 'https://accounts.google.com/gsi/client';
     script.async = true;
     script.defer = true;
-    script.onload = () => resolve();
-    script.onerror = () => {
-      gsiScriptPromise = null;
-      reject(new Error('無法連線至 Google 登入服務，請確認網路連線'));
-    };
+    script.onload = finishOk;
+    script.onerror = finishErr;
     document.head.appendChild(script);
   });
   return gsiScriptPromise;
@@ -226,10 +284,21 @@ async function requestGoogleAccessToken(prompt: '' | 'consent' | 'select_account
   }
 
   return new Promise<string>((resolve, reject) => {
+    let settled = false;
+    const timeoutMs = prompt === '' ? 12_000 : 60_000;
+    const timer = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error('Google 授權視窗逾時或被瀏覽器封鎖，請允許彈出視窗後再試'));
+    }, timeoutMs);
+
     const tokenClient = oauth2.initTokenClient({
       client_id: clientId,
       scope: GOOGLE_SCOPES,
       callback: (resp) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
         if (resp.error || !resp.access_token) {
           reject(new Error(resp.error_description || resp.error || 'Google 授權未完成'));
           return;
@@ -239,6 +308,9 @@ async function requestGoogleAccessToken(prompt: '' | 'consent' | 'select_account
         resolve(resp.access_token);
       },
       error_callback: (err) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
         reject(new Error(err?.message || '已取消 Google 登入視窗'));
       },
     });
@@ -265,24 +337,18 @@ async function fetchGoogleProfile(token: string): Promise<GoogleUserProfile> {
   };
 }
 
-async function persistSyncMeta(): Promise<void> {
-  await nativePrefs.set(
-    SYNC_META_KEY,
-    JSON.stringify({
-      lastSyncedAt,
-      lastSyncedRevision,
-      driveFileId: cachedDriveVaultFileId,
-    }),
-  );
+async function persistSyncMetaMap(): Promise<void> {
+  await nativePrefs.set(SYNC_META_MAP_KEY, JSON.stringify(syncMetaByLedger));
 }
 
 export async function initGoogleDriveSync(): Promise<DriveSyncSnapshot> {
   if (initialized) return getDriveSyncSnapshot();
   initialized = true;
 
-  const [rawProfile, rawMeta] = await Promise.all([
+  const [rawProfile, rawMap, rawLegacy] = await Promise.all([
     nativePrefs.get(PROFILE_STORAGE_KEY),
-    nativePrefs.get(SYNC_META_KEY),
+    nativePrefs.get(SYNC_META_MAP_KEY),
+    nativePrefs.get(LEGACY_SYNC_META_KEY),
   ]);
 
   if (rawProfile) {
@@ -292,20 +358,33 @@ export async function initGoogleDriveSync(): Promise<DriveSyncSnapshot> {
       cachedUser = null;
     }
   }
-  if (rawMeta) {
+  if (rawMap) {
     try {
-      const m = JSON.parse(rawMeta) as {
-        lastSyncedAt?: string | null;
-        lastSyncedRevision?: number;
-        driveFileId?: string | null;
+      const parsed = JSON.parse(rawMap) as Record<string, PerLedgerSyncMeta>;
+      if (parsed && typeof parsed === 'object') syncMetaByLedger = parsed;
+    } catch {
+      syncMetaByLedger = {};
+    }
+  } else if (rawLegacy) {
+    try {
+      const m = JSON.parse(rawLegacy) as Partial<PerLedgerSyncMeta>;
+      syncMetaByLedger['main'] = {
+        lastSyncedAt: m.lastSyncedAt ?? null,
+        lastSyncedRevision: m.lastSyncedRevision ?? 0,
+        driveFileId: m.driveFileId ?? null,
       };
-      lastSyncedAt = m.lastSyncedAt ?? null;
-      lastSyncedRevision = m.lastSyncedRevision ?? 0;
-      cachedDriveVaultFileId = m.driveFileId ?? null;
+      await persistSyncMetaMap();
     } catch {
       // ignore
     }
   }
+
+  // 依據持久化的 per-ledger lastSyncedRevision 計算重整後是否仍有未同步異動（SYNC-02）
+  const activeVault = await loadVault().catch(() => null);
+  const activeMeta = getActiveLedgerMetaRecord();
+  hasUnsyncedChanges = Boolean(
+    cachedUser && activeVault && activeVault.revision > activeMeta.lastSyncedRevision,
+  );
 
   currentStatus = cachedUser
     ? typeof navigator !== 'undefined' && !navigator.onLine
@@ -313,10 +392,48 @@ export async function initGoogleDriveSync(): Promise<DriveSyncSnapshot> {
       : 'needs_reauth'
     : 'guest';
 
+  // 切換帳本時取消前一本帳本的防抖計時並重置狀態為目標帳本（SYNC-01）
+  onActiveLedgerChanged(() => {
+    if (debounceTimer !== null) {
+      window.clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+    lastError = null;
+    if (cachedUser) {
+      void loadVault().then((v) => {
+        const meta = getActiveLedgerMetaRecord();
+        hasUnsyncedChanges = v.revision > meta.lastSyncedRevision;
+        currentStatus =
+          typeof navigator !== 'undefined' && !navigator.onLine
+            ? 'offline'
+            : hasValidToken()
+              ? 'idle'
+              : 'needs_reauth';
+        emitStatus();
+        if (hasValidToken() && typeof navigator !== 'undefined' && navigator.onLine) {
+          void syncWithGoogleDrive({ interactive: false });
+        }
+      });
+    } else {
+      emitStatus();
+    }
+  });
+
+  // 刪除額外帳本時同步移除 Google Drive 對應檔案（SYNC-01）
+  onLedgerDeleted((deletedLedgerId) => {
+    delete syncMetaByLedger[deletedLedgerId];
+    void persistSyncMetaMap();
+    if (hasValidToken()) {
+      void deleteDriveFileByName(getDriveVaultFilenameForLedger(deletedLedgerId));
+      void syncLedgersManifestToDrive();
+    }
+  });
+
   // 監聽任何本機帳本寫入，2.5 秒防抖後自動同步至 Google Drive
   onVaultMutated((vault) => {
     if (!cachedUser) return;
-    hasUnsyncedChanges = vault.revision > lastSyncedRevision;
+    const meta = getActiveLedgerMetaRecord();
+    hasUnsyncedChanges = vault.revision > meta.lastSyncedRevision;
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       currentStatus = 'offline';
       emitStatus();
@@ -359,6 +476,10 @@ export async function signInWithGoogleAndSync(): Promise<DriveSyncSnapshot> {
 }
 
 export async function signOutGoogleDrive(): Promise<void> {
+  if (debounceTimer !== null) {
+    window.clearTimeout(debounceTimer);
+    debounceTimer = null;
+  }
   if (accessToken) {
     const oauth2 = (window as unknown as { google?: GoogleGsiGlobal }).google?.accounts?.oauth2;
     try {
@@ -370,38 +491,39 @@ export async function signOutGoogleDrive(): Promise<void> {
   accessToken = null;
   tokenExpiresAtMs = 0;
   cachedUser = null;
-  cachedDriveVaultFileId = null;
-  lastSyncedAt = null;
-  lastSyncedRevision = 0;
+  syncMetaByLedger = {};
   lastError = null;
   hasUnsyncedChanges = false;
   currentStatus = 'guest';
   await Promise.all([
     nativePrefs.remove(PROFILE_STORAGE_KEY),
-    nativePrefs.remove(SYNC_META_KEY),
+    nativePrefs.remove(SYNC_META_MAP_KEY),
+    nativePrefs.remove(LEGACY_SYNC_META_KEY),
   ]);
   emitStatus();
 }
 
 async function driveFetch(url: string, init: RequestInit = {}): Promise<Response> {
   if (!accessToken) {
-    throw new Error('Google 存取權杖尚未就緒，請重新授權');
+    throw new Error('GOOGLE_TOKEN_EXPIRED');
   }
   const headers = new Headers(init.headers);
   headers.set('Authorization', `Bearer ${accessToken}`);
-  return fetch(url, { ...init, headers });
-}
-
-async function findDriveFileByName(name: string): Promise<{ id: string; modifiedTime?: string } | null> {
-  const q = encodeURIComponent(`name='${name.replace(/'/g, "\\'")}' and trashed=false`);
-  const res = await driveFetch(
-    `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&fields=files(id,name,modifiedTime)&q=${q}`,
-  );
+  const res = await fetch(url, { ...init, headers });
   if (res.status === 401) {
     accessToken = null;
     tokenExpiresAtMs = 0;
     throw new Error('GOOGLE_TOKEN_EXPIRED');
   }
+  return res;
+}
+
+async function findDriveFileByName(name: string): Promise<{ id: string; modifiedTime?: string } | null> {
+  const q = encodeURIComponent(`name='${name.replace(/'/g, "\\'")}' and trashed=false`);
+  // SYNC-04: 依修改時間倒序，防止重複檔名導致不同裝置讀到舊檔
+  const res = await driveFetch(
+    `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&orderBy=modifiedTime%20desc&fields=files(id,name,modifiedTime)&q=${q}`,
+  );
   if (!res.ok) {
     throw new Error(`無法查詢 Google Drive 檔案 (HTTP ${res.status})`);
   }
@@ -409,9 +531,29 @@ async function findDriveFileByName(name: string): Promise<{ id: string; modified
   return json.files?.[0] ?? null;
 }
 
-async function uploadVaultToDrive(vault: LedgerVaultData, existingFileId: string | null): Promise<string> {
-  const jsonText = JSON.stringify(vault);
+async function deleteDriveFileByName(name: string): Promise<void> {
+  try {
+    const found = await findDriveFileByName(name);
+    if (!found) return;
+    await driveFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(found.id)}`, {
+      method: 'DELETE',
+    });
+  } catch {
+    // best-effort cleanup
+  }
+}
 
+export async function deleteReceiptFromGoogleDrive(receiptKey: string): Promise<void> {
+  if (!hasValidToken()) return;
+  const driveName = `${RECEIPT_DRIVE_PREFIX}${receiptKey.replace(/\//g, '__')}`;
+  await deleteDriveFileByName(driveName);
+}
+
+async function uploadJsonFileToDrive(
+  filename: string,
+  jsonText: string,
+  existingFileId: string | null,
+): Promise<string> {
   if (existingFileId) {
     const res = await driveFetch(
       `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(existingFileId)}?uploadType=media`,
@@ -422,19 +564,14 @@ async function uploadVaultToDrive(vault: LedgerVaultData, existingFileId: string
       },
     );
     if (res.ok) return existingFileId;
-    if (res.status === 401) {
-      accessToken = null;
-      tokenExpiresAtMs = 0;
-      throw new Error('GOOGLE_TOKEN_EXPIRED');
-    }
     if (res.status !== 404) {
-      throw new Error(`上傳帳本至 Google Drive 失敗 (HTTP ${res.status})`);
+      throw new Error(`上傳至 Google Drive 失敗 (HTTP ${res.status})`);
     }
   }
 
   const boundary = `lf_boundary_${Date.now()}`;
   const metadata = JSON.stringify({
-    name: getActiveDriveVaultFilename(),
+    name: filename,
     parents: ['appDataFolder'],
     mimeType: 'application/json',
   });
@@ -455,16 +592,96 @@ async function uploadVaultToDrive(vault: LedgerVaultData, existingFileId: string
       body: multipartBody,
     },
   );
-  if (res.status === 401) {
-    accessToken = null;
-    tokenExpiresAtMs = 0;
-    throw new Error('GOOGLE_TOKEN_EXPIRED');
-  }
   if (!res.ok) {
-    throw new Error(`建立 Google Drive 雲端帳本失敗 (HTTP ${res.status})`);
+    throw new Error(`建立 Google Drive 雲端檔案失敗 (HTTP ${res.status})`);
   }
   const created = (await res.json()) as { id: string };
   return created.id;
+}
+
+async function syncLedgersManifestToDrive(): Promise<void> {
+  if (!hasValidToken()) return;
+  try {
+    const cloudManifestFile = await findDriveFileByName(LEDGERS_MANIFEST_FILENAME);
+    let cloudLedgers: LedgerBookMeta[] = [];
+    if (cloudManifestFile) {
+      const res = await driveFetch(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(cloudManifestFile.id)}?alt=media`,
+      );
+      if (res.ok) {
+        const parsed = (await res.json().catch(() => null)) as { ledgers?: LedgerBookMeta[] } | null;
+        if (Array.isArray(parsed?.ledgers)) cloudLedgers = parsed.ledgers;
+      }
+    }
+    const merged = mergeLedgerRegistryFromCloud(cloudLedgers);
+    await uploadJsonFileToDrive(
+      LEDGERS_MANIFEST_FILENAME,
+      JSON.stringify({ version: '3.0', updatedAt: new Date().toISOString(), ledgers: merged }),
+      cloudManifestFile?.id ?? null,
+    );
+  } catch {
+    // 清單同步採盡力而為，不中斷主帳本同步
+  }
+}
+
+/**
+ * 雙向衝突無損合併（SYNC-02）：當本機與雲端在離線期間各自有新交易時，
+ * 以實體 ID 合併兩邊所有紀錄，避免靜默覆寫任何一邊資料。
+ */
+export function mergeDivergentVaults(
+  local: LedgerVaultData,
+  cloud: LedgerVaultData,
+): LedgerVaultData {
+  const localNewer = toEpochMs(local.updatedAt) >= toEpochMs(cloud.updatedAt);
+  const primary = localNewer ? local : cloud;
+  const secondary = localNewer ? cloud : local;
+
+  const mergeById = <T extends { id: string }>(a: T[], b: T[]): T[] => {
+    const map = new Map<string, T>();
+    for (const item of b) map.set(item.id, item);
+    for (const item of a) map.set(item.id, item);
+    return Array.from(map.values());
+  };
+
+  // 合併垃圾桶（刪除記錄）並避免已永久或剛刪除的紀錄復活
+  const trashMap = new Map<string, { entry: LedgerVaultData['entries'][number]; deletedAt: string }>();
+  for (const t of secondary.trashedEntries ?? []) trashMap.set(t.entry.id, t);
+  for (const t of primary.trashedEntries ?? []) {
+    const prev = trashMap.get(t.entry.id);
+    if (!prev || toEpochMs(t.deletedAt) >= toEpochMs(prev.deletedAt)) {
+      trashMap.set(t.entry.id, t);
+    }
+  }
+
+  const mergedEntries = mergeById(primary.entries, secondary.entries)
+    .filter((e) => !trashMap.has(e.id))
+    .sort((a, b) => toEpochMs(b.occurredAt) - toEpochMs(a.occurredAt));
+
+  const merged: LedgerVaultData = {
+    version: '3.0',
+    revision: Math.max(local.revision ?? 0, cloud.revision ?? 0) + 1,
+    updatedAt: new Date().toISOString(),
+    budgetSettings:
+      toEpochMs(local.budgetSettings.updatedAt) >= toEpochMs(cloud.budgetSettings.updatedAt)
+        ? local.budgetSettings
+        : cloud.budgetSettings,
+    accounts: mergeById(primary.accounts, secondary.accounts),
+    envelopes: mergeById(primary.envelopes, secondary.envelopes),
+    merchantRules: mergeById(primary.merchantRules, secondary.merchantRules),
+    recurringRules: mergeById(primary.recurringRules, secondary.recurringRules),
+    quickTemplates: mergeById(primary.quickTemplates, secondary.quickTemplates),
+    sinkingFunds: mergeById(primary.sinkingFunds, secondary.sinkingFunds),
+    sinkingFundEvents: mergeById(primary.sinkingFundEvents, secondary.sinkingFundEvents),
+    aaReceivables: mergeById(primary.aaReceivables, secondary.aaReceivables),
+    entries: mergedEntries,
+    dedupeKeys: { ...secondary.dedupeKeys, ...primary.dedupeKeys },
+    trashedEntries: Array.from(trashMap.values()),
+    warranties: { ...(secondary.warranties ?? {}), ...(primary.warranties ?? {}) },
+  };
+
+  recomputeAllAccountBalances(merged);
+  recomputeReservedFundFromSinkingFunds(merged);
+  return merged;
 }
 
 async function syncPendingReceiptsToDrive(): Promise<void> {
@@ -575,34 +792,73 @@ export async function syncWithGoogleDrive(options?: {
     lastError = null;
     emitStatus();
 
+    const targetLedgerId = getActiveLedgerId();
+    const targetFilename = getActiveDriveVaultFilename();
+
     try {
       const localVault = await loadVault();
-      const cloudFile = await findDriveFileByName(getActiveDriveVaultFilename());
-      cachedDriveVaultFileId = cloudFile?.id ?? null;
+      const meta = getActiveLedgerMetaRecord();
+      const localHasChanges = localVault.revision > meta.lastSyncedRevision;
+      const cloudFile = await findDriveFileByName(targetFilename);
+      const driveFileId = cloudFile?.id ?? meta.driveFileId;
 
       if (cloudFile) {
-        cachedDriveVaultFileId = cloudFile.id;
         const dlRes = await driveFetch(
           `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(cloudFile.id)}?alt=media`,
         );
         if (dlRes.ok) {
           const cloudVault = (await dlRes.json().catch(() => null)) as LedgerVaultData | null;
           if (cloudVault && Array.isArray(cloudVault.accounts)) {
-            const localIsFreshStarter = localVault.entries.length === 0 && localVault.revision <= 1;
-            const cloudIsNewer =
-              Boolean(options?.preferCloud) ||
-              localIsFreshStarter ||
-              (!hasUnsyncedChanges && cloudVault.updatedAt > localVault.updatedAt);
+            const localIsFreshStarter =
+              localVault.entries.length === 0 && (localVault.revision ?? 0) <= 1;
+            const cloudHasNewerChanges =
+              (cloudVault.revision ?? 0) > meta.lastSyncedRevision ||
+              toEpochMs(cloudVault.updatedAt) > toEpochMs(localVault.updatedAt);
 
-            if (cloudIsNewer) {
+            if (options?.preferCloud || localIsFreshStarter || (!localHasChanges && cloudHasNewerChanges)) {
               recomputeAllAccountBalances(cloudVault);
               recomputeReservedFundFromSinkingFunds(cloudVault);
+              if (getActiveLedgerId() !== targetLedgerId) {
+                return getDriveSyncSnapshot();
+              }
               await saveVault(cloudVault, { silentSync: true, bumpRevision: false });
-              lastSyncedRevision = cloudVault.revision;
-              lastSyncedAt = new Date().toISOString();
+              await syncPendingReceiptsToDrive();
+              await syncLedgersManifestToDrive();
+              setActiveLedgerMetaRecord({
+                driveFileId: cloudFile.id,
+                lastSyncedRevision: cloudVault.revision,
+                lastSyncedAt: new Date().toISOString(),
+              });
               hasUnsyncedChanges = false;
               currentStatus = 'synced';
-              await persistSyncMeta();
+              await persistSyncMetaMap();
+              emitStatus();
+              emitCloudVaultPulled();
+              return getDriveSyncSnapshot();
+            }
+
+            // SYNC-02: 本機與雲端皆有獨立變更 -> 無損合併後雙邊落盤
+            if (localHasChanges && cloudHasNewerChanges && cloudVault.updatedAt !== localVault.updatedAt) {
+              const merged = mergeDivergentVaults(localVault, cloudVault);
+              if (getActiveLedgerId() !== targetLedgerId) {
+                return getDriveSyncSnapshot();
+              }
+              await saveVault(merged, { silentSync: true, bumpRevision: false });
+              const uploadedId = await uploadJsonFileToDrive(
+                targetFilename,
+                JSON.stringify(merged),
+                cloudFile.id,
+              );
+              await syncPendingReceiptsToDrive();
+              await syncLedgersManifestToDrive();
+              setActiveLedgerMetaRecord({
+                driveFileId: uploadedId,
+                lastSyncedRevision: merged.revision,
+                lastSyncedAt: new Date().toISOString(),
+              });
+              hasUnsyncedChanges = false;
+              currentStatus = 'synced';
+              await persistSyncMetaMap();
               emitStatus();
               emitCloudVaultPulled();
               return getDriveSyncSnapshot();
@@ -611,15 +867,22 @@ export async function syncWithGoogleDrive(options?: {
         }
       }
 
-      const fileId = await uploadVaultToDrive(localVault, cachedDriveVaultFileId);
-      cachedDriveVaultFileId = fileId;
+      const uploadedId = await uploadJsonFileToDrive(
+        targetFilename,
+        JSON.stringify(localVault),
+        driveFileId,
+      );
       await syncPendingReceiptsToDrive();
+      await syncLedgersManifestToDrive();
 
-      lastSyncedRevision = localVault.revision;
-      lastSyncedAt = new Date().toISOString();
+      setActiveLedgerMetaRecord({
+        driveFileId: uploadedId,
+        lastSyncedRevision: localVault.revision,
+        lastSyncedAt: new Date().toISOString(),
+      });
       hasUnsyncedChanges = false;
       currentStatus = 'synced';
-      await persistSyncMeta();
+      await persistSyncMetaMap();
       emitStatus();
       return getDriveSyncSnapshot();
     } catch (err) {

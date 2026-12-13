@@ -11,9 +11,9 @@ import {
 } from 'lucide-react';
 import {
   formatHkd,
+  getHkDateKey,
   normalizeMerchantName,
   type AccountDto,
-  type ManualTransactionInput,
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
 import { parseBankStatementWithByokAi, readByokAiSettingsSync } from '../lib/byok-ai';
@@ -45,7 +45,7 @@ export function PdfImportModal({
   assetAccounts,
   liabilityAccounts,
   expenseAccounts,
-  revenueAccounts,
+  revenueAccounts: _revenueAccounts,
 }: PdfImportModalProps) {
   const paymentAccounts = useMemo(
     () => [...liabilityAccounts, ...assetAccounts],
@@ -66,6 +66,7 @@ export function PdfImportModal({
   const [error, setError] = useState<string | null>(null);
 
   const [pageCount, setPageCount] = useState(0);
+  const [truncated, setTruncated] = useState(false);
   const [bankHint, setBankHint] = useState<string | null>(null);
   const [rawLines, setRawLines] = useState<string[]>([]);
   const [targetAccountId, setTargetAccountId] = useState<string>('');
@@ -78,6 +79,7 @@ export function PdfImportModal({
     setNeedsPassword(false);
     setPdfPassword('');
     setPageCount(0);
+    setTruncated(false);
     setBankHint(null);
     setRawLines([]);
     setRows([]);
@@ -93,6 +95,7 @@ export function PdfImportModal({
       setNeedsPassword(false);
       setPdfPassword('');
       setPageCount(extracted.pageCount);
+      setTruncated(extracted.truncated);
       setBankHint(extracted.detectedBankHint);
       setRawLines(extracted.lines);
 
@@ -169,7 +172,7 @@ export function PdfImportModal({
       const existingSet = new Set(
         vault.entries.map(
           (e) =>
-            `${e.occurredAt.slice(0, 10)}|${e.amountCents}|${normalizeMerchantName(e.merchantName)}`,
+            `${getHkDateKey(e.occurredAt)}|${e.amountCents}|${normalizeMerchantName(e.merchantName)}`,
         ),
       );
 
@@ -233,28 +236,23 @@ export function PdfImportModal({
     setError(null);
     setCommitting(true);
     try {
-      const defaultExp = visibleExpenseAccounts[0]?.id ?? expenseAccounts[0]?.id;
-      const revId = revenueAccounts[0]?.id;
+      const defaultExp = visibleExpenseAccounts[0]?.id ?? expenseAccounts[0]?.id ?? null;
 
-      const entries: ManualTransactionInput[] = selectedRows.map((r) => ({
-        txKind: r.txKind,
-        merchantName: r.merchantName.trim() || '月結單消費',
-        amountCents: r.amountCents,
-        originalCurrency: 'HKD',
-        fxRate: 1,
+      await api.commitCsvImport({
         accountId: targetAccountId,
-        expenseAccountId:
-          r.txKind === 'expense' || r.txKind === 'refund'
-            ? (r.expenseAccountId ?? defaultExp)
-            : undefined,
-        revenueAccountId: r.txKind === 'income' ? revId : undefined,
-        note: `PDF 月結單匯入${bankHint ? `（${bankHint}）` : ''}`,
-        isRecurring: false,
-        excludeFromBudget: false,
-        occurredAt: r.occurredAt,
-      }));
-
-      await api.createManualBatch({ entries });
+        rows: selectedRows.map((r) => ({
+          occurredAt: r.occurredAt,
+          merchantName: r.merchantName.trim() || '月結單消費',
+          txKind: r.txKind,
+          amountCents: r.amountCents,
+          expenseAccountId:
+            r.txKind === 'expense' || r.txKind === 'refund'
+              ? (r.expenseAccountId ?? defaultExp)
+              : null,
+          excludeFromBudget: false,
+          note: `PDF 月結單匯入${bankHint ? `（${bankHint}）` : ''}`,
+        })),
+      });
       triggerHaptic('success');
       onSuccess();
       onClose();
@@ -293,6 +291,15 @@ export function PdfImportModal({
             <X className="h-4 w-4" />
           </button>
         </div>
+
+        {truncated && (
+          <div className="flex items-start gap-2 rounded-xl bg-[#FF9500]/14 px-3 py-2 text-[11px] font-medium text-[#C93400] dark:bg-[#FF9F0A]/18 dark:text-[#FF9F0A]">
+            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>
+              此月結單共有 {pageCount} 頁，為維持流暢效能僅解析前 40 頁；如有需要請拆檔匯入其餘頁面。
+            </span>
+          </div>
+        )}
 
         <input
           ref={fileInputRef}

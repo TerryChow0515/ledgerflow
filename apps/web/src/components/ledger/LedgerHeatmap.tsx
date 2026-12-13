@@ -39,12 +39,18 @@ export function LedgerHeatmap({
     const cycleDates = summary?.cycleDates ?? [];
     const dailySpend = new Map<string, number>();
 
-    for (const entry of entries) {
-      if (entry.txKind !== 'expense' && entry.txKind !== 'refund') continue;
-      if (entry.excludeFromBudget) continue;
-      const dateKey = getHkDateKey(entry.occurredAt);
-      const delta = entry.txKind === 'expense' ? entry.amountCents : -entry.amountCents;
-      dailySpend.set(dateKey, (dailySpend.get(dateKey) ?? 0) + delta);
+    if (summary?.cycleDailySpendCents) {
+      for (const [dateKey, cents] of Object.entries(summary.cycleDailySpendCents)) {
+        dailySpend.set(dateKey, cents);
+      }
+    } else {
+      for (const entry of entries) {
+        if (entry.txKind !== 'expense' && entry.txKind !== 'refund') continue;
+        if (entry.excludeFromBudget) continue;
+        const dateKey = getHkDateKey(entry.occurredAt);
+        const delta = entry.txKind === 'expense' ? entry.amountCents : -entry.amountCents;
+        dailySpend.set(dateKey, (dailySpend.get(dateKey) ?? 0) + delta);
+      }
     }
 
     let maxSpend = 0;
@@ -58,7 +64,7 @@ export function LedgerHeatmap({
 
     const leadingBlanks = cells[0]?.weekday ?? 0;
     return { cells, leadingBlanks, maxSpend };
-  }, [entries, summary?.cycleDates]);
+  }, [entries, summary?.cycleDailySpendCents, summary?.cycleDates]);
 
   return (
     <section className="ios-card p-4">

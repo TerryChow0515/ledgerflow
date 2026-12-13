@@ -84,9 +84,11 @@ export default defineConfig(({ mode }) => {
             },
           ],
         },
+        includeManifestIcons: false,
         injectManifest: {
-          // v3.0 零 Cloudflare Access 302 限制：連同 index.html 完整快取，實現 100% 真正離線冷啟動秒開！
-          globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
+          // v3.5 完整快取所有靜態資源、index.html 及 pdf.worker.min.mjs，確保斷網仍可離線解析 PDF 月結單
+          globPatterns: ['**/*.{js,mjs,css,html,svg,png,ico,woff2}'],
+          maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         },
       }),
     ],

@@ -50,7 +50,11 @@ import type {
   UpdateTransactionInput,
 } from '@ledgerflow/shared';
 import { askByokAiAssistant, parseReceiptWithByokAi } from './byok-ai';
-import { downloadReceiptFromGoogleDrive, syncWithGoogleDrive } from './google-drive';
+import {
+  deleteReceiptFromGoogleDrive,
+  downloadReceiptFromGoogleDrive,
+  syncWithGoogleDrive,
+} from './google-drive';
 import {
   computeLocalAnalytics,
   computeLocalAnnualSummary,
@@ -102,12 +106,29 @@ import {
   deleteLocalReceipt,
   getLocalReceipt,
   nextUuid,
+  onActiveLedgerChanged,
   putLocalReceipt,
 } from './local-engine/vault-store';
 
 export type RefreshScope = 'all' | 'transactions' | 'accounts' | 'settings' | 'sinking_funds';
 
 const receiptBlobUrlCache = new Map<string, string>();
+
+/** ARCH-06: 切換帳本或還原備份時釋放所有暫存收據 ObjectURL，避免記憶體洩漏 */
+export function clearReceiptUrlCache(): void {
+  for (const url of receiptBlobUrlCache.values()) {
+    try {
+      URL.revokeObjectURL(url);
+    } catch {
+      // ignore
+    }
+  }
+  receiptBlobUrlCache.clear();
+}
+
+onActiveLedgerChanged(() => {
+  clearReceiptUrlCache();
+});
 
 export class ApiClientError extends Error {
   status: number;
@@ -213,15 +234,17 @@ export const api = {
 
   createManualTransaction(
     payload: ManualTransactionInput,
+    options?: { warrantyMonths?: number | null },
   ): Promise<{ entry: JournalEntryDto; dailyAllowanceCents: number }> {
-    return runLocal(() => localCreateManualTransaction(payload));
+    return runLocal(() => localCreateManualTransaction(payload, options));
   },
 
   updateTransaction(
     id: string,
     payload: UpdateTransactionInput,
+    options?: { warrantyMonths?: number | null },
   ): Promise<{ entry: JournalEntryDto }> {
-    return runLocal(() => localUpdateTransaction(id, payload));
+    return runLocal(() => localUpdateTransaction(id, payload, options));
   },
 
   deleteTransaction(id: string): Promise<{ deleted: boolean; id: string }> {
@@ -353,6 +376,8 @@ export const api = {
       receiptBlobUrlCache.delete(receiptKey);
     }
     const deleted = await deleteLocalReceipt(receiptKey);
+    // SYNC-04: 同步刪除 Google Drive 雲端收據，避免重開機被重新拉回或成為永久孤立檔
+    void deleteReceiptFromGoogleDrive(receiptKey).catch(() => false);
     return { deleted, receiptKey };
   },
 
@@ -441,7 +466,11 @@ export const api = {
   },
 
   commitJsonRestore(payload: unknown): Promise<BackupRestoreCommitResultDto> {
-    return runLocal(() => localCommitJsonRestore(payload));
+    return runLocal(async () => {
+      const res = await localCommitJsonRestore(payload);
+      clearReceiptUrlCache();
+      return res;
+    });
   },
 
   cleanupOrphanReceipts(

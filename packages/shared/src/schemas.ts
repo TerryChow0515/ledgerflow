@@ -1454,6 +1454,23 @@ export const jsonRestorePayloadSchema = z.object({
   entryTags: z.array(restoreEntryTagItemSchema).optional().default([]),
   entryCount: z.number().int().min(0).optional(),
   entries: z.array(restoreJournalEntryItemSchema),
+  trashedEntries: z
+    .array(
+      z.object({
+        entry: restoreJournalEntryItemSchema,
+        deletedAt: restoreTimestampSchema,
+      }),
+    )
+    .optional(),
+  warranties: z
+    .record(
+      z.string().uuid(),
+      z.object({
+        months: z.number().int().min(1).max(120),
+        expiresAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      }),
+    )
+    .optional(),
 });
 
 export const pairDeviceSchema = z.object({

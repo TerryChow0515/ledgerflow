@@ -44,6 +44,7 @@ export function SinkingFundModal({ state, onClose, onSaved }: SinkingFundModalPr
   const [icon, setIcon] = useState('🎯');
   const [color, setColor] = useState('#007AFF');
   const [targetAmountStr, setTargetAmountStr] = useState('');
+  const [targetManuallyEdited, setTargetManuallyEdited] = useState(false);
   const [initialAmountStr, setInitialAmountStr] = useState('0');
   const [targetDate, setTargetDate] = useState('');
   const [isActive, setIsActive] = useState(true);
@@ -65,6 +66,7 @@ export function SinkingFundModal({ state, onClose, onSaved }: SinkingFundModalPr
       setIcon('🎯');
       setColor('#007AFF');
       setTargetAmountStr('');
+      setTargetManuallyEdited(false);
       setInitialAmountStr('0');
       setTargetDate('');
       setIsActive(true);
@@ -385,7 +387,10 @@ export function SinkingFundModal({ state, onClose, onSaved }: SinkingFundModalPr
                       setName(tpl.name);
                       setIcon(tpl.icon);
                       setColor(tpl.color);
-                      if (!targetAmountStr) setTargetAmountStr(tpl.target);
+                      if (!targetManuallyEdited || !targetAmountStr) {
+                        setTargetAmountStr(tpl.target);
+                        setTargetManuallyEdited(false);
+                      }
                     }}
                     className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white px-2.5 py-1.5 text-[12px] font-semibold text-[#1D1D1F] shadow-xs transition active:scale-95 dark:bg-[#2C2C2E] dark:text-white"
                   >
@@ -462,7 +467,10 @@ export function SinkingFundModal({ state, onClose, onSaved }: SinkingFundModalPr
                 type="text"
                 inputMode="decimal"
                 value={targetAmountStr}
-                onChange={(e) => setTargetAmountStr(e.target.value)}
+                onChange={(e) => {
+                  setTargetAmountStr(e.target.value);
+                  setTargetManuallyEdited(e.target.value.trim().length > 0);
+                }}
                 placeholder="例如 20000"
                 className="w-full rounded-xl bg-white px-3 py-2 text-[14px] font-semibold tabular-nums text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none dark:bg-[#2C2C2E] dark:text-white"
               />

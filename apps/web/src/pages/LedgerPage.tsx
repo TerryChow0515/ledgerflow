@@ -16,6 +16,7 @@ import { LedgerEntryList } from '../components/ledger/LedgerEntryList';
 import { LedgerFilterBar } from '../components/ledger/LedgerFilterBar';
 import { LedgerHeatmap } from '../components/ledger/LedgerHeatmap';
 import { api, type FetchLedgerParams, type RefreshScope } from '../lib/api';
+import { localRestoreTrashedEntry } from '../lib/local-engine/vault-core';
 import { displayHkd } from '../lib/privacy';
 import { useToast } from '../lib/useToast';
 
@@ -29,6 +30,7 @@ interface LedgerPageProps {
   onEditEntry: (entry: JournalEntryDto) => void;
   onOpenCsvImport?: () => void;
   onRepayCreditCard?: (accountId: string, amountCents: number) => void;
+  onShowUndoBanner?: (message: string, onUndo: () => Promise<void>) => void;
   onChanged: (scope?: RefreshScope) => void;
 }
 
@@ -63,6 +65,7 @@ export function LedgerPage({
   onEditEntry,
   onOpenCsvImport,
   onRepayCreditCard,
+  onShowUndoBanner,
   onChanged,
 }: LedgerPageProps) {
   const [viewMode, setViewMode] = useState<'list' | 'accounts' | 'heatmap'>('list');
@@ -350,7 +353,13 @@ export function LedgerPage({
       await api.deleteTransaction(entry.id);
       setPendingDeleteEntry(null);
       onChanged('transactions');
-      showToast('已刪除交易並原子回滾餘額');
+      if (onShowUndoBanner) {
+        onShowUndoBanner(`已移至最近刪除：${entry.merchantName}（30 天內可還原）`, async () => {
+          await localRestoreTrashedEntry(entry.id);
+        });
+      } else {
+        showToast('已移至最近刪除（30 天內可還原）');
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : '刪除失敗');
     } finally {
@@ -454,8 +463,20 @@ export function LedgerPage({
 
     try {
       if (batchDialog.type === 'delete') {
-        await api.batchTransactions({ action: 'delete', entryIds: selectedIds });
-        showToast(`已批量刪除 ${selectedIds.length} 筆交易並原子回滾餘額`);
+        const deletedIds = [...selectedIds];
+        await api.batchTransactions({ action: 'delete', entryIds: deletedIds });
+        if (onShowUndoBanner) {
+          onShowUndoBanner(
+            `已移至最近刪除：${deletedIds.length} 筆交易（30 天內可還原）`,
+            async () => {
+              for (const id of deletedIds) {
+                await localRestoreTrashedEntry(id).catch(() => null);
+              }
+            },
+          );
+        } else {
+          showToast(`已移至最近刪除（共 ${deletedIds.length} 筆）`);
+        }
       } else if (batchDialog.type === 'category') {
         if (!batchCategoryId) {
           throw new Error('請選擇目標分類');
@@ -580,7 +601,9 @@ export function LedgerPage({
           className="ios-card flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition active:scale-[0.99]"
         >
           <div className="min-w-0">
-            <p className="text-[11px] font-medium text-[#8E8E93]">淨流動資產</p>
+            <p className="text-[11px] font-medium text-[#8E8E93]">
+              {(ledger.nonLiquidAssetsCents ?? 0) > 0 ? '總資產淨值' : '淨流動資產'}
+            </p>
             <p className="mt-0.5 text-[20px] font-bold leading-tight tracking-[-0.02em] tabular-nums text-[#1D1D1F] dark:text-white">
               {displayHkd(ledger.netWorthCents, hideAmounts)}
             </p>

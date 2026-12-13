@@ -18,7 +18,7 @@
     "db:setup": "npm run db:migrate && npm run db:seed",
     "build": "npm run build --workspace=@ledgerflow/shared && npm run build --workspace=@ledgerflow/api && npm run build --workspace=@ledgerflow/web",
     "typecheck": "npm run typecheck --workspace=@ledgerflow/shared && npm run typecheck --workspace=@ledgerflow/api && npm run typecheck --workspace=@ledgerflow/web",
-    "test": "npm run test --workspace=@ledgerflow/api"
+    "test": "npm run test --workspace=@ledgerflow/api && npm run test --workspace=@ledgerflow/web"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

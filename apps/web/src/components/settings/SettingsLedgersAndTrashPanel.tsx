@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BookMarked, Check, Plus, RotateCcw, Shield, Trash2 } from 'lucide-react';
-import { formatHkd } from '@ledgerflow/shared';
+import { formatHkd, getHkDateKey, getHkDateParts } from '@ledgerflow/shared';
 import {
   localEmptyTrash,
   localListActiveWarranties,
@@ -41,6 +41,9 @@ export function SettingsLedgersPanel({
   const [newColor, setNewColor] = useState('#269A6B');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
+  const [editIcon, setEditIcon] = useState('📘');
+  const [editColor, setEditColor] = useState('#007AFF');
+  const [confirmDeleteBookId, setConfirmDeleteBookId] = useState<string | null>(null);
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -74,13 +77,13 @@ export function SettingsLedgersPanel({
   function handleRenameSave(id: string) {
     setError(null);
     try {
-      renameLedger(id, editName);
+      renameLedger(id, editName, editIcon, editColor);
       setBooks(listLedgers());
       setEditingId(null);
-      showToast('已更新帳本名稱');
+      showToast('已更新帳本名稱與外觀');
       onLedgerSwitched();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '更新帳本名稱失敗');
+      setError(err instanceof Error ? err.message : '更新帳本失敗');
     }
   }
 
@@ -90,6 +93,7 @@ export function SettingsLedgersPanel({
       await deleteLedger(book.id);
       setBooks(listLedgers());
       setActiveId(getActiveLedgerId());
+      setConfirmDeleteBookId(null);
       showToast(`已刪除帳本「${book.name}」`);
       onLedgerSwitched();
     } catch (err) {
@@ -116,27 +120,54 @@ export function SettingsLedgersPanel({
             return (
               <div key={book.id} className="flex items-center justify-between gap-2 py-2.5 first:pt-1 last:pb-0">
                 {editingId === book.id ? (
-                  <div className="flex flex-1 items-center gap-1.5">
-                    <input
-                      type="text"
-                      value={editName}
-                      onChange={(e) => setEditName(e.target.value)}
-                      className="min-w-0 flex-1 rounded-xl bg-[#F2F2F7] px-2.5 py-1.5 text-[13px] font-semibold text-[#1D1D1F] outline-none dark:bg-[#2C2C2E] dark:text-white"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => handleRenameSave(book.id)}
-                      className="lf-accent-bg rounded-xl px-3 py-1.5 text-[11px] font-semibold"
-                    >
-                      儲存
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditingId(null)}
-                      className="rounded-xl bg-[#767680]/14 px-2.5 py-1.5 text-[11px] font-semibold text-[#6E6E73]"
-                    >
-                      取消
-                    </button>
+                  <div className="flex-1 space-y-2 py-1">
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        className="min-w-0 flex-1 rounded-xl bg-[#F2F2F7] px-2.5 py-1.5 text-[13px] font-semibold text-[#1D1D1F] outline-none dark:bg-[#2C2C2E] dark:text-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleRenameSave(book.id)}
+                        className="lf-accent-bg rounded-xl px-3 py-1.5 text-[11px] font-semibold"
+                      >
+                        儲存
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingId(null)}
+                        className="rounded-xl bg-[#767680]/14 px-2.5 py-1.5 text-[11px] font-semibold text-[#6E6E73]"
+                      >
+                        取消
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {BOOK_ICONS.map((ic) => (
+                        <button
+                          key={ic}
+                          type="button"
+                          onClick={() => setEditIcon(ic)}
+                          className={`flex h-7 w-7 items-center justify-center rounded-lg text-[14px] ${
+                            editIcon === ic ? 'lf-accent-soft ring-1 ring-current' : 'bg-[#F2F2F7] dark:bg-[#2C2C2E]'
+                          }`}
+                        >
+                          {ic}
+                        </button>
+                      ))}
+                      <span className="mx-1 h-4 w-px bg-black/10 dark:bg-white/10" />
+                      {BOOK_COLORS.map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() => setEditColor(c)}
+                          className={`h-5 w-5 rounded-full ${editColor === c ? 'ring-2 ring-offset-1 ring-[#1D1D1F] dark:ring-white' : ''}`}
+                          style={{ backgroundColor: c }}
+                          aria-label={`選擇顏色 ${c}`}
+                        />
+                      ))}
+                    </div>
                   </div>
                 ) : (
                   <>
@@ -170,23 +201,44 @@ export function SettingsLedgersPanel({
                       <button
                         type="button"
                         onClick={() => {
+                          setConfirmDeleteBookId(null);
                           setEditingId(book.id);
                           setEditName(book.name);
+                          setEditIcon(book.icon);
+                          setEditColor(book.color);
                         }}
                         className="rounded-full bg-[#767680]/12 px-2.5 py-1 text-[11px] font-semibold text-[#6E6E73] dark:bg-[#767680]/28 dark:text-[#AEAEB2]"
                       >
-                        改名
+                        編輯
                       </button>
-                      {book.id !== 'main' && (
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteBook(book)}
-                          aria-label={`刪除 ${book.name}`}
-                          className="flex h-7 w-7 items-center justify-center rounded-full bg-[#FF3B30]/12 text-[#FF3B30]"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
+                      {book.id !== 'main' &&
+                        (confirmDeleteBookId === book.id ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteBook(book)}
+                              className="rounded-full bg-[#FF3B30] px-2.5 py-1 text-[11px] font-semibold text-white"
+                            >
+                              確認刪除
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteBookId(null)}
+                              className="rounded-full bg-[#767680]/14 px-2 py-1 text-[11px] text-[#6E6E73]"
+                            >
+                              取消
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteBookId(book.id)}
+                            aria-label={`刪除 ${book.name}`}
+                            className="flex h-7 w-7 items-center justify-center rounded-full bg-[#FF3B30]/12 text-[#FF3B30]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        ))}
                     </div>
                   </>
                 )}
@@ -256,6 +308,8 @@ export function SettingsTrashPanel({
 }) {
   const [items, setItems] = useState<TrashedEntryRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [confirmEmpty, setConfirmEmpty] = useState(false);
+  const [confirmPermId, setConfirmPermId] = useState<string | null>(null);
 
   async function reload() {
     setLoading(true);
@@ -285,12 +339,14 @@ export function SettingsTrashPanel({
 
   async function handlePermanentDelete(entryId: string) {
     await localPermanentDeleteTrashedEntry(entryId);
+    setConfirmPermId(null);
     await reload();
     showToast('已永久刪除該筆紀錄');
   }
 
   async function handleEmpty() {
     const res = await localEmptyTrash();
+    setConfirmEmpty(false);
     await reload();
     showToast(`已清空垃圾桶（共 ${res.deletedCount} 筆）`);
   }
@@ -304,15 +360,33 @@ export function SettingsTrashPanel({
             最近刪除（保留 30 日）
           </h3>
         </div>
-        {items.length > 0 && (
-          <button
-            type="button"
-            onClick={() => void handleEmpty()}
-            className="rounded-full bg-[#FF3B30]/12 px-3 py-1 text-[11px] font-semibold text-[#FF3B30]"
-          >
-            清空全部
-          </button>
-        )}
+        {items.length > 0 &&
+          (confirmEmpty ? (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void handleEmpty()}
+                className="rounded-full bg-[#FF3B30] px-3 py-1 text-[11px] font-semibold text-white"
+              >
+                確認永久清空
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmEmpty(false)}
+                className="rounded-full bg-[#767680]/14 px-2.5 py-1 text-[11px] font-semibold text-[#6E6E73]"
+              >
+                取消
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmEmpty(true)}
+              className="rounded-full bg-[#FF3B30]/12 px-3 py-1 text-[11px] font-semibold text-[#FF3B30]"
+            >
+              清空全部
+            </button>
+          ))}
       </div>
 
       {loading ? (
@@ -328,7 +402,7 @@ export function SettingsTrashPanel({
               0,
               Math.floor((Date.now() - new Date(rec.deletedAt).getTime()) / 86400_000),
             );
-            const daysLeft = Math.max(1, 30 - daysAgo);
+            const daysLeft = Math.max(0, 30 - daysAgo);
             return (
               <div key={rec.entry.id} className="flex items-center justify-between gap-2 py-2.5">
                 <div className="min-w-0 flex-1">
@@ -339,7 +413,8 @@ export function SettingsTrashPanel({
                     </span>
                   </p>
                   <p className="text-[11px] text-[#8E8E93]">
-                    交易日 {rec.entry.occurredAt.slice(0, 10)} · 尚餘 {daysLeft} 天自動清理
+                    交易日 {getHkDateKey(rec.entry.occurredAt)} ·{' '}
+                    {daysLeft > 0 ? `尚餘 ${daysLeft} 天自動清理` : '即將自動清理'}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
@@ -351,14 +426,33 @@ export function SettingsTrashPanel({
                     <RotateCcw className="h-3 w-3" />
                     還原
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => void handlePermanentDelete(rec.entry.id)}
-                    aria-label="永久刪除"
-                    className="flex h-7 w-7 items-center justify-center rounded-full bg-[#FF3B30]/10 text-[#FF3B30]"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  {confirmPermId === rec.entry.id ? (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => void handlePermanentDelete(rec.entry.id)}
+                        className="rounded-full bg-[#FF3B30] px-2 py-1 text-[10px] font-semibold text-white"
+                      >
+                        永久刪
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmPermId(null)}
+                        className="rounded-full bg-[#767680]/14 px-2 py-1 text-[10px] text-[#6E6E73]"
+                      >
+                        取消
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmPermId(rec.entry.id)}
+                      aria-label="永久刪除"
+                      className="flex h-7 w-7 items-center justify-center rounded-full bg-[#FF3B30]/10 text-[#FF3B30]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -401,7 +495,8 @@ export function SettingsWarrantyPanel({
     onChanged();
   }
 
-  const todayMs = Date.now();
+  const hkToday = getHkDateParts();
+  const todayUtcMs = Date.UTC(hkToday.year, hkToday.month - 1, hkToday.day);
 
   return (
     <section className="ios-card space-y-3 p-4">
@@ -422,9 +517,17 @@ export function SettingsWarrantyPanel({
       ) : (
         <div className="divide-y divide-black/[0.06] dark:divide-white/[0.08]">
           {items.map((item) => {
-            const expMs = new Date(`${item.warranty.expiresAt}T23:59:59+08:00`).getTime();
-            const daysLeft = Math.ceil((expMs - todayMs) / 86400_000);
+            const parts = item.warranty.expiresAt.split('-').map(Number);
+            const expUtcMs =
+              parts.length === 3
+                ? Date.UTC(parts[0]!, parts[1]! - 1, parts[2]!)
+                : todayUtcMs;
+            const daysLeft = Math.round((expUtcMs - todayUtcMs) / 86400_000);
             const expired = daysLeft < 0;
+            const durationLabel =
+              item.warranty.months % 12 === 0
+                ? `${item.warranty.months / 12} 年`
+                : `${item.warranty.months} 個月`;
             return (
               <div key={item.entryId} className="flex items-center justify-between gap-2 py-2.5">
                 <div className="min-w-0 flex-1">
@@ -435,7 +538,7 @@ export function SettingsWarrantyPanel({
                     </span>
                   </p>
                   <p className="text-[11px] text-[#8E8E93]">
-                    {item.warranty.months / 12} 年保養 · 到期日 {item.warranty.expiresAt}（
+                    {durationLabel}保養 · 到期日 {item.warranty.expiresAt}（
                     <span
                       className={
                         expired
@@ -445,7 +548,7 @@ export function SettingsWarrantyPanel({
                             : 'font-semibold text-[#34C759]'
                       }
                     >
-                      {expired ? '已過期' : `尚餘 ${daysLeft} 天`}
+                      {expired ? '已過期' : daysLeft === 0 ? '今日到期' : `尚餘 ${daysLeft} 天`}
                     </span>
                     ）
                   </p>

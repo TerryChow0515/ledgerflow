@@ -2,11 +2,6 @@ name: Build iOS Native App (.ipa)
 
 on:
   workflow_dispatch:
-    inputs:
-      api_base_url:
-        description: 'LedgerFlow Worker API Base URL'
-        required: false
-        default: 'https://ledgerflow-api.terry-hk-app.workers.dev'
   push:
     branches:
       - main
@@ -38,8 +33,6 @@ jobs:
         run: npm run build --workspace=@ledgerflow/shared
 
       - name: Build native web assets (offline bundle)
-        env:
-          VITE_API_BASE_URL: ${{ github.event.inputs.api_base_url || 'https://ledgerflow-api.terry-hk-app.workers.dev' }}
         run: npm run build:native --workspace=@ledgerflow/web
 
       - name: Sync Capacitor iOS project & CocoaPods

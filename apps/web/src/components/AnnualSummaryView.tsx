@@ -536,11 +536,11 @@ export function AnnualSummaryView({
         </div>
       </section>
 
-      {/* 3.5 淨流動資產走勢 (12 週期 Net Worth Curve) */}
+      {/* 3.5 總資產淨值走勢 (12 週期 Net Worth Curve) */}
       <section>
         <div className="mb-2 flex items-center justify-between px-1.5">
           <h2 className="text-[13px] font-semibold text-[#6E6E73] dark:text-[#8E8E93]">
-            淨流動資產走勢
+            總資產淨值走勢
           </h2>
           <span
             className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
@@ -560,7 +560,7 @@ export function AnnualSummaryView({
         <div className="ios-card p-4">
           <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
             <div>
-              <p className="text-[11px] font-medium text-[#8E8E93]">期末淨流動資產（流動資產 − 卡數）</p>
+              <p className="text-[11px] font-medium text-[#8E8E93]">期末總資產淨值（全部資產 − 卡數）</p>
               <p className="mt-0.5 text-[22px] font-bold tracking-tight tabular-nums text-[#1D1D1F] dark:text-white">
                 {displayHkd(latestNetWorthCents, hideAmounts)}
               </p>
@@ -688,7 +688,7 @@ export function AnnualSummaryView({
           </svg>
 
           <p className="no-print mt-1 text-center text-[11px] text-[#8E8E93]">
-            點擊節點可檢視各期末淨流動資產（轉帳還卡數不會造成淨資產虛增或虛減）
+            點擊節點可檢視各期末總資產淨值（轉帳還卡數不會造成淨資產虛增或虛減）
           </p>
         </div>
       </section>

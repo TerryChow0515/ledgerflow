@@ -7,7 +7,7 @@ const config: CapacitorConfig = {
   server: {
     iosScheme: 'capacitor',
     androidScheme: 'https',
-    allowNavigation: ['ledgerflow-api.terry-hk-app.workers.dev', 'ledgerflow-hk.pages.dev'],
+    allowNavigation: ['ledgerflow-hk.pages.dev', 'accounts.google.com', 'www.googleapis.com'],
   },
   ios: {
     contentInset: 'automatic',

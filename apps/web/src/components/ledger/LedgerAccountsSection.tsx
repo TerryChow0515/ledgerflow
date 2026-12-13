@@ -9,7 +9,11 @@ import {
   Plus,
   Scale,
 } from 'lucide-react';
-import { getNextMonthlyDayCountdown, type AccountDto } from '@ledgerflow/shared';
+import {
+  getNextMonthlyDayCountdown,
+  isNonLiquidAssetSubType,
+  type AccountDto,
+} from '@ledgerflow/shared';
 import { displayHkd } from '../../lib/privacy';
 
 interface LedgerAccountsSectionProps {
@@ -80,6 +84,15 @@ export function LedgerAccountsSection({
       <div className="divide-y divide-black/[0.06] dark:divide-white/[0.08]">
         {activePaymentAccounts.map((acc, idx) => {
           const isCard = acc.kind === 'liability';
+          const isNonLiquid = acc.kind === 'asset' && isNonLiquidAssetSubType(acc.subType);
+          const nonLiquidBadge =
+            acc.subType === 'time_deposit'
+              ? '定期存款'
+              : acc.subType === 'investment'
+                ? '股票投資'
+                : acc.subType === 'mpf'
+                  ? '強積金'
+                  : null;
           const isBusy = accountBusyId === acc.id;
           const statementCountdown =
             isCard && acc.statementDay ? getNextMonthlyDayCountdown(acc.statementDay) : null;
@@ -98,7 +111,9 @@ export function LedgerAccountsSection({
                     className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] text-[17px] ${
                       isCard
                         ? 'bg-[#FF3B30]/10 dark:bg-[#FF453A]/18'
-                        : 'bg-[#F2F2F7] dark:bg-[#2C2C2E]'
+                        : isNonLiquid
+                          ? 'bg-[#5856D6]/12 dark:bg-[#5E5CE6]/22'
+                          : 'bg-[#F2F2F7] dark:bg-[#2C2C2E]'
                     }`}
                   >
                     {acc.icon || (isCard ? '💳' : '🏦')}
@@ -113,9 +128,14 @@ export function LedgerAccountsSection({
                           信用卡
                         </span>
                       )}
+                      {nonLiquidBadge && (
+                        <span className="shrink-0 rounded-md bg-[#5856D6]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]">
+                          {nonLiquidBadge}
+                        </span>
+                      )}
                     </div>
                     <p className="text-[11px] text-[#8E8E93]">
-                      {isCard ? '未還欠款' : '可用餘額'} · {acc.currency}
+                      {isCard ? '未還欠款' : isNonLiquid ? '帳面市值（不計安全餘額）' : '可用餘額'} · {acc.currency}
                     </p>
                     {isCard && (statementCountdown || dueCountdown) && (
                       <div className="mt-1 flex flex-wrap gap-1">
@@ -175,9 +195,13 @@ export function LedgerAccountsSection({
                       type="button"
                       disabled={isBusy}
                       onClick={() => onReconcile(acc)}
-                      className="inline-flex items-center gap-1 rounded-full bg-[#007AFF]/10 px-2.5 py-1 text-[11px] font-semibold text-[#007AFF] transition active:opacity-70 dark:bg-[#0A84FF]/18 dark:text-[#0A84FF]"
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition active:opacity-70 ${
+                        isNonLiquid
+                          ? 'bg-[#5856D6]/14 text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]'
+                          : 'bg-[#007AFF]/10 text-[#007AFF] dark:bg-[#0A84FF]/18 dark:text-[#0A84FF]'
+                      }`}
                     >
-                      校準
+                      {isNonLiquid ? '更新市值' : '校準'}
                     </button>
                   )}
                 </div>

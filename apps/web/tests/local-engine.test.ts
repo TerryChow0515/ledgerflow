@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  localCreateAccount,
   localCreateManualTransaction,
   localCreateSinkingFund,
   localDeleteTransaction,
   localGetSettings,
   localListActiveWarranties,
   localListTrashedEntries,
+  localReconcileAccount,
   localRecordSinkingFundEvent,
   localRestoreTrashedEntry,
   localSetEntryWarranty,
@@ -311,5 +313,79 @@ describe('v3.0 Local-First Double-Entry Vault Engine', () => {
     // 6. CR 退款識別為 refund
     expect(rows[5]!.txKind).toBe('refund');
     expect(rows[5]!.amountCents).toBe(4_500);
+  });
+
+  it('tracks time_deposit, investment & mpf in Total Net Worth without polluting Safe-to-Spend', async () => {
+    const led0 = await fetchLocalLedger();
+    const bank = led0.assetAccounts.find((a) => a.name === '銀行戶口')!;
+    const rev = led0.revenueAccounts[0]!;
+
+    // 1. 銀行有 HK$100,000 流動現金
+    await localCreateManualTransaction({
+      txKind: 'income',
+      merchantName: '儲蓄入帳',
+      amountCents: 10_000_000,
+      accountId: bank.id,
+      revenueAccountId: rev.id,
+      originalCurrency: 'HKD',
+      fxRate: 1,
+      excludeFromBudget: false,
+      isRecurring: false,
+    });
+
+    // 2. 新增「定期存款」與「美股 ETF」（初始市值 HK$50,000）
+    const td = await localCreateAccount({
+      name: '銀行定期存款',
+      kind: 'asset',
+      subType: 'time_deposit',
+      currency: 'HKD',
+      icon: '🏛️',
+      initialBalanceCents: 0,
+    });
+    const etf = await localCreateAccount({
+      name: '美股 ETF',
+      kind: 'asset',
+      subType: 'investment',
+      currency: 'HKD',
+      icon: '📈',
+      initialBalanceCents: 5_000_000,
+    });
+
+    const sum1 = await computeLocalDashboardSummary();
+    expect(sum1.safeToSpend.liquidAssetsCents).toBe(10_000_000);
+    expect(sum1.safeToSpend.nonLiquidAssetsCents).toBe(5_000_000);
+    expect(sum1.safeToSpend.safeToSpendCents).toBe(10_000_000);
+    expect(sum1.safeToSpend.totalNetWorthCents).toBe(15_000_000);
+
+    // 3. 由銀行轉 HK$30,000 做定期 -> Safe-to-Spend 扣減 HK$30,000，總淨資產維持 HK$150,000 不變
+    await localCreateManualTransaction({
+      txKind: 'transfer',
+      merchantName: '敘造 3 個月定期',
+      amountCents: 3_000_000,
+      accountId: bank.id,
+      counterAccountId: td.account.id,
+      originalCurrency: 'HKD',
+      fxRate: 1,
+      excludeFromBudget: false,
+      isRecurring: false,
+    });
+
+    const sum2 = await computeLocalDashboardSummary();
+    expect(sum2.safeToSpend.liquidAssetsCents).toBe(7_000_000);
+    expect(sum2.safeToSpend.nonLiquidAssetsCents).toBe(8_000_000);
+    expect(sum2.safeToSpend.safeToSpendCents).toBe(7_000_000);
+    expect(sum2.safeToSpend.totalNetWorthCents).toBe(15_000_000);
+
+    // 4. 更新美股 ETF 市值至 HK$58,000 (+HK$8,000) -> 總淨資產升至 HK$158,000，Safe-to-Spend 仍為 HK$70,000
+    await localReconcileAccount(etf.account.id, {
+      actualBalanceCents: 5_800_000,
+      mode: 'adjustment',
+      note: '月底市值更新',
+    });
+
+    const sum3 = await computeLocalDashboardSummary();
+    expect(sum3.safeToSpend.nonLiquidAssetsCents).toBe(8_800_000);
+    expect(sum3.safeToSpend.totalNetWorthCents).toBe(15_800_000);
+    expect(sum3.safeToSpend.safeToSpendCents).toBe(7_000_000);
   });
 });

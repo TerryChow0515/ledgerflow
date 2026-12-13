@@ -305,7 +305,17 @@ export const createAccountSchema = z
     name: z.string().trim().min(1, '帳戶名稱不可為空').max(40, '帳戶名稱最多 40 字元'),
     kind: z.enum(['asset', 'liability']),
     subType: z
-      .enum(['bank', 'ewallet', 'octopus', 'cash', 'credit_card', 'general'])
+      .enum([
+        'bank',
+        'ewallet',
+        'octopus',
+        'cash',
+        'time_deposit',
+        'investment',
+        'mpf',
+        'credit_card',
+        'general',
+      ])
       .default('general'),
     currency: z
       .string()
@@ -330,7 +340,19 @@ export const createAccountSchema = z
 
 export const updateAccountSchema = z.object({
   name: z.string().trim().min(1, '帳戶名稱不可為空').max(40, '帳戶名稱最多 40 字元').optional(),
-  subType: z.enum(['bank', 'ewallet', 'octopus', 'cash', 'credit_card', 'general']).optional(),
+  subType: z
+    .enum([
+      'bank',
+      'ewallet',
+      'octopus',
+      'cash',
+      'time_deposit',
+      'investment',
+      'mpf',
+      'credit_card',
+      'general',
+    ])
+    .optional(),
   currency: z
     .string()
     .trim()
@@ -790,6 +812,9 @@ const accountSubTypeEnum = z.enum([
   'ewallet',
   'octopus',
   'cash',
+  'time_deposit',
+  'investment',
+  'mpf',
   'credit_card',
   'adjustment',
   'general',

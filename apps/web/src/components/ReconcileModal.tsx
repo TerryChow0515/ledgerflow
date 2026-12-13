@@ -3,6 +3,7 @@ import { Scale, X } from 'lucide-react';
 import {
   centsToDecimalString,
   formatHkd,
+  isNonLiquidAssetSubType,
   parseHkdStringToCents,
   type AccountDto,
 } from '@ledgerflow/shared';
@@ -49,6 +50,8 @@ export function ReconcileModal({
   }, [account]);
 
   if (!account) return null;
+  const isInvestmentLike =
+    account.kind === 'asset' && isNonLiquidAssetSubType(account.subType);
 
   let previewDiff: number | null = null;
   try {
@@ -97,7 +100,9 @@ export function ReconcileModal({
       <div className="mb-4 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Scale className="h-5 w-5 text-[#007AFF] dark:text-[#0A84FF]" />
-          <h2 className="text-[17px] font-bold text-[#1D1D1F] dark:text-white">一鍵餘額校準</h2>
+          <h2 className="text-[17px] font-bold text-[#1D1D1F] dark:text-white">
+            {isInvestmentLike ? '更新市值／定期利息結算' : '一鍵餘額校準'}
+          </h2>
         </div>
         <button
           type="button"

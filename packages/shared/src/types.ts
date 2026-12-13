@@ -5,9 +5,22 @@ export type AccountSubType =
   | 'ewallet'
   | 'octopus'
   | 'cash'
+  | 'time_deposit'
+  | 'investment'
+  | 'mpf'
   | 'credit_card'
   | 'adjustment'
   | 'general';
+
+export const NON_LIQUID_ASSET_SUBTYPES: ReadonlySet<AccountSubType> = new Set<AccountSubType>([
+  'time_deposit',
+  'investment',
+  'mpf',
+]);
+
+export function isNonLiquidAssetSubType(subType: AccountSubType | string | undefined): boolean {
+  return Boolean(subType && NON_LIQUID_ASSET_SUBTYPES.has(subType as AccountSubType));
+}
 
 export type TransactionKind = 'expense' | 'income' | 'transfer' | 'refund' | 'adjustment';
 
@@ -186,8 +199,10 @@ export interface DashboardSummaryDto {
   asOfHkDate: string;
   safeToSpend: {
     liquidAssetsCents: number;
+    nonLiquidAssetsCents?: number;
     creditDebtCents: number;
     netLiquidAssetsCents: number;
+    totalNetWorthCents?: number;
     remainingFixedBillsCents: number;
     monthlySavingsGoalCents: number;
     reservedFundCents: number;
@@ -224,6 +239,7 @@ export interface LedgerResponseDto {
   expenseAccounts: AccountDto[];
   revenueAccounts: AccountDto[];
   liquidAssetsCents: number;
+  nonLiquidAssetsCents?: number;
   creditDebtCents: number;
   netWorthCents: number;
   totalCount: number;

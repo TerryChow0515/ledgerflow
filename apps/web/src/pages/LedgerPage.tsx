@@ -623,36 +623,51 @@ export function LedgerPage({
           <section className="apple-card-hero p-5">
             <div>
               <p className="text-[13px] font-semibold text-[#6E6E73] dark:text-[#98989D]">
-                淨流動資產
+                {(ledger.nonLiquidAssetsCents ?? 0) > 0 ? '總資產淨值' : '淨流動資產'}
               </p>
               <p className="mt-1 text-[30px] font-bold leading-tight tracking-[-0.03em] tabular-nums text-[#1D1D1F] dark:text-white">
                 {displayHkd(ledger.netWorthCents, hideAmounts)}
               </p>
             </div>
 
-            <div className="mt-4 grid grid-cols-2 gap-3 border-t border-black/[0.06] pt-3.5 dark:border-white/[0.08]">
+            <div
+              className={`mt-4 grid gap-3 border-t border-black/[0.06] pt-3.5 dark:border-white/[0.08] ${
+                (ledger.nonLiquidAssetsCents ?? 0) > 0 ? 'grid-cols-3' : 'grid-cols-2'
+              }`}
+            >
               <div>
                 <div className="flex items-center gap-1 text-[11px] font-medium text-[#8E8E93]">
                   <Wallet className="h-3 w-3 text-[#34C759] dark:text-[#30D158]" />
                   流動資產
                 </div>
-                <p className="mt-0.5 text-[15px] font-semibold tabular-nums text-[#1D1D1F] dark:text-white">
-                  {displayHkd(ledger.liquidAssetsCents, hideAmounts)}
+                <p className="mt-0.5 text-[14px] font-semibold tabular-nums text-[#1D1D1F] dark:text-white">
+                  {displayHkd(ledger.liquidAssetsCents, hideAmounts, { hideZeroCents: (ledger.nonLiquidAssetsCents ?? 0) > 0 })}
                 </p>
               </div>
-              <div className="border-l border-black/[0.06] pl-3 dark:border-white/[0.08]">
+              {(ledger.nonLiquidAssetsCents ?? 0) > 0 && (
+                <div className="border-l border-black/[0.06] pl-2.5 dark:border-white/[0.08]">
+                  <div className="flex items-center gap-1 text-[11px] font-medium text-[#8E8E93]">
+                    <span className="h-2 w-2 rounded-full bg-[#5856D6] dark:bg-[#A5A4FF]" />
+                    定期・投資
+                  </div>
+                  <p className="mt-0.5 text-[14px] font-semibold tabular-nums text-[#5856D6] dark:text-[#A5A4FF]">
+                    {displayHkd(ledger.nonLiquidAssetsCents ?? 0, hideAmounts, { hideZeroCents: true })}
+                  </p>
+                </div>
+              )}
+              <div className="border-l border-black/[0.06] pl-2.5 dark:border-white/[0.08]">
                 <div className="flex items-center gap-1 text-[11px] font-medium text-[#8E8E93]">
                   <CreditCard className="h-3 w-3 text-[#FF3B30] dark:text-[#FF453A]" />
                   未還卡數
                 </div>
                 <p
-                  className={`mt-0.5 text-[15px] font-semibold tabular-nums ${
+                  className={`mt-0.5 text-[14px] font-semibold tabular-nums ${
                     ledger.creditDebtCents > 0
                       ? 'text-[#FF3B30] dark:text-[#FF453A]'
                       : 'text-[#1D1D1F] dark:text-white'
                   }`}
                 >
-                  {displayHkd(ledger.creditDebtCents, hideAmounts)}
+                  {displayHkd(ledger.creditDebtCents, hideAmounts, { hideZeroCents: (ledger.nonLiquidAssetsCents ?? 0) > 0 })}
                 </p>
               </div>
             </div>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Wallet, X } from 'lucide-react';
 import {
+  isNonLiquidAssetSubType,
   parseHkdStringToCents,
   type AccountDto,
   type AccountSubType,
@@ -20,15 +21,18 @@ const SUBTYPE_OPTIONS: Array<{
   label: string;
   defaultIcon: string;
 }> = [
-  { value: 'bank', label: '銀行戶口', defaultIcon: '🏦' },
+  { value: 'bank', label: '銀行戶口（流動）', defaultIcon: '🏦' },
   { value: 'ewallet', label: '電子錢包 (PayMe/AlipayHK)', defaultIcon: '📱' },
   { value: 'octopus', label: '八達通', defaultIcon: '🐙' },
   { value: 'cash', label: '現金', defaultIcon: '💵' },
+  { value: 'time_deposit', label: '定期存款（非流動・不干擾安全餘額）', defaultIcon: '🏛️' },
+  { value: 'investment', label: '股票 / ETF / 基金（非流動市值）', defaultIcon: '📈' },
+  { value: 'mpf', label: '強積金 MPF / 退休儲蓄（非流動）', defaultIcon: '🛡️' },
   { value: 'credit_card', label: '信用卡', defaultIcon: '💳' },
   { value: 'general', label: '其他帳戶', defaultIcon: '💰' },
 ];
 
-const ICON_PRESETS = ['🏦', '💳', '📱', '🐙', '💵', '💰', '🪙', '💎', '🌏'];
+const ICON_PRESETS = ['🏦', '💳', '📱', '🐙', '💵', '🏛️', '📈', '🛡️', '💰', '💎'];
 const CURRENCY_PRESETS = ['HKD', 'USD', 'CNY', 'JPY', 'GBP'];
 
 export function AccountModal({ open, account, onClose, onSuccess }: AccountModalProps) {
@@ -224,7 +228,11 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
             </label>
             {isEdit ? (
               <div className="inline-flex items-center rounded-xl bg-[#767680]/12 px-3 py-1.5 text-xs font-semibold text-[#1D1D1F] dark:bg-[#2C2C2E] dark:text-white">
-                {kind === 'liability' ? '負債帳戶（信用卡 / 應付款）' : '流動資產（銀行 / 錢包 / 現金）'}
+                {kind === 'liability'
+                  ? '負債帳戶（信用卡 / 應付款）'
+                  : isNonLiquidAssetSubType(subType)
+                    ? '非流動資產（定期 / 投資 / MPF）'
+                    : '流動資產（銀行 / 錢包 / 現金）'}
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-2">

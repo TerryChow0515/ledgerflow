@@ -4,6 +4,7 @@ import {
   getHkDateKey,
   getHkDateParts,
   getNextMonthlyDayCountdown,
+  isNonLiquidAssetSubType,
   normalizeMerchantName,
   resolveCategoryIcon,
   type AnalyticsCategorySliceDto,
@@ -260,12 +261,16 @@ export async function computeLocalDashboardSummary(now = new Date()): Promise<Da
   const accountsById = new Map(vault.accounts.map((a) => [a.id, a]));
 
   const liquidAssetsCents = vault.accounts
-    .filter((a) => a.kind === 'asset' && a.isActive)
+    .filter((a) => a.kind === 'asset' && a.isActive && !isNonLiquidAssetSubType(a.subType))
+    .reduce((sum, a) => sum + a.balanceCents, 0);
+  const nonLiquidAssetsCents = vault.accounts
+    .filter((a) => a.kind === 'asset' && a.isActive && isNonLiquidAssetSubType(a.subType))
     .reduce((sum, a) => sum + a.balanceCents, 0);
   const creditDebtCents = vault.accounts
     .filter((a) => a.kind === 'liability' && a.isActive)
     .reduce((sum, a) => sum + Math.max(0, a.balanceCents), 0);
   const netLiquidAssetsCents = liquidAssetsCents - creditDebtCents;
+  const totalNetWorthCents = liquidAssetsCents + nonLiquidAssetsCents - creditDebtCents;
 
   const cycleEntries = vault.entries.filter((e) =>
     inRange(e.occurredAt, cycle.startIso, cycle.endExclusiveIso),
@@ -343,8 +348,10 @@ export async function computeLocalDashboardSummary(now = new Date()): Promise<Da
     asOfHkDate: hk.dateKey,
     safeToSpend: {
       liquidAssetsCents,
+      nonLiquidAssetsCents,
       creditDebtCents,
       netLiquidAssetsCents,
+      totalNetWorthCents,
       remainingFixedBillsCents,
       monthlySavingsGoalCents,
       reservedFundCents,
@@ -393,7 +400,12 @@ export async function fetchLocalLedger(params?: LocalLedgerQuery): Promise<Ledge
     .filter((a) => a.kind === 'revenue' && a.isActive)
     .sort((a, b) => a.sortOrder - b.sortOrder);
 
-  const liquidAssetsCents = assetAccounts.reduce((s, a) => s + a.balanceCents, 0);
+  const liquidAssetsCents = assetAccounts
+    .filter((a) => !isNonLiquidAssetSubType(a.subType))
+    .reduce((s, a) => s + a.balanceCents, 0);
+  const nonLiquidAssetsCents = assetAccounts
+    .filter((a) => isNonLiquidAssetSubType(a.subType))
+    .reduce((s, a) => s + a.balanceCents, 0);
   const creditDebtCents = liabilityAccounts.reduce((s, a) => s + Math.max(0, a.balanceCents), 0);
 
   const qLower = params?.q?.trim().toLowerCase() ?? '';
@@ -454,8 +466,9 @@ export async function fetchLocalLedger(params?: LocalLedgerQuery): Promise<Ledge
     expenseAccounts,
     revenueAccounts,
     liquidAssetsCents,
+    nonLiquidAssetsCents,
     creditDebtCents,
-    netWorthCents: liquidAssetsCents - creditDebtCents,
+    netWorthCents: liquidAssetsCents + nonLiquidAssetsCents - creditDebtCents,
     totalCount: filtered.length,
     availableTags: Array.from(tagSet.values()).sort(),
     entries: page,

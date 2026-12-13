@@ -246,24 +246,42 @@ export function DashboardPage({
           </div>
         </div>
 
-        {/* 流動資產 / 未還卡數 精簡雙欄 */}
-        <div className="mt-4 grid grid-cols-2 gap-3 border-t border-black/[0.06] pt-3.5 dark:border-white/[0.08]">
+        {/* 流動資產 / (定期投資) / 未還卡數 精簡欄位 */}
+        <div
+          className={`mt-4 grid gap-3 border-t border-black/[0.06] pt-3.5 dark:border-white/[0.08] ${
+            (safeToSpend.nonLiquidAssetsCents ?? 0) > 0 ? 'grid-cols-3' : 'grid-cols-2'
+          }`}
+        >
           <div>
             <p className="text-[11px] font-medium text-[#8E8E93]">流動資產</p>
-            <p className="mt-0.5 text-[15px] font-semibold tabular-nums text-[#1D1D1F] dark:text-white">
-              {displayHkd(safeToSpend.liquidAssetsCents, hideAmounts)}
+            <p className="mt-0.5 text-[14px] font-semibold tabular-nums text-[#1D1D1F] dark:text-white">
+              {displayHkd(safeToSpend.liquidAssetsCents, hideAmounts, {
+                hideZeroCents: (safeToSpend.nonLiquidAssetsCents ?? 0) > 0,
+              })}
             </p>
           </div>
-          <div className="border-l border-black/[0.06] pl-3 dark:border-white/[0.08]">
+          {(safeToSpend.nonLiquidAssetsCents ?? 0) > 0 && (
+            <div className="border-l border-black/[0.06] pl-2.5 dark:border-white/[0.08]">
+              <p className="text-[11px] font-medium text-[#8E8E93]">定期・投資</p>
+              <p className="mt-0.5 text-[14px] font-semibold tabular-nums text-[#5856D6] dark:text-[#A5A4FF]">
+                {displayHkd(safeToSpend.nonLiquidAssetsCents ?? 0, hideAmounts, {
+                  hideZeroCents: true,
+                })}
+              </p>
+            </div>
+          )}
+          <div className="border-l border-black/[0.06] pl-2.5 dark:border-white/[0.08]">
             <p className="text-[11px] font-medium text-[#8E8E93]">未還卡數</p>
             <p
-              className={`mt-0.5 text-[15px] font-semibold tabular-nums ${
+              className={`mt-0.5 text-[14px] font-semibold tabular-nums ${
                 safeToSpend.creditDebtCents > 0
                   ? 'text-[#FF3B30] dark:text-[#FF453A]'
                   : 'text-[#1D1D1F] dark:text-white'
               }`}
             >
-              {displayHkd(safeToSpend.creditDebtCents, hideAmounts)}
+              {displayHkd(safeToSpend.creditDebtCents, hideAmounts, {
+                hideZeroCents: (safeToSpend.nonLiquidAssetsCents ?? 0) > 0,
+              })}
             </p>
           </div>
         </div>

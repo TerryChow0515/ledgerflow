@@ -5,6 +5,13 @@ import { createApp } from '../src/app.js';
 import { createPgliteDbClient, loadSchemaSql } from '../src/db/node-client.js';
 import type { DbClient } from '../src/db/types.js';
 import { runDailyCronJob } from '../src/services/cron.js';
+import {
+  createNeonAiGatewayClient,
+  DEFAULT_GEMINI_NATIVE_BASE_URL,
+  DEFAULT_GEMINI_OPENAI_BASE_URL,
+  resolveChatCompletionsEndpoint,
+  resolveGeminiNativeEndpoint,
+} from '../src/services/ai-gateway.js';
 import { createMemoryReceiptStore } from '../src/services/storage.js';
 import {
   base64UrlToBytes,
@@ -386,5 +393,76 @@ describe('智帳通 LedgerFlow v2.0 — 原生裝置安全配對、RFC 8291/8292
     const unsubBody = (await unsubRes.json()) as { unsubscribed: boolean; subscriptionCount: number };
     expect(unsubBody.unsubscribed).toBe(true);
     expect(unsubBody.subscriptionCount).toBe(0);
+  });
+
+  it('4. AI Gateway 端點相容與原生 Google Gemini REST (x-goog-api-key + 429 自動備援)', async () => {
+    expect(resolveChatCompletionsEndpoint(DEFAULT_GEMINI_OPENAI_BASE_URL)).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+    );
+    expect(resolveChatCompletionsEndpoint('https://branch-api.ai.ap-southeast-1.aws.neon.tech')).toBe(
+      'https://branch-api.ai.ap-southeast-1.aws.neon.tech/v1/chat/completions',
+    );
+    expect(resolveGeminiNativeEndpoint(DEFAULT_GEMINI_OPENAI_BASE_URL, 'gemini-3.8-flash')).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent',
+    );
+
+    const triedUrls: string[] = [];
+    const mockAiFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      triedUrls.push(url);
+      const hdrs = new Headers(init?.headers);
+      expect(hdrs.get('x-goog-api-key')).toBe('AQ.test-gemini-auth-key');
+      const body = JSON.parse(String(init?.body)) as {
+        systemInstruction?: { parts: Array<{ text: string }> };
+        contents: Array<{ role: string; parts: Array<Record<string, unknown>> }>;
+        generationConfig: { maxOutputTokens: number; responseMimeType: string };
+      };
+      expect(body.systemInstruction?.parts[0]?.text).toBe('sys');
+      expect(body.generationConfig.maxOutputTokens).toBeGreaterThanOrEqual(4096);
+      expect(body.generationConfig.responseMimeType).toBe('application/json');
+      if (triedUrls.length === 1) {
+        return new Response(JSON.stringify({ error: { message: 'Resource exhausted' } }), {
+          status: 429,
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  { text: 'internal reasoning', thought: true },
+                  { text: '{"ok":true,"provider":"gemini-native"}' },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+
+    const client = createNeonAiGatewayClient(
+      {
+        provider: 'gemini',
+        baseUrl: DEFAULT_GEMINI_NATIVE_BASE_URL,
+        apiKey: 'AQ.test-gemini-auth-key',
+        model: 'gemini-3.8-flash',
+        fallbackModels: ['gemini-3.6-flash'],
+      },
+      mockAiFetch,
+    );
+
+    const parsed = await client.completeJson<{ ok: boolean; provider: string }>({
+      messages: [
+        { role: 'system', content: 'sys' },
+        { role: 'user', content: 'test' },
+      ],
+    });
+    expect(parsed).toEqual({ ok: true, provider: 'gemini-native' });
+    expect(triedUrls).toEqual([
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent',
+    ]);
   });
 });

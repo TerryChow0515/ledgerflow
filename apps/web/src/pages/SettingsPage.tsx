@@ -1,48 +1,143 @@
-import { useMemo, useState } from 'react';
-import type { QuickTemplateDto, SettingsResponseDto } from '@ledgerflow/shared';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  BookMarked,
+  CalendarClock,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  FolderKanban,
+  Mic,
+  Palette,
+  Repeat,
+  Shield,
+  Sparkles,
+  Trash2,
+  Zap,
+} from 'lucide-react';
+import { formatHkd, type QuickTemplateDto, type SettingsResponseDto } from '@ledgerflow/shared';
 import type { RefreshScope } from '../lib/api';
 import type { AppLockConfig } from '../lib/app-lock';
+import {
+  localListActiveWarranties,
+  localListTrashedEntries,
+} from '../lib/local-engine/vault-core';
+import { getActiveLedgerMeta, listLedgers } from '../lib/local-engine/vault-store';
+import {
+  ACCENT_THEMES,
+  applyAccentTheme,
+  applyThemeMode,
+  getSavedAccentTheme,
+  getSavedThemeMode,
+  type AccentTheme,
+  type ThemeMode,
+} from '../lib/theme';
 import { useToast } from '../lib/useToast';
 import { JsonRestoreModal } from '../components/settings/JsonRestoreModal';
 import { SettingsCategoriesTab } from '../components/settings/SettingsCategoriesTab';
+import { SettingsCloudSyncSection } from '../components/settings/SettingsCloudSyncSection';
 import { SettingsGeneralTab } from '../components/settings/SettingsGeneralTab';
+import {
+  SettingsLedgersPanel,
+  SettingsTrashPanel,
+  SettingsWarrantyPanel,
+} from '../components/settings/SettingsLedgersAndTrashPanel';
 import { SettingsMerchantRulesTab } from '../components/settings/SettingsMerchantRulesTab';
 import { SettingsRecurringTab } from '../components/settings/SettingsRecurringTab';
+import { SettingsShortcutWizardPanel } from '../components/settings/SettingsShortcutWizardPanel';
+
+export type SettingsSubView =
+  | 'hub'
+  | 'ledgers'
+  | 'categories'
+  | 'budget'
+  | 'recurring'
+  | 'rules'
+  | 'shortcut'
+  | 'trash'
+  | 'warranty';
 
 interface SettingsPageProps {
   settings: SettingsResponseDto | null;
   templates?: QuickTemplateDto[];
   loading: boolean;
+  initialSubView?: SettingsSubView;
+  onSubViewConsumed?: () => void;
   onUpdated: (scope?: RefreshScope) => void;
   onTemplatesChanged?: () => void;
   onOpenCsvImport?: () => void;
+  onOpenPdfImport?: () => void;
   onRestored?: () => void;
   onOpenOnboarding?: () => void;
+  onOpenVoiceEntry?: () => void;
   onAppLockChanged?: (cfg: AppLockConfig | null) => void;
   onLockNow?: () => void;
-  onNativeUnpaired?: () => void;
+  onCloudPulled?: () => void;
+  onLedgerSwitched?: () => void;
 }
+
+const SUBVIEW_TITLES: Record<Exclude<SettingsSubView, 'hub'>, string> = {
+  ledgers: '帳本管理',
+  categories: '支出分類與排序',
+  budget: '出糧週期、預算與備份',
+  recurring: '固定開支與訂閱',
+  rules: '商戶自動歸類規則',
+  shortcut: 'Apple Pay 捷徑自動記帳',
+  trash: '最近刪除（30 天還原）',
+  warranty: '保養期追蹤',
+};
 
 export function SettingsPage({
   settings,
   templates = [],
   loading,
+  initialSubView,
+  onSubViewConsumed,
   onUpdated,
   onTemplatesChanged,
   onOpenCsvImport,
+  onOpenPdfImport,
   onRestored,
   onOpenOnboarding,
+  onOpenVoiceEntry,
   onAppLockChanged,
   onLockNow,
-  onNativeUnpaired,
+  onCloudPulled,
+  onLedgerSwitched,
 }: SettingsPageProps) {
-  const [settingsTab, setSettingsTab] = useState<'general' | 'categories' | 'recurring' | 'rules'>(
-    'general',
-  );
+  const [subView, setSubView] = useState<SettingsSubView>(initialSubView ?? 'hub');
   const [jsonRestoreOpen, setJsonRestoreOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const { toast, showToast } = useToast(2600);
   const [error, setError] = useState<string | null>(null);
+
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => getSavedThemeMode());
+  const [accentTheme, setAccentTheme] = useState<AccentTheme>(() => getSavedAccentTheme());
+  const [trashCount, setTrashCount] = useState(0);
+  const [warrantyCount, setWarrantyCount] = useState(0);
+
+  const ledgers = listLedgers();
+  const activeLedger = getActiveLedgerMeta();
+
+  useEffect(() => {
+    if (initialSubView && initialSubView !== 'hub') {
+      setSubView(initialSubView);
+      onSubViewConsumed?.();
+    }
+  }, [initialSubView, onSubViewConsumed]);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.all([localListTrashedEntries(), localListActiveWarranties()]).then(
+      ([trashed, warranties]) => {
+        if (!active) return;
+        setTrashCount(trashed.length);
+        setWarrantyCount(warranties.length);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [subView, settings]);
 
   const orderedCategories = useMemo(() => {
     const raw = settings?.allExpenseAccounts ?? settings?.expenseAccounts ?? [];
@@ -52,11 +147,124 @@ export function SettingsPage({
       .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
   }, [settings?.allExpenseAccounts, settings?.expenseAccounts]);
 
+  const totalBudgetCents = useMemo(
+    () => (settings?.envelopes ?? []).reduce((sum, e) => sum + e.allocatedCents, 0),
+    [settings?.envelopes],
+  );
+
+  function handleSelectAccent(accent: AccentTheme) {
+    setAccentTheme(accent);
+    applyAccentTheme(accent);
+    const label = ACCENT_THEMES.find((t) => t.id === accent)?.label ?? accent;
+    showToast(`已切換至「${label}」主題配色`);
+  }
+
+  function handleSelectMode(mode: ThemeMode) {
+    setThemeMode(mode);
+    applyThemeMode(mode);
+  }
+
   if (loading && !settings) {
     return <div className="h-64 animate-pulse rounded-[20px] bg-black/5 dark:bg-white/10" />;
   }
 
   if (!settings) return null;
+
+  const bentoTiles: Array<{
+    key: string;
+    title: string;
+    subtitle: string;
+    icon: typeof BookMarked;
+    iconBg: string;
+    onClick: () => void;
+  }> = [
+    {
+      key: 'ledgers',
+      title: '帳本',
+      subtitle: `${ledgers.length} 本獨立帳本`,
+      icon: BookMarked,
+      iconBg: 'bg-[#007AFF]/14 text-[#007AFF] dark:bg-[#0A84FF]/22 dark:text-[#0A84FF]',
+      onClick: () => setSubView('ledgers'),
+    },
+    {
+      key: 'categories',
+      title: '分類',
+      subtitle: `${orderedCategories.length} 個支出分類`,
+      icon: FolderKanban,
+      iconBg: 'bg-[#5856D6]/14 text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]',
+      onClick: () => setSubView('categories'),
+    },
+    {
+      key: 'budget',
+      title: '預算與週期',
+      subtitle: `${settings.budgetSettings.paydayOfMonth}號 · ${formatHkd(totalBudgetCents)}`,
+      icon: CalendarClock,
+      iconBg: 'bg-[#34C759]/14 text-[#248A3D] dark:bg-[#30D158]/22 dark:text-[#30D158]',
+      onClick: () => setSubView('budget'),
+    },
+    {
+      key: 'recurring',
+      title: '固定收支',
+      subtitle: `${settings.recurringRules.length} 項訂閱帳單`,
+      icon: Repeat,
+      iconBg: 'bg-[#FF9500]/14 text-[#C93400] dark:bg-[#FF9F0A]/22 dark:text-[#FF9F0A]',
+      onClick: () => setSubView('recurring'),
+    },
+    {
+      key: 'rules',
+      title: '商戶規則',
+      subtitle: `${settings.merchantRules.length} 條自動歸類`,
+      icon: Sparkles,
+      iconBg: 'bg-[#AF52DE]/14 text-[#AF52DE] dark:bg-[#BF5AF2]/22 dark:text-[#DA8FFF]',
+      onClick: () => setSubView('rules'),
+    },
+    {
+      key: 'voice',
+      title: '語音記帳',
+      subtitle: '免 AI 本機粵語',
+      icon: Mic,
+      iconBg: 'bg-[#FF2D55]/14 text-[#FF2D55] dark:bg-[#FF375F]/22 dark:text-[#FF6482]',
+      onClick: () => {
+        if (onOpenVoiceEntry) {
+          onOpenVoiceEntry();
+        } else {
+          showToast('請點擊主頁底部麥克風按鈕立即開始');
+        }
+      },
+    },
+    {
+      key: 'shortcut',
+      title: '自動記帳',
+      subtitle: 'Apple Pay 捷徑',
+      icon: Zap,
+      iconBg: 'bg-[#34C759]/14 text-[#248A3D] dark:bg-[#30D158]/22 dark:text-[#30D158]',
+      onClick: () => setSubView('shortcut'),
+    },
+    {
+      key: 'backup',
+      title: '匯入與備份',
+      subtitle: 'PDF 月結單 / CSV / JSON',
+      icon: Download,
+      iconBg: 'bg-[#5AC8FA]/18 text-[#007AFF] dark:bg-[#64D2FF]/20 dark:text-[#64D2FF]',
+      onClick: () => setSubView('budget'),
+    },
+    {
+      key: 'trash',
+      title: '最近刪除',
+      subtitle: trashCount > 0 ? `${trashCount} 筆可還原` : '30 天防誤刪',
+      icon: Trash2,
+      iconBg: 'bg-[#FF3B30]/12 text-[#FF3B30] dark:bg-[#FF453A]/20 dark:text-[#FF453A]',
+      onClick: () => setSubView('trash'),
+    },
+    {
+      key: 'warranty',
+      title: '保養期追蹤',
+      subtitle: warrantyCount > 0 ? `${warrantyCount} 件追蹤中` : '到期自動提醒',
+      icon: Shield,
+      iconBg: 'bg-[#FF9500]/14 text-[#C93400] dark:bg-[#FF9F0A]/22 dark:text-[#FF9F0A]',
+      onClick: () => setSubView('warranty'),
+    },
+  ];
 
   return (
     <div className="space-y-4">
@@ -71,33 +279,170 @@ export function SettingsPage({
         </div>
       )}
 
-      {/* iOS Segmented Control 設定分頁 */}
-      <div className="ios-segmented grid grid-cols-4">
-        {(
-          [
-            { id: 'general', label: '外觀預算' },
-            { id: 'categories', label: `分類(${orderedCategories.length})` },
-            { id: 'recurring', label: `訂閱(${settings.recurringRules.length})` },
-            { id: 'rules', label: `規則(${settings.merchantRules.length})` },
-          ] as const
-        ).map((tab) => {
-          const active = settingsTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setSettingsTab(tab.id)}
-              className={`py-1.5 text-[11px] font-semibold transition ${
-                active ? 'ios-segmented-item-active' : 'text-[#6E6E73] dark:text-[#98989D]'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      {subView !== 'hub' && (
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              setSubView('hub');
+            }}
+            className="lf-accent-text inline-flex items-center gap-0.5 text-[14px] font-semibold active:opacity-65"
+          >
+            <ChevronLeft className="h-4.5 w-4.5" />
+            返回設定
+          </button>
+          <span className="text-[13px] font-bold text-[#1D1D1F] dark:text-white">
+            {SUBVIEW_TITLES[subView]}
+          </span>
+          <span className="w-16" />
+        </div>
+      )}
 
-      {settingsTab === 'general' && (
+      {subView === 'hub' && (
+        <div className="space-y-4 animate-tab-enter">
+          {/* Active Ledger Banner Card */}
+          <button
+            type="button"
+            onClick={() => setSubView('ledgers')}
+            className="ios-card flex w-full items-center justify-between gap-3 p-4 text-left transition active:scale-[0.99]"
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              <span
+                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-[24px]"
+                style={{ backgroundColor: `${activeLedger.color}1F` }}
+              >
+                {activeLedger.icon}
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-[16px] font-bold text-[#1D1D1F] dark:text-white">
+                  {activeLedger.name}
+                </p>
+                <p className="mt-0.5 text-[12px] text-[#8E8E93]">
+                  週期 {settings.cycleLabel} · 零伺服器本機優先版
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#8E8E93]" />
+          </button>
+
+          {/* 2-Column Bento Settings Grid (DinoWallet-inspired) */}
+          <div className="grid grid-cols-2 gap-2.5">
+            {bentoTiles.map((tile) => {
+              const Icon = tile.icon;
+              return (
+                <button
+                  key={tile.key}
+                  type="button"
+                  onClick={tile.onClick}
+                  className="ios-card flex flex-col items-start gap-2 p-3.5 text-left transition active:scale-[0.97]"
+                >
+                  <span
+                    className={`flex h-9 w-9 items-center justify-center rounded-xl ${tile.iconBg}`}
+                  >
+                    <Icon className="h-4.5 w-4.5" />
+                  </span>
+                  <div className="min-w-0 w-full">
+                    <p className="truncate text-[14px] font-bold text-[#1D1D1F] dark:text-white">
+                      {tile.title}
+                    </p>
+                    <p className="mt-0.5 truncate text-[11px] text-[#8E8E93]">{tile.subtitle}</p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* 5 套主題配色 + 深淺模式 */}
+          <section className="ios-card space-y-3.5 p-4">
+            <div className="flex items-center gap-2">
+              <Palette className="h-4 w-4 lf-accent-text" />
+              <h3 className="text-[15px] font-semibold text-[#1D1D1F] dark:text-white">
+                主題配色與外觀
+              </h3>
+            </div>
+
+            <div className="grid grid-cols-5 gap-2">
+              {ACCENT_THEMES.map((preset) => {
+                const selected = accentTheme === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => handleSelectAccent(preset.id)}
+                    className="flex flex-col items-center gap-1.5 py-1 transition active:scale-95"
+                  >
+                    <span
+                      className={`flex h-9 w-9 items-center justify-center rounded-full transition ${
+                        selected
+                          ? 'ring-2 ring-[#1D1D1F] ring-offset-2 dark:ring-white dark:ring-offset-[#1C1C1E]'
+                          : 'opacity-85'
+                      }`}
+                      style={{ backgroundColor: preset.swatch }}
+                    >
+                      {selected && <span className="h-2.5 w-2.5 rounded-full bg-white" />}
+                    </span>
+                    <span
+                      className={`text-[11px] ${
+                        selected
+                          ? 'font-bold text-[#1D1D1F] dark:text-white'
+                          : 'font-medium text-[#8E8E93]'
+                      }`}
+                    >
+                      {preset.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="ios-segmented grid grid-cols-3">
+              {(
+                [
+                  { key: 'system', label: '跟隨系統' },
+                  { key: 'light', label: '淺色模式' },
+                  { key: 'dark', label: '深色模式' },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => handleSelectMode(item.key)}
+                  className={`py-1.5 text-[12px] font-semibold transition ${
+                    themeMode === item.key
+                      ? 'ios-segmented-item-active'
+                      : 'text-[#6E6E73] dark:text-[#98989D]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          {/* Google Drive 同步、BYOK AI 與 Face ID 安全鎖 */}
+          <SettingsCloudSyncSection
+            showToast={showToast}
+            setError={setError}
+            onAppLockChanged={onAppLockChanged}
+            onLockNow={onLockNow}
+            onCloudPulled={onCloudPulled}
+          />
+        </div>
+      )}
+
+      {subView === 'ledgers' && (
+        <SettingsLedgersPanel
+          showToast={showToast}
+          setError={setError}
+          onLedgerSwitched={() => {
+            onLedgerSwitched?.();
+            onUpdated('all');
+          }}
+        />
+      )}
+
+      {subView === 'budget' && (
         <SettingsGeneralTab
           settings={settings}
           templates={templates}
@@ -108,15 +453,16 @@ export function SettingsPage({
           onUpdated={onUpdated}
           onTemplatesChanged={onTemplatesChanged}
           onOpenCsvImport={onOpenCsvImport}
+          onOpenPdfImport={onOpenPdfImport}
           onOpenJsonRestore={() => setJsonRestoreOpen(true)}
           onOpenOnboarding={onOpenOnboarding}
           onAppLockChanged={onAppLockChanged}
           onLockNow={onLockNow}
-          onNativeUnpaired={onNativeUnpaired}
+          onCloudPulled={onCloudPulled}
         />
       )}
 
-      {settingsTab === 'categories' && (
+      {subView === 'categories' && (
         <SettingsCategoriesTab
           settings={settings}
           orderedCategories={orderedCategories}
@@ -128,7 +474,7 @@ export function SettingsPage({
         />
       )}
 
-      {settingsTab === 'recurring' && (
+      {subView === 'recurring' && (
         <SettingsRecurringTab
           settings={settings}
           saving={saving}
@@ -139,7 +485,7 @@ export function SettingsPage({
         />
       )}
 
-      {settingsTab === 'rules' && (
+      {subView === 'rules' && (
         <SettingsMerchantRulesTab
           settings={settings}
           saving={saving}
@@ -147,6 +493,29 @@ export function SettingsPage({
           setError={setError}
           showToast={showToast}
           onUpdated={onUpdated}
+        />
+      )}
+
+      {subView === 'shortcut' && (
+        <SettingsShortcutWizardPanel
+          showToast={showToast}
+          setError={setError}
+          onAutoEntryCreated={() => onUpdated('transactions')}
+        />
+      )}
+
+      {subView === 'trash' && (
+        <SettingsTrashPanel
+          showToast={showToast}
+          setError={setError}
+          onChanged={() => onUpdated('transactions')}
+        />
+      )}
+
+      {subView === 'warranty' && (
+        <SettingsWarrantyPanel
+          showToast={showToast}
+          onChanged={() => onUpdated('transactions')}
         />
       )}
 

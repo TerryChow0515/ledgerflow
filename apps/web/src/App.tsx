@@ -3,11 +3,17 @@ import {
   AlertCircle,
   BarChart3,
   BookOpen,
+  Camera,
+  ChevronDown,
   ClipboardCheck,
+  Cloud,
+  CloudOff,
   CloudUpload,
   Eye,
   EyeOff,
+  FileText,
   LayoutDashboard,
+  Mic,
   Plus,
   RefreshCw,
   Settings,
@@ -27,16 +33,21 @@ import {
   type SettingsResponseDto,
 } from '@ledgerflow/shared';
 import { AppLockOverlay } from './components/AppLockOverlay';
-import { NativePairingScreen } from './components/NativePairingScreen';
+import { GoogleSignInScreen } from './components/GoogleSignInScreen';
 import { api, type RefreshScope } from './lib/api';
 import { hydrateAppLock, readAppLockSync, type AppLockConfig } from './lib/app-lock';
-import { readOfflineSnapshot, saveOfflineSnapshot } from './lib/cache';
-import { isNativeApp, subscribeNativeLifecycle } from './lib/native';
+import { hydrateByokAiSettings } from './lib/byok-ai';
 import {
-  hydrateNativeAuth,
-  isNativePairingRequired,
-  onNativeAuthInvalidated,
-} from './lib/native-auth';
+  getDriveSyncSnapshot,
+  initGoogleDriveSync,
+  isGuestModeChosen,
+  onCloudVaultPulled,
+  subscribeDriveSync,
+  syncWithGoogleDrive,
+  type DriveSyncSnapshot,
+} from './lib/google-drive';
+import { getActiveLedgerMeta, type LedgerBookMeta } from './lib/local-engine/vault-store';
+import { subscribeNativeLifecycle } from './lib/native';
 import { notifyPendingSummaryOnce, syncAppBadgeCount } from './lib/notifications';
 import {
   clearOfflineQueueItemError,
@@ -47,8 +58,15 @@ import {
   type OfflineQueueItem,
 } from './lib/offline-queue';
 import { displayHkd, getSavedPrivacyMode, savePrivacyMode } from './lib/privacy';
-import { applyThemeMode, getSavedThemeMode } from './lib/theme';
+import { processShortcutAutoEntryUrl } from './lib/shortcut-auto-entry';
+import {
+  applyAccentTheme,
+  applyThemeMode,
+  getSavedAccentTheme,
+  getSavedThemeMode,
+} from './lib/theme';
 import { DashboardPage } from './pages/DashboardPage';
+import type { SettingsSubView } from './pages/SettingsPage';
 
 const AnalyticsPage = lazy(() =>
   import('./pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })),
@@ -66,11 +84,17 @@ const SettingsPage = lazy(() =>
 const QuickEntryModal = lazy(() =>
   import('./components/QuickEntryModal').then((m) => ({ default: m.QuickEntryModal })),
 );
+const VoiceQuickEntryModal = lazy(() =>
+  import('./components/VoiceQuickEntryModal').then((m) => ({ default: m.VoiceQuickEntryModal })),
+);
 const AiAssistantModal = lazy(() =>
   import('./components/AiAssistantModal').then((m) => ({ default: m.AiAssistantModal })),
 );
 const CsvImportModal = lazy(() =>
   import('./components/CsvImportModal').then((m) => ({ default: m.CsvImportModal })),
+);
+const PdfImportModal = lazy(() =>
+  import('./components/PdfImportModal').then((m) => ({ default: m.PdfImportModal })),
 );
 const EditEntryModal = lazy(() =>
   import('./components/EditEntryModal').then((m) => ({ default: m.EditEntryModal })),
@@ -111,12 +135,15 @@ export function App() {
   const [isOffline, setIsOffline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? !navigator.onLine : false,
   );
-  const [usingCachedSnapshot, setUsingCachedSnapshot] = useState(false);
 
   const [quickModalOpen, setQuickModalOpen] = useState(false);
+  const [quickAutoReceipt, setQuickAutoReceipt] = useState(false);
   const [quickDraft, setQuickDraft] = useState<AiTransactionDraftItemDto | null>(null);
+  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
   const [aiAssistantOpen, setAiAssistantOpen] = useState(false);
   const [csvImportOpen, setCsvImportOpen] = useState(false);
+  const [pdfImportOpen, setPdfImportOpen] = useState(false);
+  const [scanMenuOpen, setScanMenuOpen] = useState(false);
   const [reconcileTarget, setReconcileTarget] = useState<AccountDto | null>(null);
   const [editTarget, setEditTarget] = useState<JournalEntryDto | null>(null);
   const [analyticsRefreshNonce, setAnalyticsRefreshNonce] = useState(0);
@@ -124,10 +151,20 @@ export function App() {
   const [syncingQueue, setSyncingQueue] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
 
-  // v2.0: 原生裝置配對與 Face ID / 安全密碼鎖狀態
-  const [nativeBootReady, setNativeBootReady] = useState<boolean>(() => !isNativeApp());
-  const [pairingNeeded, setPairingNeeded] = useState<boolean>(() => isNativePairingRequired());
-  const [pairingNotice, setPairingNotice] = useState<string | null>(null);
+  // v3.1: 多帳本、捷徑自動入帳橫幅、設定子頁快捷跳轉
+  const [activeLedgerMeta, setActiveLedgerMeta] = useState<LedgerBookMeta>(() =>
+    getActiveLedgerMeta(),
+  );
+  const [settingsSubViewReq, setSettingsSubViewReq] = useState<SettingsSubView | undefined>(
+    undefined,
+  );
+  const [shortcutToast, setShortcutToast] = useState<string | null>(null);
+
+  // v3.0: 本機優先 + Google Drive 雲端同步與 Face ID / 安全密碼鎖
+  const [bootReady, setBootReady] = useState<boolean>(false);
+  const [driveSnap, setDriveSnap] = useState<DriveSyncSnapshot>(() => getDriveSyncSnapshot());
+  const [guestDismissed, setGuestDismissed] = useState<boolean>(() => isGuestModeChosen());
+  const [showSignInOverlay, setShowSignInOverlay] = useState<boolean>(false);
   const [appLockCfg, setAppLockCfg] = useState<AppLockConfig | null>(() => readAppLockSync());
   const [isAppLocked, setIsAppLocked] = useState<boolean>(() => Boolean(readAppLockSync()?.enabled));
 
@@ -153,6 +190,7 @@ export function App() {
 
   useEffect(() => {
     applyThemeMode(getSavedThemeMode());
+    applyAccentTheme(getSavedAccentTheme());
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     const onChange = () => {
       if (getSavedThemeMode() === 'system') {
@@ -228,22 +266,7 @@ export function App() {
         }
       }
 
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        const snapshot = readOfflineSnapshot();
-        if (snapshot) {
-          setSummary(snapshot.summary);
-          setLedger(snapshot.ledger);
-          setUsingCachedSnapshot(true);
-        } else {
-          setError('目前處於離線狀態，且未有可用的離線快取資料');
-        }
-        setLoading(false);
-        return;
-      }
-
       try {
-        let nextSummary: DashboardSummaryDto | null = null;
-        let nextLedger: LedgerResponseDto | null = null;
         const tasks: Promise<unknown>[] = [];
 
         if (
@@ -255,7 +278,6 @@ export function App() {
         ) {
           tasks.push(
             api.getDashboardSummary().then((sumRes) => {
-              nextSummary = sumRes;
               setSummary(sumRes);
               syncAppBadgeCount(
                 (sumRes.pendingReviewCount ?? 0) + (sumRes.aaReceivablesSummary?.openCount ?? 0),
@@ -268,7 +290,6 @@ export function App() {
         if (scope === 'all' || scope === 'transactions' || scope === 'accounts') {
           tasks.push(
             api.getLedger().then((ledRes) => {
-              nextLedger = ledRes;
               setLedger(ledRes);
             }),
           );
@@ -296,23 +317,8 @@ export function App() {
         if (scope === 'all' || scope === 'transactions') {
           setAnalyticsRefreshNonce((n) => n + 1);
         }
-
-        const snapSummary = nextSummary ?? summaryRef.current;
-        const snapLedger = nextLedger ?? ledgerRef.current;
-        if (snapSummary && snapLedger && (nextSummary || nextLedger)) {
-          saveOfflineSnapshot(snapSummary, snapLedger);
-          setUsingCachedSnapshot(false);
-        }
       } catch (err) {
-        const snapshot = readOfflineSnapshot();
-        if (snapshot && (typeof navigator === 'undefined' || !navigator.onLine || !summaryRef.current)) {
-          setSummary(snapshot.summary);
-          setLedger(snapshot.ledger);
-          setUsingCachedSnapshot(true);
-          setError(null);
-        } else {
-          setError(err instanceof Error ? err.message : '無法連接 LedgerFlow API');
-        }
+        setError(err instanceof Error ? err.message : '無法讀取本機帳本資料');
       } finally {
         setLoading(false);
       }
@@ -352,7 +358,6 @@ export function App() {
   const materializeRecurringIfNeeded = useCallback(
     async (refreshAfter = true) => {
       if (materializeDoneRef.current) return;
-      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
       materializeDoneRef.current = true;
       try {
         const res = await api.materializeRecurringEntries();
@@ -366,45 +371,46 @@ export function App() {
     [refreshCore],
   );
 
-  // 原生 App 啟動時還原耐久儲存（裝置配對權杖、安全鎖與離線佇列）
+  // v3.0 啟動：還原 Google Drive 同步狀態、BYOK AI 金鑰、App 安全鎖與舊版離線佇列
   useEffect(() => {
     let active = true;
-    void Promise.all([hydrateNativeAuth(), hydrateAppLock(), hydrateOfflineQueue()]).then(
-      ([creds, lock, queue]) => {
-        if (!active) return;
-        setOfflineQueue(queue);
-        if (lock?.enabled) {
-          setAppLockCfg(lock);
-          setIsAppLocked(true);
-        }
-        if (isNativeApp()) {
-          setPairingNeeded(!creds?.token);
-        }
-        setNativeBootReady(true);
-      },
-    );
-    const unsubAuth = onNativeAuthInvalidated(() => {
-      if (isNativeApp()) {
-        setPairingNotice('此裝置權杖已失效或於網頁端被撤銷，請重新輸入配對碼。');
-        setPairingNeeded(true);
-      }
+    const unsubDrive = subscribeDriveSync(setDriveSnap);
+    const unsubPull = onCloudVaultPulled(() => {
+      void refreshCore('all');
     });
+
+    void Promise.all([
+      initGoogleDriveSync(),
+      hydrateByokAiSettings(),
+      hydrateAppLock(),
+      hydrateOfflineQueue(),
+    ]).then(([snap, _ai, lock, queue]) => {
+      if (!active) return;
+      setDriveSnap(snap);
+      setGuestDismissed(isGuestModeChosen());
+      setOfflineQueue(queue);
+      if (lock?.enabled) {
+        setAppLockCfg(lock);
+        setIsAppLocked(true);
+      }
+      setBootReady(true);
+    });
+
     return () => {
       active = false;
-      unsubAuth();
+      unsubDrive();
+      unsubPull();
     };
-  }, []);
+  }, [refreshCore]);
 
   useEffect(() => {
-    if (!nativeBootReady || pairingNeeded) return;
+    if (!bootReady) return;
     void refreshCore('all');
-    if (typeof navigator === 'undefined' || navigator.onLine) {
-      void syncPendingQueue(true);
-      void materializeRecurringIfNeeded(true);
-    }
-  }, [materializeRecurringIfNeeded, nativeBootReady, pairingNeeded, refreshCore, syncPendingQueue]);
+    void syncPendingQueue(true);
+    void materializeRecurringIfNeeded(true);
+  }, [bootReady, materializeRecurringIfNeeded, refreshCore, syncPendingQueue]);
 
-  // 監聽原生背景切換（逾 60 秒自動上鎖 + 返回前景同步）與 SW Background Sync 訊息
+  // 監聽背景切換（逾 60 秒自動上鎖 + 返回前景同步）與網路恢復同步
   useEffect(() => {
     const unsubNative = subscribeNativeLifecycle({
       onBackground() {
@@ -420,16 +426,15 @@ export function App() {
         ) {
           setIsAppLocked(true);
         }
-        if (!pairingNeeded) {
-          void syncPendingQueue(true);
-          void refreshCore('transactions');
-        }
+        void syncPendingQueue(true);
+        void syncWithGoogleDrive({ interactive: false });
+        void refreshCore('transactions');
       },
       onNetworkChange(connected) {
         setIsOffline(!connected);
-        if (connected && !pairingNeeded) {
+        if (connected) {
           void syncPendingQueue(true);
-          void refreshCore('all');
+          void syncWithGoogleDrive({ interactive: false });
         }
       },
     });
@@ -437,6 +442,7 @@ export function App() {
     const handleSwMessage = (ev: MessageEvent) => {
       if (ev.data && (ev.data as { type?: string }).type === 'LEDGERFLOW_TRIGGER_SYNC') {
         void syncPendingQueue(true);
+        void syncWithGoogleDrive({ interactive: false });
       }
     };
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
@@ -449,28 +455,47 @@ export function App() {
         navigator.serviceWorker.removeEventListener('message', handleSwMessage);
       }
     };
-  }, [appLockCfg, pairingNeeded, refreshCore, syncPendingQueue]);
+  }, [appLockCfg, refreshCore, syncPendingQueue]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     const action = params.get('action');
+    const isAutoShortcut = params.get('auto') === '1' || action === 'auto-entry';
+    if (isAutoShortcut) {
+      setGuestDismissed(true);
+      const currentSearch = window.location.search;
+      window.history.replaceState({}, '', window.location.pathname);
+      void processShortcutAutoEntryUrl(currentSearch).then((res) => {
+        if (res) {
+          setShortcutToast(res.summaryText);
+          void refreshCore('transactions');
+          window.setTimeout(() => setShortcutToast(null), 5000);
+        }
+      });
+      return;
+    }
     if (action === 'quick-entry') {
       setQuickDraft(null);
+      setQuickAutoReceipt(false);
       setQuickModalOpen(true);
       if (!templatesLoadedRef.current) {
         void loadTemplates();
       }
       window.history.replaceState({}, '', window.location.pathname);
+    } else if (action === 'voice-entry') {
+      setVoiceModalOpen(true);
+      window.history.replaceState({}, '', window.location.pathname);
     } else if (action === 'ai-assistant') {
       setAiAssistantOpen(true);
       window.history.replaceState({}, '', window.location.pathname);
     }
-  }, [loadTemplates]);
+  }, [loadTemplates, refreshCore]);
 
   useEffect(() => {
     if (onboardingCheckedRef.current) return;
-    if (loading || !ledger || isOffline) return;
+    if (loading || !ledger) return;
+    if (!driveSnap.user && !guestDismissed) return;
     onboardingCheckedRef.current = true;
     let done = false;
     try {
@@ -484,23 +509,16 @@ export function App() {
       }
       setOnboardingOpen(true);
     }
-  }, [isOffline, ledger, loadSettings, loading]);
+  }, [driveSnap.user, guestDismissed, ledger, loadSettings, loading]);
 
   useEffect(() => {
     const handleOffline = () => {
       setIsOffline(true);
-      const snapshot = readOfflineSnapshot();
-      if (snapshot) {
-        setSummary((prev) => prev ?? snapshot.summary);
-        setLedger((prev) => prev ?? snapshot.ledger);
-        setUsingCachedSnapshot(true);
-        setError(null);
-      }
     };
     const handleOnline = () => {
       setIsOffline(false);
-      void refreshCore('all');
       void syncPendingQueue(true);
+      void syncWithGoogleDrive({ interactive: false });
       void materializeRecurringIfNeeded(true);
     };
     window.addEventListener('offline', handleOffline);
@@ -509,7 +527,7 @@ export function App() {
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
     };
-  }, [materializeRecurringIfNeeded, refreshCore, syncPendingQueue]);
+  }, [materializeRecurringIfNeeded, syncPendingQueue]);
 
   useEffect(() => {
     if (activeTab === 'settings') {
@@ -602,17 +620,15 @@ export function App() {
     ledger?.entries.filter((e) => e.status === 'pending_review') ?? [];
   const pendingCount = summary?.pendingReviewCount ?? pendingEntries.length;
 
-  const leftNav: Array<{ key: BottomNavTabKey; label: string; icon: typeof LayoutDashboard }> = [
+  const bottomNav: Array<{ key: BottomNavTabKey; label: string; icon: typeof LayoutDashboard }> = [
     { key: 'dashboard', label: '總覽', icon: LayoutDashboard },
-    { key: 'analytics', label: '報表', icon: BarChart3 },
-  ];
-
-  const rightNav: Array<{ key: BottomNavTabKey; label: string; icon: typeof LayoutDashboard }> = [
     { key: 'ledger', label: '帳本', icon: BookOpen },
+    { key: 'analytics', label: '報表', icon: BarChart3 },
     { key: 'settings', label: '設定', icon: Settings },
   ];
 
   const isBusy = loading || settingsLoading || analyticsLoading;
+  const showFloatingDock = activeTab === 'dashboard' || activeTab === 'ledger';
 
   const renderNavBtn = (item: {
     key: BottomNavTabKey;
@@ -628,7 +644,7 @@ export function App() {
         onClick={() => setActiveTab(item.key)}
         className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-medium transition-colors active:opacity-60 ${
           isActive
-            ? 'text-[#007AFF] dark:text-[#0A84FF]'
+            ? 'lf-accent-text'
             : 'text-[#8E8E93] hover:text-[#1D1D1F] dark:text-[#8E8E93] dark:hover:text-white'
         }`}
       >
@@ -638,7 +654,21 @@ export function App() {
     );
   };
 
-  if (!nativeBootReady) {
+  const handleCloudActionClick = useCallback(() => {
+    if (!driveSnap.user) {
+      setShowSignInOverlay(true);
+      return;
+    }
+    void syncWithGoogleDrive({ interactive: true }).then((snap) => {
+      if (snap.status === 'error' && snap.lastError) {
+        setError(snap.lastError);
+      } else {
+        void refreshCore('all');
+      }
+    });
+  }, [driveSnap.user, refreshCore]);
+
+  if (!bootReady) {
     return (
       <div className="mx-auto flex min-h-dvh w-full max-w-md items-center justify-center bg-[#F2F2F7] text-[13px] text-[#8E8E93] dark:bg-black">
         正在啟動智帳通...
@@ -646,14 +676,20 @@ export function App() {
     );
   }
 
-  if (pairingNeeded) {
+  if ((!driveSnap.user && !guestDismissed) || showSignInOverlay) {
     return (
-      <NativePairingScreen
-        initialError={pairingNotice}
-        onPaired={() => {
-          setPairingNotice(null);
-          setPairingNeeded(false);
+      <GoogleSignInScreen
+        dismissible={showSignInOverlay}
+        onSignedIn={() => {
+          setGuestDismissed(true);
+          setShowSignInOverlay(false);
+          void refreshCore('all');
         }}
+        onContinueLocal={() => {
+          setGuestDismissed(true);
+          setShowSignInOverlay(false);
+        }}
+        onClose={() => setShowSignInOverlay(false)}
       />
     );
   }
@@ -665,16 +701,26 @@ export function App() {
       )}
       {/* iOS 毛玻璃頂部工具列 */}
       <header className="ios-vibrancy sticky top-0 z-30 px-4 pb-2 safe-top">
-        <div className="flex items-center justify-between">
-          <span className="text-[12px] font-semibold tracking-tight text-[#6E6E73] dark:text-[#8E8E93]">
-            智帳通{summary ? ` · ${summary.cycleLabel}` : ''}
-          </span>
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setSettingsSubViewReq('ledgers');
+              setActiveTab('settings');
+            }}
+            className="inline-flex min-w-0 items-center gap-1 rounded-full bg-[#767680]/10 px-2.5 py-1 text-[12px] font-semibold tracking-tight text-[#1D1D1F] transition active:scale-95 dark:bg-[#767680]/24 dark:text-white"
+            title="切換或建立多帳本"
+          >
+            <span>{activeLedgerMeta.icon}</span>
+            <span className="max-w-[105px] truncate">{activeLedgerMeta.name}</span>
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#8E8E93]" />
+          </button>
 
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => setAiAssistantOpen(true)}
-              className="inline-flex h-9 items-center gap-1 rounded-full bg-[#007AFF]/12 px-2.5 text-[12px] font-semibold text-[#007AFF] transition active:scale-95 dark:bg-[#0A84FF]/20 dark:text-[#0A84FF]"
+              className="lf-accent-soft inline-flex h-9 items-center gap-1 rounded-full px-2.5 text-[12px] font-semibold transition active:scale-95"
               aria-label="開啟 AI 財務助手"
             >
               <Sparkles className="h-3.5 w-3.5" />
@@ -695,6 +741,44 @@ export function App() {
                 {pendingCount}
               </button>
             )}
+            <button
+              type="button"
+              onClick={handleCloudActionClick}
+              disabled={driveSnap.status === 'syncing'}
+              className={`flex h-9 w-9 items-center justify-center rounded-full transition active:scale-95 ${
+                driveSnap.status === 'synced'
+                  ? 'bg-[#34C759]/14 text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]'
+                  : driveSnap.status === 'syncing'
+                    ? 'bg-[#007AFF]/14 text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#0A84FF]'
+                    : driveSnap.status === 'needs_reauth' || driveSnap.status === 'error'
+                      ? 'bg-[#FF9500]/16 text-[#C93400] dark:bg-[#FF9F0A]/22 dark:text-[#FF9F0A]'
+                      : 'bg-[#767680]/12 text-[#1D1D1F] dark:bg-[#767680]/28 dark:text-white'
+              }`}
+              aria-label={
+                driveSnap.user
+                  ? driveSnap.status === 'synced'
+                    ? 'Google Drive 已同步（點擊立即同步）'
+                    : '點擊同步 Google Drive'
+                  : '登入 Google 同步雲端帳本'
+              }
+              title={
+                driveSnap.user
+                  ? driveSnap.status === 'synced'
+                    ? `已同步（${driveSnap.user.email}）`
+                    : driveSnap.status === 'needs_reauth'
+                      ? '點擊重新授權並同步 Google Drive'
+                      : '同步 Google Drive'
+                  : '登入 Google 啟用雲端同步'
+              }
+            >
+              {driveSnap.status === 'syncing' ? (
+                <RefreshCw className="h-4 w-4 animate-spin" />
+              ) : isOffline ? (
+                <CloudOff className="h-4 w-4" />
+              ) : (
+                <Cloud className="h-4 w-4" />
+              )}
+            </button>
             <button
               type="button"
               onClick={handleToggleHideAmounts}
@@ -718,22 +802,32 @@ export function App() {
       </header>
 
       {/* 主內容區域（含 Authentic iOS Large Title） */}
-      <main className="flex-1 px-4 pb-28 pt-1">
+      <main className={`flex-1 px-4 pt-1 ${showFloatingDock ? 'pb-40' : 'pb-28'}`}>
         <div className="mb-3 flex items-baseline justify-between px-0.5">
           <h1 className="text-[30px] font-bold leading-tight tracking-[-0.025em] text-[#1D1D1F] dark:text-white">
             {TAB_TITLES[activeTab]}
           </h1>
           {summary && (
             <span className="text-[13px] font-medium tabular-nums text-[#8E8E93]">
-              {summary.asOfHkDate}
+              {summary.cycleLabel}
             </span>
           )}
         </div>
 
-        {(isOffline || usingCachedSnapshot) && (
+        {shortcutToast && (
+          <div className="mb-4 rounded-2xl bg-[#34C759] px-4 py-2.5 text-xs font-bold text-white shadow-sm animate-fade-in dark:bg-[#30D158]">
+            {shortcutToast}
+          </div>
+        )}
+
+        {isOffline && (
           <div className="mb-4 flex items-center gap-2 rounded-2xl bg-[#FF9500]/14 px-3.5 py-2.5 text-xs font-semibold text-[#C93400] dark:bg-[#FF9F0A]/18 dark:text-[#FF9F0A]">
             <WifiOff className="h-4 w-4 shrink-0" />
-            <span>離線模式：顯示最近快取資料，仍可照常記帳並於連線後自動同步</span>
+            <span>
+              {driveSnap.user
+                ? '離線模式：本機記帳與報表照常即時更新，恢復連線後自動同步至 Google Drive'
+                : '離線模式：本機帳本與收據照常運作，無需網路連線'}
+            </span>
           </div>
         )}
 
@@ -914,24 +1008,29 @@ export function App() {
                 settings={settings}
                 templates={templates}
                 loading={settingsLoading}
+                initialSubView={settingsSubViewReq}
+                onSubViewConsumed={() => setSettingsSubViewReq(undefined)}
                 onUpdated={(scope: RefreshScope = 'settings') => void refreshCore(scope)}
                 onRestored={() => void refreshCore('all')}
                 onTemplatesChanged={() => void loadTemplates()}
                 onOpenCsvImport={() => setCsvImportOpen(true)}
+                onOpenPdfImport={() => setPdfImportOpen(true)}
                 onOpenOnboarding={() => {
                   if (!settings && !settingsLoading) {
                     void loadSettings();
                   }
                   setOnboardingOpen(true);
                 }}
+                onOpenVoiceEntry={() => setVoiceModalOpen(true)}
                 onAppLockChanged={(cfg) => {
                   setAppLockCfg(cfg);
                   if (!cfg?.enabled) setIsAppLocked(false);
                 }}
                 onLockNow={() => setIsAppLocked(true)}
-                onNativeUnpaired={() => {
-                  setPairingNotice(null);
-                  setPairingNeeded(true);
+                onCloudPulled={() => void refreshCore('all')}
+                onLedgerSwitched={() => {
+                  setActiveLedgerMeta(getActiveLedgerMeta());
+                  void refreshCore('all');
                 }}
               />
             )}
@@ -939,24 +1038,83 @@ export function App() {
         </div>
       </main>
 
-      {/* iOS 毛玻璃底部標籤列 + Apple 藍圓形記帳按鈕 */}
-      <nav className="ios-tabbar fixed inset-x-0 bottom-0 z-30 mx-auto max-w-md px-2 pt-1.5 safe-bottom">
-        <div className="grid grid-cols-5 items-center">
-          {leftNav.map(renderNavBtn)}
-
-          <div className="flex items-center justify-center">
+      {/* DinoWallet 風格底部三合一懸浮快捷條（+ 記一筆｜免 AI 粵語語音｜相機掃單） */}
+      {showFloatingDock && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-[70px] z-30 mx-auto max-w-md px-4 safe-bottom">
+          <div className="pointer-events-auto flex items-center gap-2">
             <button
               type="button"
-              onClick={handleOpenQuickEntry}
-              className="flex h-11 w-11 items-center justify-center rounded-full bg-[#007AFF] text-white shadow-[0_4px_14px_rgba(0,122,255,0.38)] transition active:scale-90 dark:bg-[#0A84FF] dark:shadow-[0_4px_16px_rgba(10,132,255,0.42)]"
-              aria-label="快速手動記帳"
+              onClick={() => {
+                setQuickAutoReceipt(false);
+                handleOpenQuickEntry();
+              }}
+              className="lf-accent-bg lf-accent-pill-shadow flex h-12 flex-1 items-center justify-center gap-1.5 rounded-full px-4 text-[14px] font-bold tracking-tight transition active:scale-[0.97]"
+              aria-label="記一筆收入或支出"
             >
-              <Plus className="h-6 w-6" strokeWidth={2.5} />
+              <Plus className="h-4.5 w-4.5" strokeWidth={2.5} />
+              <span>記一筆收入或支出</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setVoiceModalOpen(true)}
+              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-black/[0.06] bg-white/92 text-[#1D1D1F] shadow-md backdrop-blur-xl transition active:scale-92 dark:border-white/[0.1] dark:bg-[#2C2C2E]/92 dark:text-white"
+              aria-label="用講的記帳（免費本機粵語）"
+              title="用講的記帳（免 AI）"
+            >
+              <Mic className="h-5 w-5 lf-accent-text" />
+            </button>
+            <div className="relative shrink-0">
+              {scanMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-20"
+                    onClick={() => setScanMenuOpen(false)}
+                    aria-hidden="true"
+                  />
+                  <div className="absolute bottom-14 right-0 z-30 w-48 space-y-1 rounded-2xl border border-black/[0.08] bg-white/95 p-1.5 shadow-xl backdrop-blur-2xl animate-fade-in dark:border-white/[0.12] dark:bg-[#2C2C2E]/95">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setScanMenuOpen(false);
+                        setPdfImportOpen(true);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-[13px] font-semibold text-[#1D1D1F] transition active:bg-black/[0.06] dark:text-white dark:active:bg-white/[0.08]"
+                    >
+                      <FileText className="h-4 w-4 shrink-0 lf-accent-text" />
+                      <span>讀取 PDF 月結單</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setScanMenuOpen(false);
+                        setQuickAutoReceipt(true);
+                        handleOpenQuickEntry();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-[13px] font-semibold text-[#1D1D1F] transition active:bg-black/[0.06] dark:text-white dark:active:bg-white/[0.08]"
+                    >
+                      <Camera className="h-4 w-4 shrink-0 lf-accent-text" />
+                      <span>拍攝／上傳單張收據</span>
+                    </button>
+                  </div>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => setScanMenuOpen((v) => !v)}
+                className="flex h-12 w-12 items-center justify-center rounded-full border border-black/[0.06] bg-white/92 text-[#1D1D1F] shadow-md backdrop-blur-xl transition active:scale-92 dark:border-white/[0.1] dark:bg-[#2C2C2E]/92 dark:text-white"
+                aria-label="讀取 PDF 月結單或拍攝收據"
+                title="讀取 PDF 月結單／拍攝收據"
+              >
+                <Camera className="h-5 w-5 lf-accent-text" />
+              </button>
+            </div>
           </div>
-
-          {rightNav.map(renderNavBtn)}
         </div>
+      )}
+
+      {/* iOS 毛玻璃底部標籤列 */}
+      <nav className="ios-tabbar fixed inset-x-0 bottom-0 z-30 mx-auto max-w-md px-2 pt-1.5 safe-bottom">
+        <div className="grid grid-cols-4 items-center">{bottomNav.map(renderNavBtn)}</div>
       </nav>
 
       {/* Modals (lazy-loaded on demand) */}
@@ -965,8 +1123,10 @@ export function App() {
           <QuickEntryModal
             open={quickModalOpen}
             initialDraft={quickDraft}
+            autoTriggerReceipt={quickAutoReceipt}
             onClose={() => {
               setQuickModalOpen(false);
+              setQuickAutoReceipt(false);
               setQuickDraft(null);
             }}
             onSuccess={() => void refreshCore('transactions')}
@@ -979,6 +1139,18 @@ export function App() {
             availableTags={ledger?.availableTags ?? []}
             onQueuedOffline={() => setOfflineQueue(readOfflineQueue())}
             onTemplatesChanged={() => void loadTemplates()}
+          />
+        )}
+
+        {voiceModalOpen && (
+          <VoiceQuickEntryModal
+            open={voiceModalOpen}
+            onClose={() => setVoiceModalOpen(false)}
+            onSuccess={() => void refreshCore('transactions')}
+            assetAccounts={ledger?.assetAccounts ?? []}
+            liabilityAccounts={ledger?.liabilityAccounts ?? []}
+            expenseAccounts={ledger?.expenseAccounts ?? []}
+            revenueAccounts={ledger?.revenueAccounts ?? []}
           />
         )}
 
@@ -999,6 +1171,18 @@ export function App() {
             assetAccounts={ledger?.assetAccounts ?? []}
             liabilityAccounts={ledger?.liabilityAccounts ?? []}
             expenseAccounts={ledger?.expenseAccounts ?? []}
+          />
+        )}
+
+        {pdfImportOpen && (
+          <PdfImportModal
+            open={pdfImportOpen}
+            onClose={() => setPdfImportOpen(false)}
+            onSuccess={() => void refreshCore('transactions')}
+            assetAccounts={ledger?.assetAccounts ?? []}
+            liabilityAccounts={ledger?.liabilityAccounts ?? []}
+            expenseAccounts={ledger?.expenseAccounts ?? []}
+            revenueAccounts={ledger?.revenueAccounts ?? []}
           />
         )}
 

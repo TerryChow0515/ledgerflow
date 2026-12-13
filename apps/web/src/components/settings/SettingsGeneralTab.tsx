@@ -7,6 +7,7 @@ import {
   Download,
   FileJson,
   FileSpreadsheet,
+  FileText,
   Info,
   Lock,
   Smartphone,
@@ -31,7 +32,7 @@ import {
 import type { AppLockConfig } from '../../lib/app-lock';
 import { applyThemeMode, getSavedThemeMode, type ThemeMode } from '../../lib/theme';
 import { SinkingFundsSection } from '../SinkingFundsSection';
-import { SettingsNativeAndPushSection } from './SettingsNativeAndPushSection';
+import { SettingsCloudSyncSection } from './SettingsCloudSyncSection';
 
 interface SettingsGeneralTabProps {
   settings: SettingsResponseDto;
@@ -43,11 +44,12 @@ interface SettingsGeneralTabProps {
   onUpdated: (scope?: RefreshScope) => void;
   onTemplatesChanged?: () => void;
   onOpenCsvImport?: () => void;
+  onOpenPdfImport?: () => void;
   onOpenJsonRestore: () => void;
   onOpenOnboarding?: () => void;
   onAppLockChanged?: (cfg: AppLockConfig | null) => void;
   onLockNow?: () => void;
-  onNativeUnpaired?: () => void;
+  onCloudPulled?: () => void;
 }
 
 export function SettingsGeneralTab({
@@ -60,11 +62,12 @@ export function SettingsGeneralTab({
   onUpdated,
   onTemplatesChanged,
   onOpenCsvImport,
+  onOpenPdfImport,
   onOpenJsonRestore,
   onOpenOnboarding,
   onAppLockChanged,
   onLockNow,
-  onNativeUnpaired,
+  onCloudPulled,
 }: SettingsGeneralTabProps) {
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => getSavedThemeMode());
   const [dailyReminder, setDailyReminder] = useState<boolean>(() => getDailyReminderEnabled());
@@ -333,13 +336,13 @@ export function SettingsGeneralTab({
         )}
       </section>
 
-      {/* v2.0: 真背景推播通知、Face ID 安全鎖與原生 iPhone App 配對 */}
-      <SettingsNativeAndPushSection
+      {/* v3.0: Google Drive 私人雲端同步、個人 AI 金鑰 (BYOK) 與 Face ID 安全鎖 */}
+      <SettingsCloudSyncSection
         showToast={showToast}
         setError={setError}
         onAppLockChanged={onAppLockChanged}
         onLockNow={onLockNow}
-        onNativeUnpaired={onNativeUnpaired}
+        onCloudPulled={onCloudPulled}
       />
 
       {/* 出糧日、儲蓄目標、儲蓄罐鎖定與信封預算 */}
@@ -552,6 +555,17 @@ export function SettingsGeneralTab({
             <FileJson className="h-3.5 w-3.5" />
             從完整 JSON 備份一鍵還原
           </button>
+
+          {onOpenPdfImport && (
+            <button
+              type="button"
+              onClick={onOpenPdfImport}
+              className="lf-accent-soft flex w-full items-center justify-center gap-1.5 rounded-[12px] py-2.5 text-[12px] font-semibold transition active:opacity-70"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              讀取整份 PDF 銀行／信用卡月結單（本機免費）
+            </button>
+          )}
 
           {onOpenCsvImport && (
             <button
@@ -794,26 +808,26 @@ export function SettingsGeneralTab({
         )}
       </section>
 
-      {/* 平台功能邊界說明（PWA vs 原生 App） */}
+      {/* 架構與私隱說明 */}
       <section className="ios-card space-y-2.5 p-4">
         <div className="flex items-center gap-2">
           <Info className="h-4 w-4 text-[#5856D6] dark:text-[#5E5CE6]" />
           <h3 className="text-[14px] font-bold text-[#1D1D1F] dark:text-white">
-            平台功能邊界說明（PWA vs 原生 App）
+            私隱與零伺服器架構說明
           </h3>
         </div>
         <div className="space-y-2 text-[12px] leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
           <p>
-            智帳通採用跨平台 Web PWA 架構（加至 iOS／Android 主畫面即可全螢幕運作，並支援離線記帳與長按圖示快捷入口「一秒記帳」「AI 財務助手」），但受限於瀏覽器沙盒與系統權限，以下兩類功能屬於原生 App／銀行牌照邊界：
+            智帳通 v3.0 採用純本機優先（Local-First）PWA 架構，無須 Neon、Cloudflare 資料庫或任何第三方後端伺服器：
           </p>
           <ul className="list-disc space-y-1 pl-4">
             <li>
-              <strong className="text-[#1D1D1F] dark:text-white">iOS 鎖定畫面／桌面 Widget（WidgetKit）：</strong>
-              Safari PWA 無法直接註冊原生 iOS WidgetKit 小工具；建議配合「主畫面捷徑」及 iOS「捷徑自動化」達致一秒開啟記帳。
+              <strong className="text-[#1D1D1F] dark:text-white">100% 離線秒開與私人雲端同步：</strong>
+              所有複式帳本與收據即時儲存於你的裝置 IndexedDB，登入 Google 後自動加密同步至你個人 Google Drive 隱藏空間（<code className="font-mono">appDataFolder</code>）。
             </li>
             <li>
-              <strong className="text-[#1D1D1F] dark:text-white">Open Banking 銀行直連同步：</strong>
-              香港銀行開放 API 需持牌機構與雙重認證授權，本工具不會收集或代存銀行網銀密碼；可透過「iOS 捷徑 Apple Pay 自動入帳」「電郵／SMS 純文字解析」或「CSV 帳單匯入」安全取代。
+              <strong className="text-[#1D1D1F] dark:text-white">個人 AI 金鑰（BYOK）：</strong>
+              手動記帳與報表永久免費；若填寫個人 Gemini 或 OpenRouter API Key，請求將由你的瀏覽器直接連線至 AI 服務商，絕不經第三方伺服器轉發。
             </li>
           </ul>
         </div>

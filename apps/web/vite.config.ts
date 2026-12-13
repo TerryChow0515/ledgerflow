@@ -85,8 +85,8 @@ export default defineConfig(({ mode }) => {
           ],
         },
         injectManifest: {
-          // 只快取靜態 JS/CSS/圖示，不快取 index.html，避免 Cloudflare Access 302 登入重導向被攔截
-          globPatterns: ['**/*.{js,css,svg,png,ico,woff2}'],
+          // v3.0 零 Cloudflare Access 302 限制：連同 index.html 完整快取，實現 100% 真正離線冷啟動秒開！
+          globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
         },
       }),
     ],

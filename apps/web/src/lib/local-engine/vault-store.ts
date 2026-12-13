@@ -1,0 +1,760 @@
+import {
+  getHkBillingCycle,
+  type AaReceivableDto,
+  type AccountDto,
+  type BudgetSettingsDto,
+  type EnvelopeDto,
+  type JournalEntryDto,
+  type MerchantRuleDto,
+  type QuickTemplateDto,
+  type RecurringRuleDto,
+  type SinkingFundDto,
+  type SinkingFundEventDto,
+} from '@ledgerflow/shared';
+
+export interface StoredEnvelope {
+  id: string;
+  expenseAccountId: string;
+  monthKey: string;
+  icon: string;
+  allocatedCents: number;
+  isEssential: boolean;
+}
+
+export interface StoredSinkingFund {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  targetAmountCents: number;
+  currentAmountCents: number;
+  targetDate: string | null;
+  isActive: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StoredAaReceivable {
+  id: string;
+  sourceEntryId: string | null;
+  counterpartyName: string;
+  merchantName: string;
+  totalCents: number;
+  settledCents: number;
+  expenseAccountId: string | null;
+  status: 'open' | 'settled';
+  note: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TrashedEntryRecord {
+  entry: JournalEntryDto;
+  deletedAt: string;
+}
+
+export interface WarrantyRecord {
+  months: number;
+  expiresAt: string; // 'YYYY-MM-DD'
+}
+
+export interface LedgerBookMeta {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  createdAt: string;
+}
+
+export interface LedgerVaultData {
+  version: '3.0';
+  revision: number;
+  updatedAt: string;
+  budgetSettings: BudgetSettingsDto;
+  accounts: AccountDto[];
+  envelopes: StoredEnvelope[];
+  merchantRules: MerchantRuleDto[];
+  recurringRules: RecurringRuleDto[];
+  quickTemplates: QuickTemplateDto[];
+  sinkingFunds: StoredSinkingFund[];
+  sinkingFundEvents: SinkingFundEventDto[];
+  aaReceivables: StoredAaReceivable[];
+  entries: JournalEntryDto[];
+  dedupeKeys: Record<string, string>;
+  trashedEntries?: TrashedEntryRecord[];
+  warranties?: Record<string, WarrantyRecord>;
+}
+
+export interface StoredReceiptRecord {
+  receiptKey: string;
+  blob: Blob;
+  contentType: string;
+  size: number;
+  createdAt: string;
+  driveFileId?: string | null;
+}
+
+export const SYSTEM_UNCAT_NAME = '待分類';
+export const SYSTEM_EQUITY_NAME = '開帳及校準';
+export const SYSTEM_REVENUE_NAME = '薪金收入';
+export const DEFAULT_PAYDAY = 7;
+
+const IDB_NAME = 'ledgerflow-vault-v3';
+const IDB_VERSION = 1;
+const STORE_VAULT = 'vault';
+const STORE_RECEIPTS = 'receipts';
+const DEFAULT_LEDGER_ID = 'main';
+const FALLBACK_LS_PREFIX = 'ledgerflow-vault-v3-fallback:';
+const LEDGERS_REGISTRY_KEY = 'ledgerflow-ledgers-registry-v3';
+const ACTIVE_LEDGER_KEY = 'ledgerflow-active-ledger-v3';
+
+const DEFAULT_LEDGER_META: LedgerBookMeta = {
+  id: DEFAULT_LEDGER_ID,
+  name: '我的帳本',
+  icon: '📘',
+  color: '#007AFF',
+  createdAt: '2026-01-01T00:00:00.000Z',
+};
+
+let activeLedgerIdMemory: string = DEFAULT_LEDGER_ID;
+let ledgersMemory: LedgerBookMeta[] | null = null;
+const memoryVaultByLedger = new Map<string, LedgerVaultData>();
+let cachedVault: LedgerVaultData | null = null;
+const vaultMutatedListeners = new Set<(vault: LedgerVaultData) => void>();
+
+export function listLedgers(): LedgerBookMeta[] {
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = window.localStorage.getItem(LEDGERS_REGISTRY_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as LedgerBookMeta[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          ledgersMemory = parsed;
+          return parsed;
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+  if (!ledgersMemory || ledgersMemory.length === 0) {
+    ledgersMemory = [{ ...DEFAULT_LEDGER_META }];
+  }
+  return ledgersMemory;
+}
+
+function saveLedgerRegistry(list: LedgerBookMeta[]): void {
+  ledgersMemory = list;
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(LEDGERS_REGISTRY_KEY, JSON.stringify(list));
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export function getActiveLedgerId(): string {
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = window.localStorage.getItem(ACTIVE_LEDGER_KEY);
+      if (saved && listLedgers().some((l) => l.id === saved)) {
+        activeLedgerIdMemory = saved;
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return activeLedgerIdMemory;
+}
+
+export function getActiveLedgerMeta(): LedgerBookMeta {
+  const id = getActiveLedgerId();
+  return listLedgers().find((l) => l.id === id) ?? listLedgers()[0]!;
+}
+
+export function getActiveDriveVaultFilename(): string {
+  const id = getActiveLedgerId();
+  return id === DEFAULT_LEDGER_ID ? 'ledgerflow-vault-v3.json' : `ledgerflow-vault-v3-${id}.json`;
+}
+
+export function switchActiveLedger(ledgerId: string): LedgerBookMeta {
+  const list = listLedgers();
+  const target = list.find((l) => l.id === ledgerId);
+  if (!target) {
+    throw new Error('找不到指定的帳本');
+  }
+  activeLedgerIdMemory = target.id;
+  cachedVault = null;
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(ACTIVE_LEDGER_KEY, target.id);
+    } catch {
+      // ignore
+    }
+  }
+  return target;
+}
+
+export async function createLedger(
+  name: string,
+  icon = '📒',
+  color = '#269A6B',
+): Promise<LedgerBookMeta> {
+  const cleanName = name.trim().slice(0, 40);
+  if (!cleanName) throw new Error('請輸入帳本名稱');
+  const list = listLedgers().slice();
+  const meta: LedgerBookMeta = {
+    id: `book_${nextUuid().slice(0, 8)}`,
+    name: cleanName,
+    icon: icon.trim() || '📒',
+    color,
+    createdAt: new Date().toISOString(),
+  };
+  list.push(meta);
+  saveLedgerRegistry(list);
+  switchActiveLedger(meta.id);
+  const starter = createStarterVault();
+  await saveVault(starter, { silentSync: false, bumpRevision: false });
+  return meta;
+}
+
+export function renameLedger(ledgerId: string, name: string, icon?: string): LedgerBookMeta {
+  const cleanName = name.trim().slice(0, 40);
+  if (!cleanName) throw new Error('帳本名稱不可為空');
+  const list = listLedgers().map((l) =>
+    l.id === ledgerId ? { ...l, name: cleanName, icon: icon?.trim() || l.icon } : l,
+  );
+  saveLedgerRegistry(list);
+  const updated = list.find((l) => l.id === ledgerId);
+  if (!updated) throw new Error('找不到指定的帳本');
+  return updated;
+}
+
+export async function deleteLedger(ledgerId: string): Promise<void> {
+  if (ledgerId === DEFAULT_LEDGER_ID) {
+    throw new Error('預設主帳本不可刪除');
+  }
+  const list = listLedgers();
+  const next = list.filter((l) => l.id !== ledgerId);
+  if (next.length === 0) throw new Error('最少須保留一本帳本');
+  saveLedgerRegistry(next);
+  memoryVaultByLedger.delete(ledgerId);
+
+  try {
+    const db = await openVaultIdb();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_VAULT, 'readwrite');
+        tx.objectStore(STORE_VAULT).delete(ledgerId);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+  } catch {
+    // ignore
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem(`${FALLBACK_LS_PREFIX}${ledgerId}`);
+    } catch {
+      // ignore
+    }
+  }
+
+  if (getActiveLedgerId() === ledgerId) {
+    switchActiveLedger(next[0]!.id);
+  }
+}
+
+export function nextUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+export function createStarterVault(now = new Date()): LedgerVaultData {
+  const iso = now.toISOString();
+  const cycle = getHkBillingCycle(DEFAULT_PAYDAY, now);
+
+  const mkAcc = (
+    name: string,
+    kind: AccountDto['kind'],
+    subType: AccountDto['subType'],
+    icon: string,
+    sortOrder: number,
+  ): AccountDto => ({
+    id: nextUuid(),
+    name,
+    kind,
+    subType,
+    currency: 'HKD',
+    icon,
+    sortOrder,
+    balanceCents: 0,
+    isActive: true,
+    statementDay: null,
+    paymentDueDay: null,
+    createdAt: iso,
+  });
+
+  const bank = mkAcc('銀行戶口', 'asset', 'bank', '🏦', 10);
+  const payme = mkAcc('PayMe', 'asset', 'ewallet', '📱', 20);
+  const octopus = mkAcc('八達通', 'asset', 'octopus', '🚇', 30);
+  const cash = mkAcc('現金', 'asset', 'cash', '💵', 40);
+  const creditCard = mkAcc('信用卡', 'liability', 'credit_card', '💳', 50);
+
+  const catFood = mkAcc('餐飲', 'expense', 'general', '🍜', 10);
+  const catTransport = mkAcc('交通', 'expense', 'general', '🚇', 20);
+  const catDaily = mkAcc('日常雜費', 'expense', 'general', '🛒', 30);
+  const catFun = mkAcc('娛樂購物', 'expense', 'general', '🎬', 40);
+  const catBills = mkAcc('固定訂閱', 'expense', 'general', '📱', 50);
+  const catHealth = mkAcc('醫療保健', 'expense', 'general', '🏥', 60);
+  const catOther = mkAcc('其他支出', 'expense', 'general', '📌', 70);
+  const catUncat = mkAcc(SYSTEM_UNCAT_NAME, 'expense', 'general', '❓', 999);
+
+  const revSalary = mkAcc(SYSTEM_REVENUE_NAME, 'revenue', 'general', '💰', 10);
+  const eqOpening = mkAcc(SYSTEM_EQUITY_NAME, 'equity', 'adjustment', '⚖️', 10);
+
+  const accounts: AccountDto[] = [
+    bank,
+    payme,
+    octopus,
+    cash,
+    creditCard,
+    catFood,
+    catTransport,
+    catDaily,
+    catFun,
+    catBills,
+    catHealth,
+    catOther,
+    catUncat,
+    revSalary,
+    eqOpening,
+  ];
+
+  const defaultEnvelopes: Array<[AccountDto, number, boolean]> = [
+    [catFood, 450000, true],
+    [catTransport, 120000, true],
+    [catDaily, 150000, true],
+    [catFun, 150000, false],
+    [catBills, 50000, true],
+    [catHealth, 50000, true],
+  ];
+
+  const envelopes: StoredEnvelope[] = defaultEnvelopes.map(([acc, allocatedCents, isEssential]) => ({
+    id: nextUuid(),
+    expenseAccountId: acc.id,
+    monthKey: cycle.cycleKey,
+    icon: acc.icon,
+    allocatedCents,
+    isEssential,
+  }));
+
+  return {
+    version: '3.0',
+    revision: 1,
+    updatedAt: iso,
+    budgetSettings: {
+      paydayOfMonth: DEFAULT_PAYDAY,
+      monthlySavingsGoalCents: 0,
+      reservedFundCents: 0,
+      updatedAt: iso,
+    },
+    accounts,
+    envelopes,
+    merchantRules: [
+      {
+        id: nextUuid(),
+        keyword: '譚仔',
+        expenseAccountId: catFood.id,
+        expenseAccountName: catFood.name,
+        priority: 10,
+        isActive: true,
+      },
+      {
+        id: nextUuid(),
+        keyword: 'MTR',
+        expenseAccountId: catTransport.id,
+        expenseAccountName: catTransport.name,
+        priority: 10,
+        isActive: true,
+      },
+      {
+        id: nextUuid(),
+        keyword: '7-Eleven',
+        expenseAccountId: catDaily.id,
+        expenseAccountName: catDaily.name,
+        priority: 10,
+        isActive: true,
+      },
+    ],
+    recurringRules: [],
+    quickTemplates: [],
+    sinkingFunds: [],
+    sinkingFundEvents: [],
+    aaReceivables: [],
+    entries: [],
+    dedupeKeys: {},
+    trashedEntries: [],
+    warranties: {},
+  };
+}
+
+function openVaultIdb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB unavailable'));
+      return;
+    }
+    const req = indexedDB.open(IDB_NAME, IDB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE_VAULT)) {
+        db.createObjectStore(STORE_VAULT);
+      }
+      if (!db.objectStoreNames.contains(STORE_RECEIPTS)) {
+        db.createObjectStore(STORE_RECEIPTS, { keyPath: 'receiptKey' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error('無法開啟本機帳本資料庫'));
+  });
+}
+
+async function readVaultFromStorage(ledgerId: string): Promise<LedgerVaultData | null> {
+  try {
+    const db = await openVaultIdb();
+    try {
+      const result = await new Promise<LedgerVaultData | undefined>((resolve, reject) => {
+        const tx = db.transaction(STORE_VAULT, 'readonly');
+        const req = tx.objectStore(STORE_VAULT).get(ledgerId);
+        req.onsuccess = () => resolve(req.result as LedgerVaultData | undefined);
+        req.onerror = () => reject(req.error);
+      });
+      if (result && Array.isArray(result.accounts)) {
+        return result;
+      }
+    } finally {
+      db.close();
+    }
+  } catch {
+    if (memoryVaultByLedger.has(ledgerId)) {
+      return memoryVaultByLedger.get(ledgerId) ?? null;
+    }
+    if (typeof window !== 'undefined') {
+      try {
+        const raw =
+          window.localStorage.getItem(`${FALLBACK_LS_PREFIX}${ledgerId}`) ??
+          (ledgerId === DEFAULT_LEDGER_ID
+            ? window.localStorage.getItem('ledgerflow-vault-v3-fallback')
+            : null);
+        if (raw) {
+          const parsed = JSON.parse(raw) as LedgerVaultData;
+          if (parsed && Array.isArray(parsed.accounts)) return parsed;
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }
+  return null;
+}
+
+async function writeVaultToStorage(ledgerId: string, vault: LedgerVaultData): Promise<void> {
+  memoryVaultByLedger.set(ledgerId, vault);
+  try {
+    const db = await openVaultIdb();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_VAULT, 'readwrite');
+        tx.objectStore(STORE_VAULT).put(vault, ledgerId);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      return;
+    } finally {
+      db.close();
+    }
+  } catch {
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(`${FALLBACK_LS_PREFIX}${ledgerId}`, JSON.stringify(vault));
+      } catch {
+        // ignore
+      }
+    }
+  }
+}
+
+export function onVaultMutated(cb: (vault: LedgerVaultData) => void): () => void {
+  vaultMutatedListeners.add(cb);
+  return () => {
+    vaultMutatedListeners.delete(cb);
+  };
+}
+
+function emitVaultMutated(vault: LedgerVaultData): void {
+  for (const listener of vaultMutatedListeners) {
+    try {
+      listener(vault);
+    } catch {
+      // ignore listener errors
+    }
+  }
+}
+
+export async function loadVault(): Promise<LedgerVaultData> {
+  if (cachedVault) return cachedVault;
+  const ledgerId = getActiveLedgerId();
+  const stored = await readVaultFromStorage(ledgerId);
+  if (stored) {
+    if (!Array.isArray(stored.trashedEntries)) stored.trashedEntries = [];
+    if (!stored.warranties || typeof stored.warranties !== 'object') stored.warranties = {};
+    cachedVault = stored;
+    return stored;
+  }
+  const starter = createStarterVault();
+  cachedVault = starter;
+  await writeVaultToStorage(ledgerId, starter);
+  return starter;
+}
+
+export async function saveVault(
+  vault: LedgerVaultData,
+  options?: { silentSync?: boolean; bumpRevision?: boolean },
+): Promise<LedgerVaultData> {
+  const ledgerId = getActiveLedgerId();
+  const bump = options?.bumpRevision !== false;
+  const next: LedgerVaultData = {
+    ...vault,
+    version: '3.0',
+    revision: bump ? (vault.revision ?? 0) + 1 : vault.revision,
+    updatedAt: bump ? new Date().toISOString() : vault.updatedAt,
+    trashedEntries: vault.trashedEntries ?? [],
+    warranties: vault.warranties ?? {},
+  };
+  cachedVault = next;
+  await writeVaultToStorage(ledgerId, next);
+  if (!options?.silentSync) {
+    emitVaultMutated(next);
+  }
+  return next;
+}
+
+export function resetVaultCacheForTesting(): void {
+  cachedVault = null;
+  activeLedgerIdMemory = DEFAULT_LEDGER_ID;
+  ledgersMemory = [{ ...DEFAULT_LEDGER_META }];
+  memoryVaultByLedger.clear();
+}
+
+export function recomputeAllAccountBalances(vault: LedgerVaultData): void {
+  const balanceMap = new Map<string, number>();
+  for (const acc of vault.accounts) {
+    balanceMap.set(acc.id, 0);
+  }
+  for (const entry of vault.entries) {
+    for (const line of entry.lines) {
+      balanceMap.set(line.accountId, (balanceMap.get(line.accountId) ?? 0) + line.deltaCents);
+    }
+  }
+  for (const acc of vault.accounts) {
+    acc.balanceCents = balanceMap.get(acc.id) ?? 0;
+  }
+}
+
+export function recomputeReservedFundFromSinkingFunds(vault: LedgerVaultData): void {
+  if (vault.sinkingFunds.length > 0) {
+    vault.budgetSettings.reservedFundCents = vault.sinkingFunds
+      .filter((f) => f.isActive)
+      .reduce((sum, f) => sum + f.currentAmountCents, 0);
+  }
+}
+
+export function mapSinkingFundDto(
+  fund: StoredSinkingFund,
+  events: SinkingFundEventDto[],
+): SinkingFundDto {
+  const remaining = Math.max(0, fund.targetAmountCents - fund.currentAmountCents);
+  const pct =
+    fund.targetAmountCents > 0
+      ? Math.min(100, Math.round((fund.currentAmountCents / fund.targetAmountCents) * 1000) / 10)
+      : 0;
+  const recentEvents = events
+    .filter((e) => e.fundId === fund.id)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 10);
+  return {
+    ...fund,
+    remainingAmountCents: remaining,
+    completionPercent: pct,
+    recentEvents,
+  };
+}
+
+export function mapAaReceivableDto(
+  item: StoredAaReceivable,
+  accountsById: Map<string, AccountDto>,
+): AaReceivableDto {
+  const remainingCents =
+    item.status === 'settled' ? 0 : Math.max(0, item.totalCents - item.settledCents);
+  return {
+    ...item,
+    remainingCents,
+    expenseAccountName: item.expenseAccountId
+      ? (accountsById.get(item.expenseAccountId)?.name ?? null)
+      : null,
+  };
+}
+
+export function ensureEnvelopesForMonth(vault: LedgerVaultData, monthKey: string): StoredEnvelope[] {
+  const existing = vault.envelopes.filter((e) => e.monthKey === monthKey);
+  if (existing.length > 0) return existing;
+
+  // 若新週期未建立信封，繼承上一個最近週期的信封預算設定
+  const allMonths = Array.from(new Set(vault.envelopes.map((e) => e.monthKey))).sort();
+  const prevMonth = allMonths[allMonths.length - 1];
+  const template = prevMonth
+    ? vault.envelopes.filter((e) => e.monthKey === prevMonth)
+    : [];
+
+  if (template.length > 0) {
+    const cloned: StoredEnvelope[] = template.map((e) => ({
+      ...e,
+      id: nextUuid(),
+      monthKey,
+    }));
+    vault.envelopes.push(...cloned);
+    return cloned;
+  }
+
+  return [];
+}
+
+// --- Local Receipt Blob Store (IndexedDB) ---
+
+export async function putLocalReceipt(record: StoredReceiptRecord): Promise<void> {
+  const db = await openVaultIdb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_RECEIPTS, 'readwrite');
+      tx.objectStore(STORE_RECEIPTS).put(record);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+export async function getLocalReceipt(receiptKey: string): Promise<StoredReceiptRecord | null> {
+  try {
+    const db = await openVaultIdb();
+    try {
+      const rec = await new Promise<StoredReceiptRecord | undefined>((resolve, reject) => {
+        const tx = db.transaction(STORE_RECEIPTS, 'readonly');
+        const req = tx.objectStore(STORE_RECEIPTS).get(receiptKey);
+        req.onsuccess = () => resolve(req.result as StoredReceiptRecord | undefined);
+        req.onerror = () => reject(req.error);
+      });
+      return rec ?? null;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
+export async function listAllLocalReceipts(): Promise<StoredReceiptRecord[]> {
+  try {
+    const db = await openVaultIdb();
+    try {
+      return await new Promise<StoredReceiptRecord[]>((resolve, reject) => {
+        const tx = db.transaction(STORE_RECEIPTS, 'readonly');
+        const req = tx.objectStore(STORE_RECEIPTS).getAll();
+        req.onsuccess = () => resolve((req.result as StoredReceiptRecord[]) ?? []);
+        req.onerror = () => reject(req.error);
+      });
+    } finally {
+      db.close();
+    }
+  } catch {
+    return [];
+  }
+}
+
+export async function deleteLocalReceipt(receiptKey: string): Promise<boolean> {
+  try {
+    const db = await openVaultIdb();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_RECEIPTS, 'readwrite');
+        tx.objectStore(STORE_RECEIPTS).delete(receiptKey);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      return true;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return false;
+  }
+}
+
+export function buildEnvelopeDtos(
+  vault: LedgerVaultData,
+  monthKey: string,
+  cycleStartIso: string,
+  cycleEndIso: string,
+): EnvelopeDto[] {
+  const accountsById = new Map(vault.accounts.map((a) => [a.id, a]));
+  const stored = ensureEnvelopesForMonth(vault, monthKey);
+  const envMap = new Map(stored.map((e) => [e.expenseAccountId, e]));
+
+  const spentByCat = new Map<string, number>();
+  for (const entry of vault.entries) {
+    if (entry.excludeFromBudget) continue;
+    if (entry.txKind !== 'expense' && entry.txKind !== 'refund') continue;
+    if (entry.occurredAt < cycleStartIso || entry.occurredAt >= cycleEndIso) continue;
+    for (const line of entry.lines) {
+      if (line.accountKind === 'expense') {
+        spentByCat.set(line.accountId, (spentByCat.get(line.accountId) ?? 0) + line.deltaCents);
+      }
+    }
+  }
+
+  const activeExpenses = vault.accounts
+    .filter((a) => a.kind === 'expense' && a.isActive && a.name !== SYSTEM_UNCAT_NAME)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+
+  return activeExpenses.map((cat) => {
+    const env = envMap.get(cat.id);
+    const allocatedCents = env?.allocatedCents ?? 0;
+    const spentCents = spentByCat.get(cat.id) ?? 0;
+    return {
+      id: env?.id ?? `env_${cat.id}_${monthKey}`,
+      expenseAccountId: cat.id,
+      expenseAccountName: cat.name,
+      monthKey,
+      icon: env?.icon || cat.icon || '📌',
+      allocatedCents,
+      spentCents,
+      remainingCents: allocatedCents - spentCents,
+      isEssential: env?.isEssential ?? true,
+    };
+  });
+}

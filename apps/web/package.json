@@ -25,6 +25,7 @@
     "@capgo/capacitor-native-biometric": "^7.6.0",
     "@ledgerflow/shared": "*",
     "lucide-react": "^0.479.0",
+    "pdfjs-dist": "^4.10.38",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

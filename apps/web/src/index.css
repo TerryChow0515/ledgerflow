@@ -16,6 +16,10 @@
   --ios-orange: #ff9500;
   --ios-red: #ff3b30;
   --ios-indigo: #5856d6;
+  --lf-accent: #007aff;
+  --lf-accent-soft: rgba(0, 122, 255, 0.12);
+  --lf-accent-glow: rgba(0, 122, 255, 0.14);
+  --lf-accent-shadow: rgba(0, 122, 255, 0.34);
 }
 
 .dark {
@@ -33,6 +37,81 @@
   --ios-orange: #ff9f0a;
   --ios-red: #ff453a;
   --ios-indigo: #5e5ce6;
+  --lf-accent: #0a84ff;
+  --lf-accent-soft: rgba(10, 132, 255, 0.2);
+  --lf-accent-glow: rgba(10, 132, 255, 0.22);
+  --lf-accent-shadow: rgba(10, 132, 255, 0.38);
+}
+
+/* 5 套主題配色（森林 / 海藍 / 暮紫 / 陶紅 / 石灰） */
+:root[data-accent='forest'] {
+  --lf-accent: #269a6b;
+  --lf-accent-soft: rgba(38, 154, 107, 0.14);
+  --lf-accent-glow: rgba(38, 154, 107, 0.18);
+  --lf-accent-shadow: rgba(38, 154, 107, 0.34);
+}
+.dark[data-accent='forest'] {
+  --lf-accent: #36c98c;
+  --lf-accent-soft: rgba(54, 201, 140, 0.2);
+  --lf-accent-glow: rgba(54, 201, 140, 0.24);
+  --lf-accent-shadow: rgba(54, 201, 140, 0.36);
+}
+
+:root[data-accent='violet'] {
+  --lf-accent: #6e56cf;
+  --lf-accent-soft: rgba(110, 86, 207, 0.14);
+  --lf-accent-glow: rgba(110, 86, 207, 0.17);
+  --lf-accent-shadow: rgba(110, 86, 207, 0.34);
+}
+.dark[data-accent='violet'] {
+  --lf-accent: #9b87f5;
+  --lf-accent-soft: rgba(155, 135, 245, 0.22);
+  --lf-accent-glow: rgba(155, 135, 245, 0.24);
+  --lf-accent-shadow: rgba(155, 135, 245, 0.38);
+}
+
+:root[data-accent='terracotta'] {
+  --lf-accent: #d45b41;
+  --lf-accent-soft: rgba(212, 91, 65, 0.14);
+  --lf-accent-glow: rgba(212, 91, 65, 0.17);
+  --lf-accent-shadow: rgba(212, 91, 65, 0.34);
+}
+.dark[data-accent='terracotta'] {
+  --lf-accent: #f07d62;
+  --lf-accent-soft: rgba(240, 125, 98, 0.22);
+  --lf-accent-glow: rgba(240, 125, 98, 0.24);
+  --lf-accent-shadow: rgba(240, 125, 98, 0.38);
+}
+
+:root[data-accent='graphite'] {
+  --lf-accent: #5b6574;
+  --lf-accent-soft: rgba(91, 101, 116, 0.14);
+  --lf-accent-glow: rgba(91, 101, 116, 0.16);
+  --lf-accent-shadow: rgba(91, 101, 116, 0.32);
+}
+.dark[data-accent='graphite'] {
+  --lf-accent: #98a2b3;
+  --lf-accent-soft: rgba(152, 162, 179, 0.22);
+  --lf-accent-glow: rgba(152, 162, 179, 0.22);
+  --lf-accent-shadow: rgba(152, 162, 179, 0.34);
+}
+
+.lf-accent-bg {
+  background-color: var(--lf-accent);
+  color: #ffffff;
+}
+
+.lf-accent-text {
+  color: var(--lf-accent);
+}
+
+.lf-accent-soft {
+  background-color: var(--lf-accent-soft);
+  color: var(--lf-accent);
+}
+
+.lf-accent-pill-shadow {
+  box-shadow: 0 6px 20px -4px var(--lf-accent-shadow);
 }
 
 @layer base {
@@ -111,7 +190,7 @@
 /* Apple Card Titanium Pearl / Midnight Hero Surface */
 .apple-card-hero {
   background:
-    radial-gradient(120% 90% at 95% 5%, rgba(0, 122, 255, 0.13) 0%, rgba(0, 122, 255, 0) 58%),
+    radial-gradient(120% 90% at 95% 5%, var(--lf-accent-glow) 0%, rgba(0, 0, 0, 0) 58%),
     radial-gradient(90% 80% at 15% 100%, rgba(52, 199, 89, 0.11) 0%, rgba(52, 199, 89, 0) 55%),
     linear-gradient(155deg, #ffffff 0%, #f8f9fc 100%);
   border-radius: 24px;
@@ -123,7 +202,7 @@
 
 .dark .apple-card-hero {
   background:
-    radial-gradient(120% 90% at 95% 5%, rgba(10, 132, 255, 0.22) 0%, rgba(10, 132, 255, 0) 58%),
+    radial-gradient(120% 90% at 95% 5%, var(--lf-accent-glow) 0%, rgba(0, 0, 0, 0) 58%),
     radial-gradient(90% 80% at 10% 100%, rgba(48, 209, 88, 0.14) 0%, rgba(48, 209, 88, 0) 55%),
     linear-gradient(155deg, #242426 0%, #161618 100%);
   box-shadow:

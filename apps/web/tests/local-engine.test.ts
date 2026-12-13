@@ -1,0 +1,315 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  localCreateManualTransaction,
+  localCreateSinkingFund,
+  localDeleteTransaction,
+  localGetSettings,
+  localListActiveWarranties,
+  localListTrashedEntries,
+  localRecordSinkingFundEvent,
+  localRestoreTrashedEntry,
+  localSetEntryWarranty,
+  localSettleAaReceivable,
+} from '../src/lib/local-engine/vault-core';
+import {
+  computeLocalAnalytics,
+  computeLocalDashboardSummary,
+  fetchLocalLedger,
+} from '../src/lib/local-engine/vault-analytics';
+import {
+  buildLocalExportFile,
+  localCommitJsonRestore,
+  localPreviewJsonRestore,
+} from '../src/lib/local-engine/vault-data';
+import {
+  createLedger,
+  createStarterVault,
+  listLedgers,
+  resetVaultCacheForTesting,
+  saveVault,
+  switchActiveLedger,
+} from '../src/lib/local-engine/vault-store';
+import { parseHkBankStatementLines } from '../src/lib/pdf-statement';
+import { processShortcutAutoEntryUrl } from '../src/lib/shortcut-auto-entry';
+import { parseCantoneseVoiceBatch } from '../src/lib/voice';
+
+describe('v3.0 Local-First Double-Entry Vault Engine', () => {
+  beforeEach(async () => {
+    resetVaultCacheForTesting();
+    await saveVault(createStarterVault(), { silentSync: true, bumpRevision: false });
+  });
+
+  it('maintains integer-cent double-entry invariants across income, expense, card repayment, AA settle, and sinking funds', async () => {
+    const ledger0 = await fetchLocalLedger();
+    const bank = ledger0.assetAccounts.find((a) => a.name === '銀行戶口')!;
+    const card = ledger0.liabilityAccounts.find((a) => a.name === '信用卡')!;
+    const food = ledger0.expenseAccounts.find((a) => a.name === '餐飲')!;
+    const rev = ledger0.revenueAccounts[0]!;
+    expect(bank).toBeTruthy();
+    expect(card).toBeTruthy();
+    expect(food).toBeTruthy();
+
+    // 1. 出糧收入 HK$20,000.00 -> 銀行 +2,000,000 cents
+    await localCreateManualTransaction({
+      txKind: 'income',
+      merchantName: '公司出糧',
+      amountCents: 2_000_000,
+      accountId: bank.id,
+      revenueAccountId: rev.id,
+      originalCurrency: 'HKD',
+      fxRate: 1,
+      excludeFromBudget: false,
+      isRecurring: false,
+    });
+
+    // 2. 用信用卡請朋友食飯 HK$300.00，其中朋友 AA 欠 HK$150.00
+    const dinner = await localCreateManualTransaction({
+      txKind: 'expense',
+      merchantName: '譚仔三哥',
+      amountCents: 30_000,
+      accountId: card.id,
+      expenseAccountId: food.id,
+      originalCurrency: 'HKD',
+      fxRate: 1,
+      excludeFromBudget: false,
+      isRecurring: false,
+      tags: ['朋友飯局'],
+      aaReceivables: [{ counterpartyName: '阿明', amountCents: 15_000, note: 'AA' }],
+    });
+    expect(dinner.entry.tags).toEqual(['朋友飯局']);
+
+    // 3. 銀行還卡數 HK$100.00
+    await localCreateManualTransaction({
+      txKind: 'transfer',
+      merchantName: '還信用卡',
+      amountCents: 10_000,
+      accountId: bank.id,
+      counterAccountId: card.id,
+      originalCurrency: 'HKD',
+      fxRate: 1,
+      excludeFromBudget: false,
+      isRecurring: false,
+    });
+
+    const summary1 = await computeLocalDashboardSummary();
+    // 銀行 = 2,000,000 - 10,000 = 1,990,000; 信用卡未還 = 30,000 - 10,000 = 20,000; 淨流動資產 = 1,970,000
+    expect(summary1.safeToSpend.liquidAssetsCents).toBe(1_990_000);
+    expect(summary1.safeToSpend.creditDebtCents).toBe(20_000);
+    expect(summary1.safeToSpend.netLiquidAssetsCents).toBe(1_970_000);
+    expect(summary1.aaReceivablesSummary?.openCount).toBe(1);
+    expect(summary1.aaReceivablesSummary?.totalPendingCents).toBe(15_000);
+
+    // 4. 阿明還款 HK$150.00（原子結算 -> 銀行 +15,000，餐飲淨支出由 30,000 降至 15,000）
+    const aaId = summary1.aaReceivables![0]!.id;
+    await localSettleAaReceivable(aaId, {
+      amountCents: 15_000,
+      accountId: bank.id,
+    });
+
+    // 5. 新增旅遊儲蓄罐並鎖定 HK$2,000.00
+    const createdFund = await localCreateSinkingFund({
+      name: '日本旅行',
+      icon: '✈️',
+      color: '#007AFF',
+      targetAmountCents: 1_000_000,
+      currentAmountCents: 100_000,
+      targetDate: null,
+    });
+    await localRecordSinkingFundEvent(createdFund.fund.id, {
+      type: 'contribution',
+      amountCents: 100_000,
+      note: '加碼',
+    });
+
+    const summary2 = await computeLocalDashboardSummary();
+    // 銀行 = 1,990,000 + 15,000 = 2,005,000; 淨流動 = 1,985,000; 儲蓄罐鎖定 = 200,000
+    expect(summary2.safeToSpend.liquidAssetsCents).toBe(2_005_000);
+    expect(summary2.safeToSpend.reservedFundCents).toBe(200_000);
+    expect(summary2.safeToSpend.safeToSpendCents).toBe(1_785_000);
+    expect(summary2.aaReceivablesSummary?.openCount).toBe(0);
+
+    const analytics = await computeLocalAnalytics(0);
+    expect(analytics.totalExpenseCents).toBe(15_000);
+    expect(analytics.totalIncomeCents).toBe(2_000_000);
+    // 原本 30,000 餐飲支出扣除 AA 還款 15,000（退款自動繼承來源標籤），淨標籤支出為 15,000
+    expect(analytics.tagBreakdown?.find((t) => t.tag === '朋友飯局')?.netSpentCents).toBe(15_000);
+  });
+
+  it('round-trips v1.6 JSON backup export and restore with 100% balance fidelity', async () => {
+    const settings0 = await localGetSettings();
+    const cash = settings0.paymentAccounts.find((a) => a.name === '現金')!;
+    const food = settings0.expenseAccounts.find((a) => a.name === '餐飲')!;
+
+    await localCreateManualTransaction({
+      txKind: 'expense',
+      merchantName: '茶餐廳早餐',
+      amountCents: 4_800,
+      accountId: cash.id,
+      expenseAccountId: food.id,
+      originalCurrency: 'HKD',
+      fxRate: 1,
+      excludeFromBudget: false,
+      isRecurring: false,
+    });
+
+    const exported = await buildLocalExportFile('json', 'all');
+    const jsonText = await exported.blob.text();
+    const parsed = JSON.parse(jsonText);
+
+    // 清空本機帳本後還原 JSON
+    resetVaultCacheForTesting();
+    await saveVault(createStarterVault(), { silentSync: true, bumpRevision: false });
+
+    const preview = await localPreviewJsonRestore(parsed);
+    expect(preview.valid).toBe(true);
+    expect(preview.counts.entries).toBe(1);
+
+    const committed = await localCommitJsonRestore(parsed);
+    expect(committed.restored).toBe(true);
+
+    const restoredLedger = await fetchLocalLedger();
+    expect(restoredLedger.entries).toHaveLength(1);
+    expect(restoredLedger.entries[0]!.merchantName).toBe('茶餐廳早餐');
+    expect(restoredLedger.assetAccounts.find((a) => a.name === '現金')?.balanceCents).toBe(-4_800);
+  });
+
+  it('parses local Cantonese single and multi-entry voice phrases without AI', () => {
+    const lunch = parseCantoneseVoiceBatch('午飯五十二蚊');
+    expect(lunch).toHaveLength(1);
+    expect(lunch[0]!.amountCents).toBe(5_200);
+    expect(lunch[0]!.txKind).toBe('expense');
+    expect(lunch[0]!.suggestedCategoryHint).toBe('餐飲');
+
+    const parknshop = parseCantoneseVoiceBatch('喺百佳買餸三百四十二');
+    expect(parknshop).toHaveLength(1);
+    expect(parknshop[0]!.amountCents).toBe(34_200);
+    expect(parknshop[0]!.suggestedCategoryHint).toBe('日常購物');
+
+    const taxi = parseCantoneseVoiceBatch('的士一百二');
+    expect(taxi).toHaveLength(1);
+    expect(taxi[0]!.amountCents).toBe(12_000);
+    expect(taxi[0]!.suggestedCategoryHint).toBe('交通');
+
+    const salary = parseCantoneseVoiceBatch('收到人工三萬蚊');
+    expect(salary).toHaveLength(1);
+    expect(salary[0]!.txKind).toBe('income');
+    expect(salary[0]!.amountCents).toBe(3_000_000);
+
+    const multi = parseCantoneseVoiceBatch('食飯 55 膠紙 15');
+    expect(multi).toHaveLength(2);
+    expect(multi[0]!.amountCents).toBe(5_500);
+    expect(multi[1]!.amountCents).toBe(1_500);
+  });
+
+  it('supports 30-day soft delete trash restore, warranty tracking, multi-ledger isolation, and zero-server iOS Shortcut auto-entry', async () => {
+    // 1. iOS Shortcut URL 自動入帳（自動匹配信用卡 + 商戶規則「譚仔」-> 餐飲）
+    const autoRes = await processShortcutAutoEntryUrl(
+      '?auto=1&merchant=%E8%AD%9A%E4%BB%94%E4%B8%89%E5%93%A5&amount=HK$64.00&card=%E4%BF%A1%E7%94%A8%E5%8D%A1',
+    );
+    expect(autoRes).not.toBeNull();
+    expect(autoRes!.amountCents).toBe(6_400);
+    expect(autoRes!.accountName).toBe('信用卡');
+    expect(autoRes!.categoryName).toBe('餐飲');
+
+    const led1 = await fetchLocalLedger();
+    expect(led1.entries).toHaveLength(1);
+    const entryId = led1.entries[0]!.id;
+
+    // 2. 保養期設定
+    const w = await localSetEntryWarranty(entryId, 12);
+    expect(w?.months).toBe(12);
+    expect((await localListActiveWarranties())).toHaveLength(1);
+
+    // 3. 軟刪除進入 30 天垃圾桶 -> 還原後結餘精準恢復
+    await localDeleteTransaction(entryId);
+    expect((await fetchLocalLedger()).entries).toHaveLength(0);
+    expect((await localListTrashedEntries())).toHaveLength(1);
+
+    await localRestoreTrashedEntry(entryId);
+    const ledRestored = await fetchLocalLedger();
+    expect(ledRestored.entries).toHaveLength(1);
+    expect(ledRestored.liabilityAccounts.find((a) => a.name === '信用卡')?.balanceCents).toBe(6_400);
+
+    // 4. 多帳本隔離（新建日本旅行帳本不污染主帳本）
+    const tripBook = await createLedger('日本旅行', '✈️', '#269A6B');
+    expect(listLedgers()).toHaveLength(2);
+    expect((await fetchLocalLedger()).entries).toHaveLength(0);
+
+    switchActiveLedger('main');
+    expect((await fetchLocalLedger()).entries).toHaveLength(1);
+    expect(tripBook.name).toBe('日本旅行');
+  });
+
+  it('parses Hong Kong bank & credit card PDF statement lines with noise filtering, CR refunds, year rollover & duplicate detection', async () => {
+    const ledger = await fetchLocalLedger();
+    const card = ledger.liabilityAccounts.find((a) => a.name === '信用卡')!;
+    const food = ledger.expenseAccounts.find((a) => a.name === '餐飲')!;
+
+    // 先建立一筆既有交易驗證重複偵測
+    await localCreateManualTransaction({
+      txKind: 'expense',
+      merchantName: 'TAMJAI SAMGOR HK',
+      amountCents: 6_400,
+      accountId: card.id,
+      expenseAccountId: food.id,
+      originalCurrency: 'HKD',
+      fxRate: 1,
+      excludeFromBudget: false,
+      isRecurring: false,
+      occurredAt: '2025-12-29T12:00:00+08:00',
+    });
+
+    const updatedLedger = await fetchLocalLedger();
+    const sampleHsbcLines = [
+      'HSBC RED CREDIT CARD STATEMENT',
+      'Statement Date: 05 JAN 2026',
+      'PREVIOUS BALANCE 1,500.00',
+      '29 DEC 30 DEC TAMJAI SAMGOR HK 64.00',
+      '02 JAN 03 JAN PARKNSHOP SUPERSTORE HKD 342.50',
+      '03 JAN 04 JAN NETFLIX.COM 78.00',
+      '04 JAN 04 JAN AUTOPAY PAYMENT - THANK YOU 1,500.00 CR',
+      '04/01/2026 MTR CORPORATION 15.50',
+      '05/01/2026 DELIVERY REFUND 45.00 CR',
+      'NEW BALANCE 455.00',
+      'MINIMUM PAYMENT 50.00',
+      'PAGE 1 OF 2',
+    ];
+
+    const rows = parseHkBankStatementLines(sampleHsbcLines, {
+      existingEntries: updatedLedger.entries,
+      expenseAccounts: updatedLedger.expenseAccounts,
+    });
+
+    // 過濾掉 PREVIOUS BALANCE / NEW BALANCE / MINIMUM PAYMENT / PAGE 1 OF 2，精準抽出 6 筆
+    expect(rows).toHaveLength(6);
+
+    // 1. 跨年處理（2026年1月結單內的 29 DEC -> 2025-12-29）＋ 重複偵測自動取消勾選
+    expect(rows[0]!.dateKey).toBe('2025-12-29');
+    expect(rows[0]!.amountCents).toBe(6_400);
+    expect(rows[0]!.isDuplicate).toBe(true);
+    expect(rows[0]!.selected).toBe(false);
+
+    // 2. PARKNSHOP 自動分類為「日常雜費」
+    expect(rows[1]!.dateKey).toBe('2026-01-02');
+    expect(rows[1]!.amountCents).toBe(34_250);
+    expect(rows[1]!.expenseAccountName).toBe('日常雜費');
+    expect(rows[1]!.selected).toBe(true);
+
+    // 3. NETFLIX 自動分類為「娛樂購物」
+    expect(rows[2]!.expenseAccountName).toBe('娛樂購物');
+    expect(rows[2]!.amountCents).toBe(7_800);
+
+    // 4. AUTOPAY PAYMENT 自動標記為還卡數通知且預設取消勾選
+    expect(rows[3]!.isPaymentNotice).toBe(true);
+    expect(rows[3]!.selected).toBe(false);
+
+    // 5. DD/MM/YYYY MTR 自動分類為「交通」
+    expect(rows[4]!.dateKey).toBe('2026-01-04');
+    expect(rows[4]!.expenseAccountName).toBe('交通');
+    expect(rows[4]!.amountCents).toBe(1_550);
+
+    // 6. CR 退款識別為 refund
+    expect(rows[5]!.txKind).toBe('refund');
+    expect(rows[5]!.amountCents).toBe(4_500);
+  });
+});

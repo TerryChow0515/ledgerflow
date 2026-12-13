@@ -33,16 +33,13 @@ import {
   type QuickTemplateDto,
   type ReceiptOcrDraftDto,
 } from '@ledgerflow/shared';
-import { ApiClientError, api } from '../lib/api';
+import { api } from '../lib/api';
+import { localSetEntryWarranty } from '../lib/local-engine/vault-core';
 import { evaluateCalculatorExpression, hasCalculatorOperator } from '../lib/calculator';
 import { compressReceiptImage } from '../lib/image';
 import { captureReceiptNativeFile, isNativeApp, triggerHaptic } from '../lib/native';
-import { deletePendingReceiptBlob, savePendingReceiptBlob } from '../lib/offline-db';
-import {
-  createClientDedupeKey,
-  enqueueOfflineTransaction,
-  type OfflineQueueItem,
-} from '../lib/offline-queue';
+import { deletePendingReceiptBlob } from '../lib/offline-db';
+import { createClientDedupeKey, type OfflineQueueItem } from '../lib/offline-queue';
 import { useToast } from '../lib/useToast';
 import { parseCantoneseVoiceInput } from '../lib/voice';
 import { ModalSheet } from './ModalSheet';
@@ -77,6 +74,7 @@ interface QuickEntryModalProps {
   onTemplatesChanged?: () => void;
   initialDraft?: AiTransactionDraftItemDto | null;
   availableTags?: string[];
+  autoTriggerReceipt?: boolean;
   onQueuedOffline?: (item: OfflineQueueItem) => void;
 }
 
@@ -137,6 +135,7 @@ export function QuickEntryModal({
   onTemplatesChanged,
   initialDraft = null,
   availableTags = [],
+  autoTriggerReceipt = false,
   onQueuedOffline,
 }: QuickEntryModalProps) {
   const [txKind, setTxKind] = useState<EntryTabKind>('expense');
@@ -173,10 +172,27 @@ export function QuickEntryModal({
   const [splitMode, setSplitMode] = useState(false);
   const [splitRows, setSplitRows] = useState<SplitRowDraft[]>([]);
 
-  // v1.6: 標籤與 AA 待收款草稿狀態
+  // v1.6: 標籤與 AA 待收款草稿狀態；v3.1: 保養期（月數）
   const [tags, setTags] = useState<string[]>([]);
   const [aaOpen, setAaOpen] = useState(false);
   const [aaDraftRows, setAaDraftRows] = useState<AaDraftRow[]>([]);
+  const [warrantyMonths, setWarrantyMonths] = useState<number | null>(null);
+  const autoReceiptTriggeredRef = useRef(false);
+
+  useEffect(() => {
+    if (!open) {
+      autoReceiptTriggeredRef.current = false;
+      setWarrantyMonths(null);
+      return;
+    }
+    if (autoTriggerReceipt && !autoReceiptTriggeredRef.current) {
+      autoReceiptTriggeredRef.current = true;
+      const timer = window.setTimeout(() => {
+        void handleReceiptButtonClick();
+      }, 240);
+      return () => window.clearTimeout(timer);
+    }
+  }, [autoTriggerReceipt, open]);
 
   const [submitting, setSubmitting] = useState(false);
   const [savingTemplate, setSavingTemplate] = useState(false);
@@ -520,35 +536,14 @@ export function QuickEntryModal({
     setUploadingReceipt(true);
     try {
       const compressed = await compressReceiptImage(file);
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        const localId = await savePendingReceiptBlob(compressed);
-        setPendingReceiptLocalId(localId);
-        setReceiptKey(null);
-        setReceiptPreviewUrl(URL.createObjectURL(compressed));
-        triggerHaptic('success');
-        showBriefToast('收據已離線暫存，恢復連線將自動上傳 ✓');
-        return;
-      }
-      try {
-        const res = await api.uploadReceipt(compressed);
-        setReceiptKey(res.receiptKey);
-        setPendingReceiptLocalId(null);
-        setReceiptPreviewUrl(URL.createObjectURL(compressed));
-        triggerHaptic('success');
-        showBriefToast('收據已上傳並附加 ✓');
-      } catch (uploadErr) {
-        if (uploadErr instanceof TypeError) {
-          const localId = await savePendingReceiptBlob(compressed);
-          setPendingReceiptLocalId(localId);
-          setReceiptKey(null);
-          setReceiptPreviewUrl(URL.createObjectURL(compressed));
-          showBriefToast('網路中斷：收據已離線暫存，連線後自動上傳');
-        } else {
-          throw uploadErr;
-        }
-      }
+      const res = await api.uploadReceipt(compressed);
+      setReceiptKey(res.receiptKey);
+      setPendingReceiptLocalId(null);
+      setReceiptPreviewUrl(URL.createObjectURL(compressed));
+      triggerHaptic('success');
+      showBriefToast('收據已儲存並附加 ✓');
     } catch (err) {
-      setError(err instanceof Error ? err.message : '上傳收據圖片失敗');
+      setError(err instanceof Error ? err.message : '儲存收據圖片失敗');
     } finally {
       setUploadingReceipt(false);
     }
@@ -1127,46 +1122,19 @@ export function QuickEntryModal({
       setTags([]);
       setAaOpen(false);
       setAaDraftRows([]);
+      setWarrantyMonths(null);
       if (useSplits) {
         setSplitRows((prev) => prev.map((r) => ({ ...r, amountStr: '', note: '' })));
       }
       showBriefToast(toastMessage);
     };
 
-    const queueItemOffline = () => {
-      const accountName = paymentAccounts.find((a) => a.id === accountId)?.name;
-      const queuedItem: OfflineQueueItem = {
-        clientDedupeKey,
-        queuedAt: new Date().toISOString(),
-        payload,
-        merchantName: finalMerchant,
-        amountCents,
-        txKind,
-        accountName,
-        pendingReceiptLocalId,
-        lastError: null,
-      };
-      enqueueOfflineTransaction(queuedItem);
-      triggerHaptic('success');
-      if (txKind === 'expense') {
-        saveLastAccountId(accountId);
-      }
-      onQueuedOffline?.(queuedItem);
-      if (keepOpen) {
-        resetContinuousFields('已離線暫存，連線後自動同步');
-      } else {
-        onClose();
-      }
-    };
-
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      queueItemOffline();
-      return;
-    }
-
     setSubmitting(true);
     try {
-      await api.createManualTransaction(payload);
+      const created = await api.createManualTransaction(payload);
+      if (txKind === 'expense' && warrantyMonths && created?.entry?.id) {
+        await localSetEntryWarranty(created.entry.id, warrantyMonths, frozenOccurredAt);
+      }
       triggerHaptic('success');
 
       if (txKind === 'expense') {
@@ -1181,13 +1149,6 @@ export function QuickEntryModal({
         onClose();
       }
     } catch (err) {
-      const isNetworkFailure =
-        !(err instanceof ApiClientError) &&
-        ((typeof navigator !== 'undefined' && !navigator.onLine) || err instanceof TypeError);
-      if (isNetworkFailure) {
-        queueItemOffline();
-        return;
-      }
       setError(err instanceof Error ? err.message : '寫入失敗');
     } finally {
       setSubmitting(false);
@@ -1762,23 +1723,54 @@ export function QuickEntryModal({
             disabled={submitting}
           />
 
-          {/* v1.6: AA 夾錢／墊支追數（僅支出交易顯示） */}
+          {/* v1.6: AA 夾錢／墊支追數 & v3.1 保養期追蹤（僅支出交易顯示） */}
           {txKind === 'expense' && (
-            <QuickEntryAaSection
-              open={aaOpen}
-              onToggle={() =>
-                setAaOpen((prev) => {
-                  const next = !prev;
-                  if (next && aaDraftRows.length === 0) {
-                    setAaDraftRows([createAaDraftRow()]);
-                  }
-                  return next;
-                })
-              }
-              items={aaDraftRows}
-              maxTotalCents={convertedHkdCents}
-              onChangeItems={setAaDraftRows}
-            />
+            <>
+              <QuickEntryAaSection
+                open={aaOpen}
+                onToggle={() =>
+                  setAaOpen((prev) => {
+                    const next = !prev;
+                    if (next && aaDraftRows.length === 0) {
+                      setAaDraftRows([createAaDraftRow()]);
+                    }
+                    return next;
+                  })
+                }
+                items={aaDraftRows}
+                maxTotalCents={convertedHkdCents}
+                onChangeItems={setAaDraftRows}
+              />
+
+              <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#F2F2F7]/75 px-3 py-2 dark:bg-[#2C2C2E]/80">
+                <span className="text-[11px] font-semibold text-[#6E6E73] dark:text-[#98989D]">
+                  🛡️ 保養期提醒
+                </span>
+                <div className="flex items-center gap-1">
+                  {(
+                    [
+                      { label: '無', months: null },
+                      { label: '1 年', months: 12 },
+                      { label: '2 年', months: 24 },
+                      { label: '3 年', months: 36 },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      onClick={() => setWarrantyMonths(opt.months)}
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
+                        warrantyMonths === opt.months
+                          ? 'lf-accent-bg'
+                          : 'bg-white text-[#6E6E73] dark:bg-[#1C1C1E] dark:text-[#AEAEB2]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
           )}
 
           {toast && (

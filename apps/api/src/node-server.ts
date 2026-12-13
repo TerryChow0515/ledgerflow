@@ -9,7 +9,12 @@ import {
   getNeonServicesStatus,
   loadRootEnv,
 } from './neon/env.js';
-import type { AiGatewayConfig } from './services/ai-gateway.js';
+import {
+  DEFAULT_GEMINI_FALLBACK_MODELS,
+  DEFAULT_GEMINI_MODEL,
+  DEFAULT_GEMINI_OPENAI_BASE_URL,
+  type AiGatewayConfig,
+} from './services/ai-gateway.js';
 import { createMemoryReceiptStore, createNeonS3ReceiptStore } from './services/storage.js';
 
 loadRootEnv();
@@ -24,11 +29,20 @@ async function start() {
     await seedDatabase(db);
   }
 
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
   const aiRaw = getNeonAiGatewayConfig();
   const aiModel = process.env.NEON_AI_MODEL?.trim() || undefined;
-  const aiGatewayConfig: AiGatewayConfig | null = aiRaw
-    ? { ...aiRaw, model: aiModel }
-    : null;
+  const aiGatewayConfig: AiGatewayConfig | null = geminiKey
+    ? {
+        provider: 'gemini',
+        baseUrl: process.env.GEMINI_BASE_URL?.trim() || DEFAULT_GEMINI_OPENAI_BASE_URL,
+        apiKey: geminiKey,
+        model: process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL,
+        fallbackModels: DEFAULT_GEMINI_FALLBACK_MODELS,
+      }
+    : aiRaw
+      ? { provider: 'neon', ...aiRaw, model: aiModel }
+      : null;
 
   const rawRetention = process.env.RECEIPT_ORPHAN_RETENTION_HOURS?.trim();
   const parsedRetention = rawRetention ? Number(rawRetention) : NaN;

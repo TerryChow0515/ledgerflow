@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import { clientsClaim } from 'workbox-core';
-import { cleanupOutdatedCaches, precacheAndRoute } from 'workbox-precaching';
+import { cleanupOutdatedCaches, matchPrecache, precacheAndRoute } from 'workbox-precaching';
 
 declare const self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: Array<{ url: string; revision: string | null }>;
@@ -10,8 +10,20 @@ self.skipWaiting();
 clientsClaim();
 cleanupOutdatedCaches();
 
-// 只快取靜態 JS/CSS/圖示（排除 index.html，避免 Cloudflare Access 302 登入重導向被攔截）
+// v3.0 零後端 Local-First：完整快取所有靜態資源與 index.html，地鐵斷網冷啟動亦可 0ms 秒開
 precacheAndRoute(self.__WB_MANIFEST);
+
+self.addEventListener('fetch', (event) => {
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      fetch(event.request).catch(async () => {
+        const cached = await matchPrecache('/index.html');
+        if (cached) return cached;
+        return new Response('離線載入失敗，請恢復連線後重試', { status: 503 });
+      }),
+    );
+  }
+});
 
 interface IncomingPushData {
   title?: string;

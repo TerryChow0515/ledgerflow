@@ -21,6 +21,13 @@ interface SinkingFundModalProps {
 }
 
 const ICON_PRESETS = ['🎯', '✈️', '🛡️', '🧾', '🏥', '🎁', '💻', '🏠'];
+const FUND_QUICK_TEMPLATES = [
+  { name: '日本旅遊', icon: '✈️', color: '#007AFF', target: '15000' },
+  { name: '應急備用金', icon: '🛡️', color: '#34C759', target: '50000' },
+  { name: '換新手機', icon: '💻', color: '#5856D6', target: '9500' },
+  { name: '年度交稅', icon: '🧾', color: '#FF9500', target: '20000' },
+  { name: '婚禮基金', icon: '🎁', color: '#FF2D55', target: '100000' },
+];
 const COLOR_PRESETS = [
   '#007AFF',
   '#34C759',
@@ -364,6 +371,32 @@ export function SinkingFundModal({ state, onClose, onSaved }: SinkingFundModalPr
         </form>
       ) : (
         <form onSubmit={handleSubmitMeta} className="space-y-3.5">
+          {state.mode === 'create' && (
+            <div>
+              <p className="mb-1.5 text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
+                由範本快速開始
+              </p>
+              <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
+                {FUND_QUICK_TEMPLATES.map((tpl) => (
+                  <button
+                    key={tpl.name}
+                    type="button"
+                    onClick={() => {
+                      setName(tpl.name);
+                      setIcon(tpl.icon);
+                      setColor(tpl.color);
+                      if (!targetAmountStr) setTargetAmountStr(tpl.target);
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white px-2.5 py-1.5 text-[12px] font-semibold text-[#1D1D1F] shadow-xs transition active:scale-95 dark:bg-[#2C2C2E] dark:text-white"
+                  >
+                    <span>{tpl.icon}</span>
+                    <span>{tpl.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="flex gap-2">
             <input
               type="text"

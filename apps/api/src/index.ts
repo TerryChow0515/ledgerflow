@@ -1,7 +1,12 @@
 import { createApp } from './app.js';
 import { createNeonDbClient } from './db/neon-client.js';
 import type { AppRuntimeConfig } from './middleware/auth.js';
-import type { AiGatewayConfig } from './services/ai-gateway.js';
+import {
+  DEFAULT_GEMINI_FALLBACK_MODELS,
+  DEFAULT_GEMINI_MODEL,
+  DEFAULT_GEMINI_OPENAI_BASE_URL,
+  type AiGatewayConfig,
+} from './services/ai-gateway.js';
 import { runDailyCronJob } from './services/cron.js';
 import { createNeonS3ReceiptStore } from './services/storage.js';
 import type { VapidConfig } from './services/web-push.js';
@@ -22,6 +27,9 @@ export interface WorkerBindings {
   NEON_AI_GATEWAY_BASE_URL?: string;
   NEON_AI_GATEWAY_TOKEN?: string;
   NEON_AI_MODEL?: string;
+  GEMINI_API_KEY?: string;
+  GEMINI_MODEL?: string;
+  GEMINI_BASE_URL?: string;
   RECEIPT_ORPHAN_RETENTION_HOURS?: string;
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
@@ -39,13 +47,25 @@ function stripQuotes(val?: string): string {
 }
 
 function parseAiGatewayFromEnv(env: Partial<WorkerBindings>): AiGatewayConfig | null {
+  // 優先使用免費 Google AI Studio GEMINI_API_KEY（HK$0/月、支援圖片 OCR 與廣東話助手）
+  const geminiApiKey = stripQuotes(env.GEMINI_API_KEY);
+  if (geminiApiKey) {
+    return {
+      provider: 'gemini',
+      baseUrl: stripQuotes(env.GEMINI_BASE_URL) || DEFAULT_GEMINI_OPENAI_BASE_URL,
+      apiKey: geminiApiKey,
+      model: stripQuotes(env.GEMINI_MODEL) || DEFAULT_GEMINI_MODEL,
+      fallbackModels: DEFAULT_GEMINI_FALLBACK_MODELS,
+    };
+  }
+
   const baseUrl = stripQuotes(env.NEON_AI_GATEWAY_BASE_URL);
   const apiKey = stripQuotes(env.NEON_AI_GATEWAY_TOKEN);
   if (!baseUrl || !apiKey) {
     return null;
   }
   const model = stripQuotes(env.NEON_AI_MODEL) || undefined;
-  return { baseUrl, apiKey, model };
+  return { provider: 'neon', baseUrl, apiKey, model };
 }
 
 function parseRetentionHours(raw?: string): number | undefined {

@@ -131,7 +131,8 @@ export type AlertType =
   | 'POSSIBLE_DUPLICATE'
   | 'SUBSCRIPTION_HIKE'
   | 'CREDIT_CARD_DUE'
-  | 'WARRANTY_EXPIRING';
+  | 'WARRANTY_EXPIRING'
+  | 'TIME_DEPOSIT_MATURING';
 
 export interface DashboardAlertDto {
   id: string;

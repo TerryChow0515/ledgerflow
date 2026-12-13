@@ -70,6 +70,8 @@ import {
   SYSTEM_REVENUE_NAME,
   SYSTEM_UNCAT_NAME,
   toEpochMs,
+  type AssetPortfolioMeta,
+  type CreditCardRewardConfig,
   type LedgerVaultData,
   type StoredAaReceivable,
   type StoredSinkingFund,
@@ -1967,5 +1969,162 @@ export async function localMaterializeRecurringEntries(now = new Date()): Promis
     }
 
     return { generatedCount: generated.length, entries: generated, cycleKey: cycle.cycleKey };
+  });
+}
+
+// --- v3.6: 信用卡回贈規則 & 非流動資產投資／定期元資料 ---
+
+export async function localGetCardRewardRules(): Promise<Record<string, CreditCardRewardConfig>> {
+  const vault = await loadVault();
+  return { ...(vault.cardRewardRules ?? {}) };
+}
+
+export async function localSetCardRewardRule(
+  accountId: string,
+  config: CreditCardRewardConfig | null,
+): Promise<Record<string, CreditCardRewardConfig>> {
+  return runVaultTransaction(async () => {
+    const vault = await loadVault();
+    if (!vault.cardRewardRules) vault.cardRewardRules = {};
+    if (!config) {
+      delete vault.cardRewardRules[accountId];
+    } else {
+      vault.cardRewardRules[accountId] = {
+        presetId: config.presetId,
+        baseRateBps: Math.max(0, Math.min(5000, Math.round(config.baseRateBps))),
+        categoryRatesBps: { ...config.categoryRatesBps },
+        monthlyRewardCapCents:
+          config.monthlyRewardCapCents !== undefined && config.monthlyRewardCapCents !== null
+            ? Math.max(0, Math.round(config.monthlyRewardCapCents))
+            : null,
+        note: config.note ?? null,
+      };
+    }
+    await saveVault(vault);
+    return { ...vault.cardRewardRules };
+  });
+}
+
+export async function localGetAssetMetaMap(): Promise<Record<string, AssetPortfolioMeta>> {
+  const vault = await loadVault();
+  return { ...(vault.assetMeta ?? {}) };
+}
+
+export async function localSetAssetMeta(
+  accountId: string,
+  meta: AssetPortfolioMeta | null,
+): Promise<AssetPortfolioMeta | null> {
+  return runVaultTransaction(async () => {
+    const vault = await loadVault();
+    if (!vault.assetMeta) vault.assetMeta = {};
+    if (!meta) {
+      delete vault.assetMeta[accountId];
+      await saveVault(vault);
+      return null;
+    }
+    const clean: AssetPortfolioMeta = {
+      aprBps:
+        typeof meta.aprBps === 'number' && Number.isFinite(meta.aprBps) && meta.aprBps > 0
+          ? Math.min(5000, Math.round(meta.aprBps))
+          : null,
+      startDate: meta.startDate && /^\d{4}-\d{2}-\d{2}$/.test(meta.startDate) ? meta.startDate : null,
+      maturityDate:
+        meta.maturityDate && /^\d{4}-\d{2}-\d{2}$/.test(meta.maturityDate)
+          ? meta.maturityDate
+          : null,
+      costBasisCents:
+        typeof meta.costBasisCents === 'number' &&
+        Number.isFinite(meta.costBasisCents) &&
+        meta.costBasisCents >= 0
+          ? Math.round(meta.costBasisCents)
+          : null,
+    };
+    const isEmpty =
+      clean.aprBps === null &&
+      clean.startDate === null &&
+      clean.maturityDate === null &&
+      clean.costBasisCents === null;
+    if (isEmpty) {
+      delete vault.assetMeta[accountId];
+      await saveVault(vault);
+      return null;
+    }
+    vault.assetMeta[accountId] = clean;
+    await saveVault(vault);
+    return clean;
+  });
+}
+
+/**
+ * 定期存款到期一鍵結算（單一事務原子執行）：
+ * 1) 把定期本金從定期帳戶轉回目標流動銀行戶口；
+ * 2) 若有利息（> 0），記入一筆「定期存款利息」收入至目標銀行戶口；
+ * 3) 清空定期到期日，避免重複提醒。
+ */
+export async function localSettleMaturedTimeDeposit(params: {
+  timeDepositAccountId: string;
+  targetBankAccountId: string;
+  interestCents: number;
+}): Promise<{ principalCents: number; interestCents: number }> {
+  return runVaultTransaction(async () => {
+    const vault = await loadVault();
+    const td = vault.accounts.find(
+      (a) => a.id === params.timeDepositAccountId && a.kind === 'asset',
+    );
+    const bank = vault.accounts.find(
+      (a) => a.id === params.targetBankAccountId && a.kind === 'asset',
+    );
+    if (!td) throw new LocalEngineError('找不到指定的定期存款帳戶', 404);
+    if (!bank) throw new LocalEngineError('找不到指定的收款銀行帳戶', 404);
+    if (td.id === bank.id) throw new LocalEngineError('轉出與轉入帳戶不可相同', 400);
+
+    const principalCents = Math.max(0, td.balanceCents);
+    const interestCents = Math.max(0, Math.round(params.interestCents));
+    const nowIso = new Date().toISOString();
+
+    if (principalCents > 0) {
+      insertManualIntoVault(
+        vault,
+        {
+          txKind: 'transfer',
+          merchantName: `定期到期本金轉回 (${td.name})`,
+          amountCents: principalCents,
+          accountId: td.id,
+          counterAccountId: bank.id,
+          occurredAt: nowIso,
+          note: '定期存款到期自動結算',
+        },
+        { skipRecompute: true },
+      );
+    }
+
+    if (interestCents > 0) {
+      const revAcc = getSystemAccount(vault, 'revenue', SYSTEM_REVENUE_NAME);
+      insertManualIntoVault(
+        vault,
+        {
+          txKind: 'income',
+          merchantName: `定期存款利息 (${td.name})`,
+          amountCents: interestCents,
+          accountId: bank.id,
+          revenueAccountId: revAcc.id,
+          occurredAt: nowIso,
+          note: '定期存款到期利息入帳',
+        },
+        { skipRecompute: true },
+      );
+    }
+
+    if (vault.assetMeta?.[td.id]) {
+      vault.assetMeta[td.id] = {
+        ...vault.assetMeta[td.id],
+        startDate: null,
+        maturityDate: null,
+      };
+    }
+
+    recomputeAllAccountBalances(vault);
+    await saveVault(vault);
+    return { principalCents, interestCents };
   });
 }

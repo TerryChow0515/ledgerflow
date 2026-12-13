@@ -1471,6 +1471,29 @@ export const jsonRestorePayloadSchema = z.object({
       }),
     )
     .optional(),
+  cardRewardRules: z
+    .record(
+      z.string().uuid(),
+      z.object({
+        presetId: z.string().max(40).optional(),
+        baseRateBps: z.number().int().min(0).max(5000),
+        categoryRatesBps: z.record(z.string(), z.number().int().min(0).max(5000)).default({}),
+        monthlyRewardCapCents: z.number().int().min(0).nullable().optional(),
+        note: z.string().max(160).nullable().optional(),
+      }),
+    )
+    .optional(),
+  assetMeta: z
+    .record(
+      z.string().uuid(),
+      z.object({
+        aprBps: z.number().int().min(0).max(5000).nullable().optional(),
+        startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+        maturityDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+        costBasisCents: z.number().int().min(0).nullable().optional(),
+      }),
+    )
+    .optional(),
 });
 
 export const pairDeviceSchema = z.object({

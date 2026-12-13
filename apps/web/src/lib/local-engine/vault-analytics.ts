@@ -260,6 +260,44 @@ function computeAlertsLocal(vault: LedgerVaultData, now: Date): DashboardAlertDt
     }
   }
 
+  // 4. 定期存款到期前 7 日或已到期提醒
+  const assetMeta = vault.assetMeta ?? {};
+  for (const acc of vault.accounts) {
+    if (acc.kind !== 'asset' || !acc.isActive || acc.subType !== 'time_deposit') continue;
+    if (acc.balanceCents <= 0) continue;
+    const meta = assetMeta[acc.id];
+    if (!meta?.maturityDate) continue;
+    const parts = meta.maturityDate.split('-').map(Number);
+    if (parts.length !== 3) continue;
+    const matMs = Date.UTC(parts[0]!, parts[1]! - 1, parts[2]!);
+    const daysLeft = Math.round((matMs - todayMs) / 86400_000);
+    if (daysLeft <= 7) {
+      const aprText =
+        typeof meta.aprBps === 'number' && meta.aprBps > 0
+          ? ` · 年利率 ${(meta.aprBps / 100).toFixed(2)}%`
+          : '';
+      alerts.push({
+        id: `td_mat_${acc.id}_${meta.maturityDate}`,
+        type: 'TIME_DEPOSIT_MATURING',
+        severity: daysLeft <= 0 ? 'danger' : 'warning',
+        title:
+          daysLeft < 0
+            ? `🏛️ 定期已到期：${acc.name}（逾期 ${Math.abs(daysLeft)} 天）`
+            : daysLeft === 0
+              ? `🏛️ 定期今日到期：${acc.name}`
+              : `🏛️ 定期即將到期：${acc.name}（尚餘 ${daysLeft} 天）`,
+        message: `到期日 ${meta.maturityDate}${aprText}，本金 HK$${(acc.balanceCents / 100).toFixed(2)}，可前往「帳本 → 帳戶」一鍵結算轉回流動銀行`,
+        entryId: acc.id,
+        merchantName: acc.name,
+        amountCents: acc.balanceCents,
+        occurredAt: now.toISOString(),
+        accountId: acc.id,
+        daysUntilDue: daysLeft,
+        dueDateKey: meta.maturityDate,
+      });
+    }
+  }
+
   return alerts;
 }
 

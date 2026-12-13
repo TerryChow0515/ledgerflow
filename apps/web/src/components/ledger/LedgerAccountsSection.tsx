@@ -1,3 +1,4 @@
+import { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   ArchiveRestore,
@@ -8,12 +9,20 @@ import {
   Pencil,
   Plus,
   Scale,
+  Sparkles,
 } from 'lucide-react';
 import {
+  centsToDecimalString,
   getNextMonthlyDayCountdown,
   isNonLiquidAssetSubType,
+  parseHkdStringToCents,
   type AccountDto,
 } from '@ledgerflow/shared';
+import { computeInvestmentPnL, computeTimeDepositMetrics } from '../../lib/asset-portfolio';
+import { calculateCardMonthlyRewards } from '../../lib/hk-card-rewards';
+import { localSettleMaturedTimeDeposit } from '../../lib/local-engine/vault-core';
+import { loadVault, type LedgerVaultData } from '../../lib/local-engine/vault-store';
+import { triggerHaptic } from '../../lib/native';
 import { displayHkd } from '../../lib/privacy';
 
 interface LedgerAccountsSectionProps {
@@ -31,6 +40,7 @@ interface LedgerAccountsSectionProps {
   onRepayCreditCard?: (accountId: string, amountCents: number) => void;
   onReorderAccount: (index: number, direction: -1 | 1) => void;
   onArchiveAccount: (account: AccountDto, archive: boolean) => void;
+  onPortfolioChanged?: () => void;
 }
 
 export function LedgerAccountsSection({
@@ -48,7 +58,65 @@ export function LedgerAccountsSection({
   onRepayCreditCard,
   onReorderAccount,
   onArchiveAccount,
+  onPortfolioChanged,
 }: LedgerAccountsSectionProps) {
+  const [vaultSnap, setVaultSnap] = useState<LedgerVaultData | null>(null);
+  const [settlingTdId, setSettlingTdId] = useState<string | null>(null);
+  const [settleTargetBankId, setSettleTargetBankId] = useState('');
+  const [settleInterestText, setSettleInterestText] = useState('0');
+  const [settleBusy, setSettleBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void loadVault().then((v) => {
+      if (active) setVaultSnap(v);
+    });
+    return () => {
+      active = false;
+    };
+  }, [activePaymentAccounts]);
+
+  const liquidBanks = useMemo(
+    () =>
+      activePaymentAccounts.filter(
+        (a) => a.kind === 'asset' && !isNonLiquidAssetSubType(a.subType),
+      ),
+    [activePaymentAccounts],
+  );
+
+  const cardRewardsById = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof calculateCardMonthlyRewards>[number]>();
+    if (!vaultSnap) return map;
+    for (const s of calculateCardMonthlyRewards(vaultSnap)) {
+      map.set(s.accountId, s);
+    }
+    return map;
+  }, [vaultSnap]);
+
+  async function handleConfirmSettleTd(tdId: string) {
+    if (!settleTargetBankId || settleBusy) return;
+    let interestCents = 0;
+    if (settleInterestText.trim()) {
+      try {
+        interestCents = Math.max(0, parseHkdStringToCents(settleInterestText.trim()));
+      } catch {
+        interestCents = 0;
+      }
+    }
+    setSettleBusy(true);
+    try {
+      await localSettleMaturedTimeDeposit({
+        timeDepositAccountId: tdId,
+        targetBankAccountId: settleTargetBankId,
+        interestCents,
+      });
+      setSettlingTdId(null);
+      triggerHaptic('success');
+      onPortfolioChanged?.();
+    } finally {
+      setSettleBusy(false);
+    }
+  }
   return (
     <section className="ios-card p-4">
       <div className="mb-3 flex items-center justify-between gap-2">
@@ -73,7 +141,7 @@ export function LedgerAccountsSection({
           <button
             type="button"
             onClick={onAddAccount}
-            className="inline-flex items-center gap-1 rounded-full bg-[#007AFF] px-3 py-1 text-[12px] font-semibold text-white transition active:opacity-80 dark:bg-[#0A84FF]"
+            className="lf-accent-bg inline-flex items-center gap-1 rounded-full px-3 py-1 text-[12px] font-semibold transition active:opacity-80"
           >
             <Plus className="h-3.5 w-3.5" />
             新增
@@ -102,6 +170,16 @@ export function LedgerAccountsSection({
             isCard && acc.balanceCents > 0 && dueCountdown && dueCountdown.daysUntil <= 5,
           );
           const isUrgentDue = Boolean(isDueSoon && dueCountdown && dueCountdown.daysUntil <= 2);
+          const cardReward = isCard ? cardRewardsById.get(acc.id) : undefined;
+          const accMeta = vaultSnap?.assetMeta?.[acc.id];
+          const tdMetrics =
+            acc.subType === 'time_deposit' && accMeta
+              ? computeTimeDepositMetrics(acc.balanceCents, accMeta)
+              : null;
+          const invPnL =
+            (acc.subType === 'investment' || acc.subType === 'mpf') && accMeta
+              ? computeInvestmentPnL(acc.balanceCents, accMeta)
+              : null;
 
           return (
             <div key={acc.id} className="py-2.5 first:pt-0 last:pb-0">
@@ -167,6 +245,72 @@ export function LedgerAccountsSection({
                         )}
                       </div>
                     )}
+                    {/* v3.6: 信用卡本期已賺回贈標籤 */}
+                    {cardReward && (
+                      <div className="mt-1 flex flex-wrap items-center gap-1">
+                        <span className="inline-flex items-center gap-0.5 rounded-md bg-[#34C759]/12 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]">
+                          <Sparkles className="h-2.5 w-2.5" />
+                          本期回贈 +{displayHkd(cardReward.cappedEarnedCents, hideAmounts)}
+                          {cardReward.monthlyCapCents !== null
+                            ? ` / 上限 ${displayHkd(cardReward.monthlyCapCents, hideAmounts, { showPrefix: false, hideZeroCents: true })}`
+                            : ''}
+                        </span>
+                      </div>
+                    )}
+                    {/* v3.6: 定期存款利率、到期倒數與預計利息 */}
+                    {tdMetrics && (tdMetrics.aprBps || tdMetrics.maturityDate) && (
+                      <div className="mt-1 flex flex-wrap items-center gap-1">
+                        {tdMetrics.aprBps && (
+                          <span className="rounded-md bg-[#5856D6]/12 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]">
+                            {(tdMetrics.aprBps / 100).toFixed(2)}% p.a.
+                          </span>
+                        )}
+                        {tdMetrics.maturityDate && (
+                          <span
+                            className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
+                              tdMetrics.isMatured
+                                ? 'bg-[#FF3B30]/14 text-[#D70015] dark:bg-[#FF453A]/22 dark:text-[#FF453A]'
+                                : tdMetrics.isMaturingSoon
+                                  ? 'bg-[#FF9500]/14 text-[#C93400] dark:bg-[#FF9F0A]/22 dark:text-[#FF9F0A]'
+                                  : 'bg-[#767680]/12 text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]'
+                            }`}
+                          >
+                            到期 {tdMetrics.maturityDate}
+                            {tdMetrics.daysUntilMaturity !== null
+                              ? tdMetrics.daysUntilMaturity < 0
+                                ? `（已逾期 ${Math.abs(tdMetrics.daysUntilMaturity)} 天）`
+                                : tdMetrics.daysUntilMaturity === 0
+                                  ? '（今日到期）'
+                                  : `（剩 ${tdMetrics.daysUntilMaturity} 天）`
+                              : ''}
+                          </span>
+                        )}
+                        {tdMetrics.estimatedInterestCents > 0 && (
+                          <span className="rounded-md bg-[#34C759]/12 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]">
+                            預計息 +{displayHkd(tdMetrics.estimatedInterestCents, hideAmounts)}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    {/* v3.6: 投資／MPF 未實現盈虧 */}
+                    {invPnL && invPnL.gainCents !== null && invPnL.gainPercent !== null && (
+                      <div className="mt-1 flex flex-wrap items-center gap-1">
+                        <span className="rounded-md bg-[#767680]/12 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]">
+                          成本 {displayHkd(invPnL.costBasisCents!, hideAmounts, { hideZeroCents: true })}
+                        </span>
+                        <span
+                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                            invPnL.gainCents >= 0
+                              ? 'bg-[#34C759]/14 text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]'
+                              : 'bg-[#FF3B30]/14 text-[#D70015] dark:bg-[#FF453A]/20 dark:text-[#FF453A]'
+                          }`}
+                        >
+                          {invPnL.gainCents >= 0 ? '賺 ' : '蝕 '}
+                          {displayHkd(invPnL.gainCents, hideAmounts, { showSign: true, hideZeroCents: true })} (
+                          {invPnL.gainPercent >= 0 ? `+${invPnL.gainPercent}%` : `${invPnL.gainPercent}%`})
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -190,6 +334,29 @@ export function LedgerAccountsSection({
                       還卡數
                     </button>
                   )}
+                  {!manageAccountsMode &&
+                    tdMetrics &&
+                    acc.balanceCents > 0 &&
+                    (tdMetrics.isMatured || tdMetrics.isMaturingSoon) &&
+                    liquidBanks.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (settlingTdId === acc.id) {
+                            setSettlingTdId(null);
+                          } else {
+                            setSettlingTdId(acc.id);
+                            setSettleTargetBankId(liquidBanks[0]!.id);
+                            setSettleInterestText(
+                              centsToDecimalString(tdMetrics.estimatedInterestCents),
+                            );
+                          }
+                        }}
+                        className="inline-flex items-center rounded-full bg-[#34C759]/14 px-2.5 py-1 text-[11px] font-semibold text-[#248A3D] transition active:opacity-70 dark:bg-[#30D158]/22 dark:text-[#30D158]"
+                      >
+                        到期轉回
+                      </button>
+                    )}
                   {!manageAccountsMode && (
                     <button
                       type="button"
@@ -206,6 +373,52 @@ export function LedgerAccountsSection({
                   )}
                 </div>
               </div>
+
+              {settlingTdId === acc.id && (
+                <div className="mt-2 space-y-2 rounded-2xl bg-[#34C759]/10 p-3 animate-fade-in dark:bg-[#30D158]/14">
+                  <p className="text-[11px] font-semibold text-[#248A3D] dark:text-[#30D158]">
+                    定期到期一鍵結算：將本金 {displayHkd(acc.balanceCents, hideAmounts)} 連利息轉回流動銀行
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      value={settleTargetBankId}
+                      onChange={(e) => setSettleTargetBankId(e.target.value)}
+                      className="rounded-xl bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1D1D1F] outline-none dark:bg-[#1C1C1E] dark:text-white"
+                    >
+                      {liquidBanks.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          轉入：{b.name}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={settleInterestText}
+                      onChange={(e) => setSettleInterestText(e.target.value)}
+                      placeholder="實收利息 HK$"
+                      className="rounded-xl bg-white px-2.5 py-1.5 text-right text-xs font-semibold tabular-nums text-[#1D1D1F] outline-none dark:bg-[#1C1C1E] dark:text-white"
+                    />
+                  </div>
+                  <div className="flex justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSettlingTdId(null)}
+                      className="rounded-xl bg-[#767680]/16 px-3 py-1.5 text-[11px] font-semibold text-[#6E6E73] dark:text-[#AEAEB2]"
+                    >
+                      取消
+                    </button>
+                    <button
+                      type="button"
+                      disabled={settleBusy}
+                      onClick={() => void handleConfirmSettleTd(acc.id)}
+                      className="rounded-xl bg-[#34C759] px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-50 dark:bg-[#30D158]"
+                    >
+                      {settleBusy ? '結算中...' : '確認本息轉回銀行'}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {manageAccountsMode && (
                 <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5 animate-fade-in">

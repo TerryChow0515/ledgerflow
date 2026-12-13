@@ -4,8 +4,10 @@ import {
   CalendarClock,
   ChevronLeft,
   ChevronRight,
+  CreditCard,
   Download,
   FolderKanban,
+  HeartHandshake,
   Mic,
   Palette,
   Repeat,
@@ -35,6 +37,7 @@ import {
 } from '../lib/theme';
 import { useToast } from '../lib/useToast';
 import { JsonRestoreModal } from '../components/settings/JsonRestoreModal';
+import { SettingsCardRewardsPanel } from '../components/settings/SettingsCardRewardsPanel';
 import { SettingsCategoriesTab } from '../components/settings/SettingsCategoriesTab';
 import { SettingsCloudSyncSection } from '../components/settings/SettingsCloudSyncSection';
 import { SettingsGeneralTab } from '../components/settings/SettingsGeneralTab';
@@ -45,6 +48,7 @@ import {
 } from '../components/settings/SettingsLedgersAndTrashPanel';
 import { SettingsMerchantRulesTab } from '../components/settings/SettingsMerchantRulesTab';
 import { SettingsRecurringTab } from '../components/settings/SettingsRecurringTab';
+import { SettingsSharedSettlementPanel } from '../components/settings/SettingsSharedSettlementPanel';
 import { SettingsShortcutWizardPanel } from '../components/settings/SettingsShortcutWizardPanel';
 
 export type SettingsSubView =
@@ -53,6 +57,8 @@ export type SettingsSubView =
   | 'categories'
   | 'budget'
   | 'backup'
+  | 'card_rewards'
+  | 'settlement'
   | 'recurring'
   | 'rules'
   | 'shortcut'
@@ -84,6 +90,8 @@ const SUBVIEW_TITLES: Record<Exclude<SettingsSubView, 'hub'>, string> = {
   categories: '支出分類與排序',
   budget: '出糧週期與預算',
   backup: '匯入、匯出與資料備份',
+  card_rewards: '香港信用卡回贈管家',
+  settlement: '情侶／家庭月結對數單',
   recurring: '固定開支與訂閱',
   rules: '商戶自動歸類規則',
   shortcut: 'Apple Pay 捷徑自動記帳',
@@ -207,6 +215,22 @@ export function SettingsPage({
       icon: CalendarClock,
       iconBg: 'bg-[#34C759]/14 text-[#248A3D] dark:bg-[#30D158]/22 dark:text-[#30D158]',
       onClick: () => setSubView('budget'),
+    },
+    {
+      key: 'card_rewards',
+      title: '信用卡回贈',
+      subtitle: '香港神卡推薦與上限',
+      icon: CreditCard,
+      iconBg: 'bg-[#34C759]/14 text-[#248A3D] dark:bg-[#30D158]/22 dark:text-[#30D158]',
+      onClick: () => setSubView('card_rewards'),
+    },
+    {
+      key: 'settlement',
+      title: '情侶／家庭對數',
+      subtitle: '分攤結算 · WhatsApp',
+      icon: HeartHandshake,
+      iconBg: 'bg-[#FF2D55]/14 text-[#FF2D55] dark:bg-[#FF375F]/22 dark:text-[#FF6482]',
+      onClick: () => setSubView('settlement'),
     },
     {
       key: 'recurring',
@@ -438,7 +462,7 @@ export function SettingsPage({
 
           {/* 版本與公開私隱／條款連結（符合 Google OAuth 驗證規範） */}
           <div className="space-y-1 pb-2 text-center text-[11px] text-[#8E8E93]">
-            <p>智帳通 LedgerFlow v3.5 · 零伺服器本機優先版</p>
+            <p>智帳通 LedgerFlow v3.6 · 零伺服器本機優先版</p>
             <p className="flex items-center justify-center gap-3">
               <a
                 href="/privacy.html"
@@ -489,6 +513,18 @@ export function SettingsPage({
           onOpenJsonRestore={() => setJsonRestoreOpen(true)}
           onOpenOnboarding={onOpenOnboarding}
         />
+      )}
+
+      {subView === 'card_rewards' && (
+        <SettingsCardRewardsPanel
+          showToast={showToast}
+          setError={setError}
+          onChanged={() => onUpdated('accounts')}
+        />
+      )}
+
+      {subView === 'settlement' && (
+        <SettingsSharedSettlementPanel showToast={showToast} setError={setError} />
       )}
 
       {subView === 'categories' && (

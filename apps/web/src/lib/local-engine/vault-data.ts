@@ -156,6 +156,8 @@ export async function buildLocalExportFile(
         ? {
             trashedEntries: vault.trashedEntries ?? [],
             warranties: vault.warranties ?? {},
+            cardRewardRules: vault.cardRewardRules ?? {},
+            assetMeta: vault.assetMeta ?? {},
           }
         : {}),
     };
@@ -746,6 +748,8 @@ export async function localCommitJsonRestore(
         deletedAt: canonicalizeIsoTimestamp(t.deletedAt),
       })),
       warranties: d.warranties ? { ...d.warranties } : {},
+      cardRewardRules: d.cardRewardRules ? { ...d.cardRewardRules } : {},
+      assetMeta: d.assetMeta ? { ...d.assetMeta } : {},
     };
 
     recomputeAllAccountBalances(nextVault);

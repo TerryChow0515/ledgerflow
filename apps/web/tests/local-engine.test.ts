@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { computeInvestmentPnL, computeTimeDepositMetrics } from '../src/lib/asset-portfolio';
+import { compute30DayCashflowForecast } from '../src/lib/cashflow-forecast';
 import { mergeDivergentVaults } from '../src/lib/google-drive';
+import {
+  calculateCardMonthlyRewards,
+  recommendBestCardForExpense,
+} from '../src/lib/hk-card-rewards';
 import {
   localBatchTransactions,
   localCreateAccount,
@@ -12,11 +18,15 @@ import {
   localReconcileAccount,
   localRecordSinkingFundEvent,
   localRestoreTrashedEntry,
+  localSetAssetMeta,
+  localSetCardRewardRule,
   localSetEntryWarranty,
   localSettleAaReceivable,
+  localSettleMaturedTimeDeposit,
   localUpdateSettings,
   localUpdateTransaction,
 } from '../src/lib/local-engine/vault-core';
+import { computeSharedSettlement } from '../src/lib/shared-settlement';
 import {
   computeLocalAnalytics,
   computeLocalDashboardSummary,
@@ -550,5 +560,181 @@ describe('v3.0 Local-First Double-Entry Vault Engine', () => {
     );
     expect(untrusted?.mode).toBe('needs_confirmation');
     expect((await fetchLocalLedger()).totalCount).toBe(countBefore);
+  });
+
+  it('v3.6 features: HK card cashback cap-aware recommendation, time deposit maturity & settlement, investment P&L, 30-day cashflow forecast, and couple settlement', async () => {
+    const led0 = await fetchLocalLedger();
+    const bank = led0.assetAccounts.find((a) => a.name === '銀行戶口')!;
+    const food = led0.expenseAccounts.find((a) => a.name === '餐飲')!;
+    const shopping = led0.expenseAccounts.find((a) => a.name === '娛樂購物')!;
+    const rev = led0.revenueAccounts[0]!;
+
+    // 1. 信用卡回贈管家：HSBC Red (購物 4%，上限 HK$40) vs Citi (餐飲 2%，基本 1%，無上限)
+    const redCard = await localCreateAccount({
+      name: 'HSBC Red 信用卡',
+      kind: 'liability',
+      subType: 'credit_card',
+      currency: 'HKD',
+      icon: '💳',
+      initialBalanceCents: 0,
+      paymentDueDay: 20,
+    });
+    const citiCard = await localCreateAccount({
+      name: 'Citi Cash Back',
+      kind: 'liability',
+      subType: 'credit_card',
+      currency: 'HKD',
+      icon: '💳',
+      initialBalanceCents: 0,
+      paymentDueDay: 25,
+    });
+
+    await localSetCardRewardRule(redCard.account.id, {
+      presetId: 'hsbc_red',
+      baseRateBps: 100,
+      categoryRatesBps: { [shopping.id]: 400 },
+      monthlyRewardCapCents: 4_000, // HK$40 上限
+    });
+    await localSetCardRewardRule(citiCard.account.id, {
+      presetId: 'citi_cashback',
+      baseRateBps: 100,
+      categoryRatesBps: { [food.id]: 200 },
+      monthlyRewardCapCents: null,
+    });
+
+    const fixedNow = new Date('2026-06-15T12:00:00+08:00');
+    // 未爆額前：買 HK$500 購物應優先推 HSBC Red（4% = HK$20）
+    let vaultNow = await loadVault();
+    const recBeforeCap = recommendBestCardForExpense(
+      vaultNow,
+      { expenseAccountId: shopping.id, amountCents: 50_000 },
+      fixedNow,
+    );
+    expect(recBeforeCap[0]!.accountId).toBe(redCard.account.id);
+    expect(recBeforeCap[0]!.estimatedRewardCents).toBe(2_000);
+
+    // 用 HSBC Red 簽帳 HK$1,000 購物 -> 已賺 HK$40 觸及上限
+    await localCreateManualTransaction({
+      txKind: 'expense',
+      merchantName: 'HKTVmall 網購',
+      amountCents: 100_000,
+      accountId: redCard.account.id,
+      expenseAccountId: shopping.id,
+      occurredAt: '2026-06-12T12:00:00+08:00',
+      originalCurrency: 'HKD',
+      fxRate: 1,
+      excludeFromBudget: false,
+      isRecurring: false,
+      tags: ['家用'],
+    });
+
+    vaultNow = await loadVault();
+    const rewardSums = calculateCardMonthlyRewards(vaultNow, fixedNow);
+    const redSum = rewardSums.find((s) => s.accountId === redCard.account.id)!;
+    expect(redSum.cappedEarnedCents).toBe(4_000);
+    expect(redSum.isCapReached).toBe(true);
+
+    // 爆額後再買 HK$500 購物 -> 智能轉推仍有 1% 回贈的 Citi Cash Back！
+    const recAfterCap = recommendBestCardForExpense(
+      vaultNow,
+      { expenseAccountId: shopping.id, amountCents: 50_000 },
+      fixedNow,
+    );
+    expect(recAfterCap[0]!.accountId).toBe(citiCard.account.id);
+    expect(recAfterCap[0]!.estimatedRewardCents).toBe(500);
+
+    // 2. 定期存款到期提醒、利息估算與一鍵本息轉回銀行 ＋ 投資盈虧
+    await localCreateManualTransaction({
+      txKind: 'income',
+      merchantName: '人工',
+      amountCents: 2_000_000,
+      accountId: bank.id,
+      revenueAccountId: rev.id,
+      occurredAt: '2026-06-08T10:00:00+08:00',
+      originalCurrency: 'HKD',
+      fxRate: 1,
+      excludeFromBudget: false,
+      isRecurring: false,
+    });
+    const td = await localCreateAccount({
+      name: 'HSBC 定期',
+      kind: 'asset',
+      subType: 'time_deposit',
+      currency: 'HKD',
+      icon: '🏛️',
+      initialBalanceCents: 1_000_000, // HK$10,000
+    });
+    await localSetAssetMeta(td.account.id, {
+      aprBps: 365, // 3.65% p.a. -> 100 天剛好 HK$100 利息
+      startDate: '2026-03-10',
+      maturityDate: '2026-06-18', // 距 2026-06-15 剩 3 天！
+    });
+    const tdMetrics = computeTimeDepositMetrics(
+      1_000_000,
+      { aprBps: 365, startDate: '2026-03-10', maturityDate: '2026-06-18' },
+      fixedNow,
+    );
+    expect(tdMetrics.daysUntilMaturity).toBe(3);
+    expect(tdMetrics.isMaturingSoon).toBe(true);
+    expect(tdMetrics.estimatedInterestCents).toBe(10_000); // HK$100.00
+
+    const sumWithAlert = await computeLocalDashboardSummary(fixedNow);
+    expect(sumWithAlert.alerts.some((a) => a.type === 'TIME_DEPOSIT_MATURING')).toBe(true);
+
+    // 3. 30 日現金流預測與財務健康評分
+    const forecast = compute30DayCashflowForecast(await loadVault(), fixedNow);
+    expect(forecast.points).toHaveLength(31);
+    expect(forecast.healthScore).toBeGreaterThanOrEqual(0);
+    expect(forecast.healthScore).toBeLessThanOrEqual(100);
+    // 應偵測到 2026-06-18 定期到期流入 (+1,010,000) 及 2026-06-20 還卡數流出 (-100,000)
+    expect(
+      forecast.points.some((p) => p.dateKey === '2026-06-18' && p.events.length > 0),
+    ).toBe(true);
+    expect(
+      forecast.points.some((p) => p.dateKey === '2026-06-20' && p.events.length > 0),
+    ).toBe(true);
+
+    // 一鍵結算定期存款本息轉回流動銀行
+    await localSettleMaturedTimeDeposit({
+      timeDepositAccountId: td.account.id,
+      targetBankAccountId: bank.id,
+      interestCents: 10_000,
+    });
+    const ledAfterTd = await fetchLocalLedger();
+    expect(ledAfterTd.assetAccounts.find((a) => a.id === td.account.id)?.balanceCents).toBe(0);
+    expect(ledAfterTd.assetAccounts.find((a) => a.id === bank.id)?.balanceCents).toBe(3_010_000);
+
+    // 投資未實現盈虧計算
+    const pnl = computeInvestmentPnL(5_800_000, { costBasisCents: 5_000_000 });
+    expect(pnl.gainCents).toBe(800_000);
+    expect(pnl.gainPercent).toBe(16);
+
+    // 4. 情侶／家庭月結對數單（60/40 分攤＋WhatsApp 文字）
+    const meal = await localCreateManualTransaction({
+      txKind: 'expense',
+      merchantName: '日本料理晚餐',
+      amountCents: 50_000,
+      accountId: citiCard.account.id,
+      expenseAccountId: food.id,
+      occurredAt: '2026-06-14T20:00:00+08:00',
+      originalCurrency: 'HKD',
+      fxRate: 1,
+      excludeFromBudget: false,
+      isRecurring: false,
+      tags: ['家用'],
+    });
+    const allEntries = (await loadVault()).entries;
+    const settlement = computeSharedSettlement({
+      entries: allEntries,
+      partnerAName: 'Terry',
+      partnerBName: '另一半',
+      ratioAPercent: 60,
+      payerByEntryId: { [meal.entry.id]: 'B' },
+      tagFilter: '家用',
+    });
+    // 總共同支出 HK$1,500（Terry 付 $1,000，另一半付 $500）；60/40 -> Terry 應付 $900，另一半應付 $600 -> 另一半應轉 HK$100 給 Terry
+    expect(settlement.totalNetExpenseCents).toBe(150_000);
+    expect(settlement.netTransferBToACents).toBe(10_000);
+    expect(settlement.shareText).toContain('另一半 應轉帳 HK$100.00 給 Terry');
   });
 });

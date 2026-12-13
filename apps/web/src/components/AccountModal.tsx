@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Wallet, X } from 'lucide-react';
 import {
+  centsToDecimalString,
   isNonLiquidAssetSubType,
   parseHkdStringToCents,
   type AccountDto,
   type AccountSubType,
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
+import { localGetAssetMetaMap, localSetAssetMeta } from '../lib/local-engine/vault-core';
 import { ModalSheet } from './ModalSheet';
 
 interface AccountModalProps {
@@ -46,6 +48,10 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
   const [initialBalanceText, setInitialBalanceText] = useState('0.00');
   const [statementDayText, setStatementDayText] = useState('');
   const [paymentDueDayText, setPaymentDueDayText] = useState('');
+  const [aprPctText, setAprPctText] = useState('');
+  const [tdStartDate, setTdStartDate] = useState('');
+  const [tdMaturityDate, setTdMaturityDate] = useState('');
+  const [costBasisText, setCostBasisText] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -75,6 +81,25 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
           ? String(account.paymentDueDay)
           : '',
       );
+      setAprPctText('');
+      setTdStartDate('');
+      setTdMaturityDate('');
+      setCostBasisText('');
+      let active = true;
+      void localGetAssetMetaMap().then((map) => {
+        if (!active) return;
+        const m = map[account.id];
+        if (!m) return;
+        if (m.aprBps) setAprPctText(String(m.aprBps / 100));
+        if (m.startDate) setTdStartDate(m.startDate);
+        if (m.maturityDate) setTdMaturityDate(m.maturityDate);
+        if (m.costBasisCents !== null && m.costBasisCents !== undefined) {
+          setCostBasisText(centsToDecimalString(m.costBasisCents));
+        }
+      });
+      return () => {
+        active = false;
+      };
     } else {
       setKind('asset');
       setName('');
@@ -84,6 +109,10 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
       setInitialBalanceText('0.00');
       setStatementDayText('');
       setPaymentDueDayText('');
+      setAprPctText('');
+      setTdStartDate('');
+      setTdMaturityDate('');
+      setCostBasisText('');
     }
   }, [open, account]);
 
@@ -164,8 +193,38 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
       }
     }
 
+    // v3.6: 驗證定期存款年利率／到期日，或投資投入成本
+    let aprBps: number | null = null;
+    let costBasisCents: number | null = null;
+    if (kind === 'asset' && subType === 'time_deposit') {
+      if (aprPctText.trim() !== '') {
+        const aprNum = Number(aprPctText.trim());
+        if (!Number.isFinite(aprNum) || aprNum < 0 || aprNum > 50) {
+          setError('定期年利率須為 0% 至 50% 之間');
+          return;
+        }
+        aprBps = Math.round(aprNum * 100);
+      }
+      if (tdStartDate && tdMaturityDate && tdMaturityDate < tdStartDate) {
+        setError('定期到期日不可早於起息日');
+        return;
+      }
+    }
+    if (kind === 'asset' && (subType === 'investment' || subType === 'mpf')) {
+      if (costBasisText.trim() !== '') {
+        try {
+          costBasisCents = parseHkdStringToCents(costBasisText.trim());
+          if (costBasisCents < 0) throw new Error('投入成本不可為負數');
+        } catch (err) {
+          setError(err instanceof Error ? err.message : '累計投入成本格式無效');
+          return;
+        }
+      }
+    }
+
     setSubmitting(true);
     try {
+      let targetAccountId: string;
       if (account) {
         await api.updateAccount(account.id, {
           name: trimmedName,
@@ -175,8 +234,9 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
           statementDay,
           paymentDueDay,
         });
+        targetAccountId = account.id;
       } else {
-        await api.createAccount({
+        const created = await api.createAccount({
           name: trimmedName,
           kind,
           subType,
@@ -186,7 +246,23 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
           statementDay,
           paymentDueDay,
         });
+        targetAccountId = created.account.id;
       }
+
+      if (kind === 'asset' && subType === 'time_deposit') {
+        await localSetAssetMeta(targetAccountId, {
+          aprBps,
+          startDate: tdStartDate || null,
+          maturityDate: tdMaturityDate || null,
+        });
+      } else if (kind === 'asset' && (subType === 'investment' || subType === 'mpf')) {
+        await localSetAssetMeta(targetAccountId, {
+          costBasisCents,
+        });
+      } else if (account) {
+        await localSetAssetMeta(targetAccountId, null);
+      }
+
       onSuccess();
       onClose();
     } catch (err) {
@@ -361,6 +437,77 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
             </div>
           </div>
 
+          {/* v3.6: 定期存款年利率與到期日（僅 time_deposit） */}
+          {kind === 'asset' && subType === 'time_deposit' && (
+            <div className="space-y-2.5 rounded-2xl bg-[#5856D6]/8 p-3 dark:bg-[#5E5CE6]/14">
+              <p className="text-xs font-semibold text-[#5856D6] dark:text-[#A5A4FF]">
+                🏛️ 定期存款利率與到期提醒（選填）
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
+                    年利率 (% p.a.)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="50"
+                    value={aprPctText}
+                    onChange={(e) => setAprPctText(e.target.value)}
+                    placeholder="3.80"
+                    className="w-full rounded-xl border border-black/[0.08] bg-white px-2.5 py-2 text-xs font-semibold tabular-nums text-[#1D1D1F] outline-none dark:border-white/[0.1] dark:bg-[#1C1C1E] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
+                    起息日
+                  </label>
+                  <input
+                    type="date"
+                    value={tdStartDate}
+                    onChange={(e) => setTdStartDate(e.target.value)}
+                    className="w-full rounded-xl border border-black/[0.08] bg-white px-2 py-2 text-[11px] font-semibold text-[#1D1D1F] outline-none dark:border-white/[0.1] dark:bg-[#1C1C1E] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
+                    到期日
+                  </label>
+                  <input
+                    type="date"
+                    value={tdMaturityDate}
+                    onChange={(e) => setTdMaturityDate(e.target.value)}
+                    className="w-full rounded-xl border border-black/[0.08] bg-white px-2 py-2 text-[11px] font-semibold text-[#1D1D1F] outline-none dark:border-white/[0.1] dark:bg-[#1C1C1E] dark:text-white"
+                  />
+                </div>
+              </div>
+              <p className="text-[10px] text-[#8E8E93]">
+                設定到期日後，到期前 7 日主頁自動提醒，並估算到期利息及支援一鍵結算轉回流動銀行！
+              </p>
+            </div>
+          )}
+
+          {/* v3.6: 投資／MPF 累計投入成本（計算未實現盈虧） */}
+          {kind === 'asset' && (subType === 'investment' || subType === 'mpf') && (
+            <div className="space-y-2 rounded-2xl bg-[#5856D6]/8 p-3 dark:bg-[#5E5CE6]/14">
+              <p className="text-xs font-semibold text-[#5856D6] dark:text-[#A5A4FF]">
+                📈 累計投入成本（選填 · 自動計算盈虧）
+              </p>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={costBasisText}
+                onChange={(e) => setCostBasisText(e.target.value)}
+                placeholder="例如：50000（港幣）"
+                className="w-full rounded-xl border border-black/[0.08] bg-white px-3 py-2 text-xs font-semibold tabular-nums text-[#1D1D1F] outline-none dark:border-white/[0.1] dark:bg-[#1C1C1E] dark:text-white"
+              />
+              <p className="text-[10px] text-[#8E8E93]">
+                填入累計本金後，帳本會比對最新市值自動顯示累計未實現盈虧（+$ / +%）。
+              </p>
+            </div>
+          )}
+
           {/* 信用卡截數日 & 還款日（僅負債帳戶） */}
           {kind === 'liability' && (
             <div className="rounded-2xl bg-[#F2F2F7] p-3 dark:bg-[#2C2C2E]">
@@ -440,7 +587,7 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-[14px] bg-[#007AFF] py-3 text-[15px] font-semibold text-white transition active:opacity-80 disabled:opacity-50 dark:bg-[#0A84FF]"
+            className="lf-accent-bg w-full rounded-[14px] py-3 text-[15px] font-semibold transition active:opacity-80 disabled:opacity-50"
           >
             {submitting ? '儲存中...' : isEdit ? '儲存帳戶設定' : '建立帳戶'}
           </button>

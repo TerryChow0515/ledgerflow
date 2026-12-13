@@ -717,6 +717,10 @@ export function LedgerPage({
             onRepayCreditCard={onRepayCreditCard}
             onReorderAccount={(idx, dir) => void handleReorderAccount(idx, dir)}
             onArchiveAccount={(acc, archive) => void handleArchiveAccount(acc, archive)}
+            onPortfolioChanged={() => {
+              showToast('已完成定期本息結算並轉回流動銀行');
+              onChanged('transactions');
+            }}
           />
 
           {openAaCount > 0 || showAaHistory ? (

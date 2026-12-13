@@ -677,6 +677,11 @@ export function mergeDivergentVaults(
     dedupeKeys: { ...secondary.dedupeKeys, ...primary.dedupeKeys },
     trashedEntries: Array.from(trashMap.values()),
     warranties: { ...(secondary.warranties ?? {}), ...(primary.warranties ?? {}) },
+    cardRewardRules: {
+      ...(secondary.cardRewardRules ?? {}),
+      ...(primary.cardRewardRules ?? {}),
+    },
+    assetMeta: { ...(secondary.assetMeta ?? {}), ...(primary.assetMeta ?? {}) },
   };
 
   recomputeAllAccountBalances(merged);

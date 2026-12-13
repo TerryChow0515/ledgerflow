@@ -59,6 +59,28 @@ export interface WarrantyRecord {
   expiresAt: string; // 'YYYY-MM-DD'
 }
 
+export interface CreditCardRewardConfig {
+  presetId?: string;
+  /** 基本回贈率（基點 bps：100 = 1.00%，40 = 0.40%，全整數運算零浮點誤差） */
+  baseRateBps: number;
+  /** 指定支出分類 ID 的額外／覆蓋回贈率（基點 bps：400 = 4.00%，500 = 5.00%） */
+  categoryRatesBps: Record<string, number>;
+  /** 每週期／每月回贈上限（港幣分），null 代表無上限 */
+  monthlyRewardCapCents?: number | null;
+  note?: string | null;
+}
+
+export interface AssetPortfolioMeta {
+  /** 定期存款年利率（基點 bps：380 = 3.80% p.a.） */
+  aprBps?: number | null;
+  /** 定期存款起息日 'YYYY-MM-DD' */
+  startDate?: string | null;
+  /** 定期存款到期日 'YYYY-MM-DD' */
+  maturityDate?: string | null;
+  /** 投資／ETF／MPF 累計投入成本（港幣分） */
+  costBasisCents?: number | null;
+}
+
 export interface LedgerBookMeta {
   id: string;
   name: string;
@@ -84,6 +106,8 @@ export interface LedgerVaultData {
   dedupeKeys: Record<string, string>;
   trashedEntries?: TrashedEntryRecord[];
   warranties?: Record<string, WarrantyRecord>;
+  cardRewardRules?: Record<string, CreditCardRewardConfig>;
+  assetMeta?: Record<string, AssetPortfolioMeta>;
 }
 
 export interface StoredReceiptRecord {

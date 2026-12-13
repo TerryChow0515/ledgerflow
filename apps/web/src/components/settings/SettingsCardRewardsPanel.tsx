@@ -1,0 +1,407 @@
+import { useEffect, useMemo, useState } from 'react';
+import { CreditCard, Sparkles, Check, RotateCcw } from 'lucide-react';
+import {
+  centsToDecimalString,
+  formatHkd,
+  parseHkdStringToCents,
+  type AccountDto,
+} from '@ledgerflow/shared';
+import {
+  buildRewardConfigFromPreset,
+  calculateCardMonthlyRewards,
+  formatBpsAsPercent,
+  HK_CARD_REWARD_PRESETS,
+  type CardMonthlyRewardSummary,
+} from '../../lib/hk-card-rewards';
+import { localSetCardRewardRule } from '../../lib/local-engine/vault-core';
+import {
+  loadVault,
+  type CreditCardRewardConfig,
+  type LedgerVaultData,
+} from '../../lib/local-engine/vault-store';
+import { triggerHaptic } from '../../lib/native';
+
+interface SettingsCardRewardsPanelProps {
+  showToast: (msg: string) => void;
+  setError: (msg: string | null) => void;
+  onChanged: () => void;
+}
+
+export function SettingsCardRewardsPanel({
+  showToast,
+  setError,
+  onChanged,
+}: SettingsCardRewardsPanelProps) {
+  const [vault, setVault] = useState<LedgerVaultData | null>(null);
+  const [editingCardId, setEditingCardId] = useState<string | null>(null);
+  const [basePctText, setBasePctText] = useState('1');
+  const [capText, setCapText] = useState('');
+  const [catRateTexts, setCatRateTexts] = useState<Record<string, string>>({});
+  const [noteText, setNoteText] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  async function reload() {
+    setVault(await loadVault());
+  }
+
+  useEffect(() => {
+    void reload();
+  }, []);
+
+  const creditCards = useMemo(
+    () =>
+      (vault?.accounts ?? [])
+        .filter((a) => a.kind === 'liability' && a.isActive)
+        .sort((a, b) => a.sortOrder - b.sortOrder),
+    [vault],
+  );
+
+  const expenseCategories = useMemo(
+    () =>
+      (vault?.accounts ?? [])
+        .filter((a) => a.kind === 'expense' && a.isActive && a.name !== '待分類')
+        .sort((a, b) => a.sortOrder - b.sortOrder),
+    [vault],
+  );
+
+  const summaries = useMemo(
+    () => (vault ? calculateCardMonthlyRewards(vault) : []),
+    [vault],
+  );
+
+  const summaryByCardId = useMemo(() => {
+    const map = new Map<string, CardMonthlyRewardSummary>();
+    for (const s of summaries) map.set(s.accountId, s);
+    return map;
+  }, [summaries]);
+
+  const totalEarnedThisCycleCents = useMemo(
+    () => summaries.reduce((sum, s) => sum + s.cappedEarnedCents, 0),
+    [summaries],
+  );
+
+  function openEditor(card: AccountDto) {
+    setError(null);
+    const existing = vault?.cardRewardRules?.[card.id] ?? summaryByCardId.get(card.id)?.config;
+    setEditingCardId(card.id);
+    setBasePctText(existing ? String(existing.baseRateBps / 100) : '1');
+    setCapText(
+      existing?.monthlyRewardCapCents !== null && existing?.monthlyRewardCapCents !== undefined
+        ? centsToDecimalString(existing.monthlyRewardCapCents)
+        : '',
+    );
+    const nextCatTexts: Record<string, string> = {};
+    for (const cat of expenseCategories) {
+      const bps = existing?.categoryRatesBps[cat.id];
+      nextCatTexts[cat.id] = bps !== undefined ? String(bps / 100) : '';
+    }
+    setCatRateTexts(nextCatTexts);
+    setNoteText(existing?.note ?? '');
+  }
+
+  function applyPresetToEditor(presetId: string) {
+    const preset = HK_CARD_REWARD_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    const cfg = buildRewardConfigFromPreset(preset, expenseCategories);
+    setBasePctText(String(cfg.baseRateBps / 100));
+    setCapText(
+      cfg.monthlyRewardCapCents !== null && cfg.monthlyRewardCapCents !== undefined
+        ? centsToDecimalString(cfg.monthlyRewardCapCents)
+        : '',
+    );
+    const nextCatTexts: Record<string, string> = {};
+    for (const cat of expenseCategories) {
+      const bps = cfg.categoryRatesBps[cat.id];
+      nextCatTexts[cat.id] = bps !== undefined ? String(bps / 100) : '';
+    }
+    setCatRateTexts(nextCatTexts);
+    setNoteText(cfg.note ?? '');
+  }
+
+  async function handleSaveRule(cardId: string, cardName: string) {
+    setError(null);
+    const basePct = Number(basePctText.trim() || '0');
+    if (!Number.isFinite(basePct) || basePct < 0 || basePct > 50) {
+      setError('基本回贈率須為 0% 至 50% 之間');
+      return;
+    }
+
+    let monthlyRewardCapCents: number | null = null;
+    if (capText.trim() !== '') {
+      try {
+        monthlyRewardCapCents = parseHkdStringToCents(capText.trim());
+        if (monthlyRewardCapCents < 0) throw new Error('上限不可為負數');
+      } catch (err) {
+        setError(err instanceof Error ? err.message : '每月回贈上限格式無效');
+        return;
+      }
+    }
+
+    const categoryRatesBps: Record<string, number> = {};
+    for (const cat of expenseCategories) {
+      const raw = (catRateTexts[cat.id] ?? '').trim();
+      if (!raw) continue;
+      const num = Number(raw);
+      if (!Number.isFinite(num) || num < 0 || num > 50) {
+        setError(`分類「${cat.name}」的回贈率須為 0% 至 50% 之間`);
+        return;
+      }
+      categoryRatesBps[cat.id] = Math.round(num * 100);
+    }
+
+    const config: CreditCardRewardConfig = {
+      baseRateBps: Math.round(basePct * 100),
+      categoryRatesBps,
+      monthlyRewardCapCents,
+      note: noteText.trim() || null,
+    };
+
+    setSaving(true);
+    try {
+      await localSetCardRewardRule(cardId, config);
+      await reload();
+      setEditingCardId(null);
+      triggerHaptic('success');
+      showToast(`已更新「${cardName}」回贈規則`);
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '儲存回贈規則失敗');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleResetRule(cardId: string, cardName: string) {
+    setSaving(true);
+    try {
+      await localSetCardRewardRule(cardId, null);
+      await reload();
+      setEditingCardId(null);
+      showToast(`已清除「${cardName}」自訂回贈規則`);
+      onChanged();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* 本期回贈總覽卡 */}
+      <section className="ios-card space-y-2 p-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="lf-accent-soft flex h-9 w-9 items-center justify-center rounded-xl">
+              <Sparkles className="h-4.5 w-4.5" />
+            </span>
+            <div>
+              <p className="text-[12px] font-medium text-[#8E8E93]">本出糧週期累計已賺回贈</p>
+              <p className="text-[24px] font-bold leading-tight tabular-nums text-[#34C759] dark:text-[#30D158]">
+                +{formatHkd(totalEarnedThisCycleCents)}
+              </p>
+            </div>
+          </div>
+          <span className="rounded-full bg-[#34C759]/12 px-2.5 py-1 text-[11px] font-semibold text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]">
+            記帳即時推薦
+          </span>
+        </div>
+        <p className="text-[11px] leading-relaxed text-[#8E8E93]">
+          設定各張香港信用卡的分類回贈率與每月上限後，每次按「+ 記一筆」會自動比較剩餘額度並推薦最高回贈卡！
+        </p>
+      </section>
+
+      {/* 信用卡清單與規則設定 */}
+      <section className="ios-card space-y-3 p-4">
+        <div className="flex items-center gap-2">
+          <CreditCard className="h-4 w-4 lf-accent-text" />
+          <h3 className="text-[15px] font-semibold text-[#1D1D1F] dark:text-white">
+            我的信用卡（{creditCards.length}）
+          </h3>
+        </div>
+
+        {creditCards.length === 0 ? (
+          <p className="py-6 text-center text-[13px] text-[#8E8E93]">
+            尚未建立信用卡帳戶，請先前往「帳本 → 帳戶」新增你的香港信用卡。
+          </p>
+        ) : (
+          <div className="divide-y divide-black/[0.06] dark:divide-white/[0.08]">
+            {creditCards.map((card) => {
+              const sum = summaryByCardId.get(card.id);
+              const isEditing = editingCardId === card.id;
+              return (
+                <div key={card.id} className="space-y-2.5 py-3 first:pt-1 last:pb-0">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-base">{card.icon || '💳'}</span>
+                        <p className="truncate text-[14px] font-semibold text-[#1D1D1F] dark:text-white">
+                          {card.name}
+                        </p>
+                        {sum?.isAutoGuessed && (
+                          <span className="rounded-full bg-[#FF9500]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[#C93400] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]">
+                            自動套用
+                          </span>
+                        )}
+                      </div>
+                      {sum ? (
+                        <div className="mt-1 space-y-1">
+                          <p className="text-[11px] text-[#6E6E73] dark:text-[#AEAEB2]">
+                            基本 {formatBpsAsPercent(sum.config.baseRateBps)} · 本期簽帳{' '}
+                            <span className="font-semibold tabular-nums">
+                              {formatHkd(sum.cycleSpendCents)}
+                            </span>{' '}
+                            · 已賺{' '}
+                            <span className="font-bold tabular-nums text-[#34C759] dark:text-[#30D158]">
+                              +{formatHkd(sum.cappedEarnedCents)}
+                            </span>
+                            {sum.monthlyCapCents !== null && (
+                              <span className="text-[#8E8E93]">
+                                {' '}
+                                / 上限 {formatHkd(sum.monthlyCapCents)}
+                              </span>
+                            )}
+                          </p>
+                          {sum.capProgressPercent !== null && (
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E5E5EA] dark:bg-[#3A3A3C]">
+                              <div
+                                className={`h-full rounded-full transition-all ${
+                                  sum.isCapReached
+                                    ? 'bg-[#FF3B30] dark:bg-[#FF453A]'
+                                    : sum.capProgressPercent >= 80
+                                      ? 'bg-[#FF9500] dark:bg-[#FF9F0A]'
+                                      : 'bg-[#34C759] dark:bg-[#30D158]'
+                                }`}
+                                style={{ width: `${sum.capProgressPercent}%` }}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <p className="mt-0.5 text-[11px] text-[#8E8E93]">
+                          未設定回贈規則（點擊右側套用香港神卡範本）
+                        </p>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => (isEditing ? setEditingCardId(null) : openEditor(card))}
+                      className="lf-accent-soft shrink-0 rounded-full px-3 py-1 text-[11px] font-semibold"
+                    >
+                      {isEditing ? '收合' : sum && !sum.isAutoGuessed ? '編輯規則' : '設定回贈'}
+                    </button>
+                  </div>
+
+                  {isEditing && (
+                    <div className="space-y-3 rounded-2xl bg-[#F2F2F7]/85 p-3 animate-fade-in dark:bg-[#2C2C2E]">
+                      {/* 一鍵套用香港熱門信用卡範本 */}
+                      <div>
+                        <p className="mb-1.5 text-[11px] font-semibold text-[#6E6E73] dark:text-[#AEAEB2]">
+                          一鍵套用香港信用卡範本
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {HK_CARD_REWARD_PRESETS.map((preset) => (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              onClick={() => applyPresetToEditor(preset.id)}
+                              className="rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1D1D1F] shadow-xs transition active:scale-95 dark:bg-[#1C1C1E] dark:text-white"
+                            >
+                              {preset.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="mb-1 block text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
+                            基本回贈率 (%)
+                          </label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            max="50"
+                            value={basePctText}
+                            onChange={(e) => setBasePctText(e.target.value)}
+                            className="w-full rounded-xl bg-white px-2.5 py-1.5 text-[13px] font-semibold tabular-nums text-[#1D1D1F] outline-none dark:bg-[#1C1C1E] dark:text-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
+                            每月回贈上限 (HK$，留空無上限)
+                          </label>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={capText}
+                            onChange={(e) => setCapText(e.target.value)}
+                            placeholder="例如 400"
+                            className="w-full rounded-xl bg-white px-2.5 py-1.5 text-[13px] font-semibold tabular-nums text-[#1D1D1F] outline-none dark:bg-[#1C1C1E] dark:text-white"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <p className="mb-1.5 text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
+                          加碼分類回贈率 (%)（留空即沿用基本回贈率）
+                        </p>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {expenseCategories.map((cat) => (
+                            <div
+                              key={cat.id}
+                              className="flex items-center justify-between gap-1.5 rounded-xl bg-white px-2.5 py-1.5 dark:bg-[#1C1C1E]"
+                            >
+                              <span className="truncate text-[11px] font-medium text-[#1D1D1F] dark:text-white">
+                                {cat.icon} {cat.name}
+                              </span>
+                              <input
+                                type="number"
+                                step="0.1"
+                                min="0"
+                                max="50"
+                                value={catRateTexts[cat.id] ?? ''}
+                                onChange={(e) =>
+                                  setCatRateTexts((prev) => ({ ...prev, [cat.id]: e.target.value }))
+                                }
+                                placeholder={`${basePctText}%`}
+                                className="w-14 rounded-lg bg-[#F2F2F7] px-1.5 py-0.5 text-right text-[12px] font-semibold tabular-nums text-[#1D1D1F] outline-none dark:bg-[#2C2C2E] dark:text-white"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => void handleSaveRule(card.id, card.name)}
+                          className="lf-accent-bg flex flex-1 items-center justify-center gap-1 rounded-xl py-2 text-[12px] font-semibold disabled:opacity-50"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          儲存回贈規則
+                        </button>
+                        {vault?.cardRewardRules?.[card.id] && (
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => void handleResetRule(card.id, card.name)}
+                            className="inline-flex items-center gap-1 rounded-xl bg-[#767680]/16 px-3 py-2 text-[11px] font-semibold text-[#6E6E73] dark:text-[#AEAEB2]"
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                            重設
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

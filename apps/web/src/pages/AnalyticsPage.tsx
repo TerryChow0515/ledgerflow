@@ -13,6 +13,7 @@ import {
   type JournalEntryDto,
 } from '@ledgerflow/shared';
 import { AnnualSummaryView } from '../components/AnnualSummaryView';
+import { CashflowForecastView } from '../components/analytics/CashflowForecastView';
 import { FxSummarySection } from '../components/analytics/FxSummarySection';
 import { TagStatsSection } from '../components/analytics/TagStatsSection';
 import { displayHkd } from '../lib/privacy';
@@ -59,7 +60,7 @@ export function AnalyticsPage({
   onEditEntry,
   refreshNonce = 0,
 }: AnalyticsPageProps) {
-  const [viewMode, setViewMode] = useState<'cycle' | 'annual' | 'details'>('cycle');
+  const [viewMode, setViewMode] = useState<'cycle' | 'forecast' | 'annual' | 'details'>('cycle');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [showAllCategories, setShowAllCategories] = useState(false);
   const [trendMode, setTrendMode] = useState<'expense' | 'compare'>('expense');
@@ -107,11 +108,11 @@ export function AnalyticsPage({
   }, [analytics, trendMode]);
 
   const segmentedSwitch = (
-    <div className="ios-segmented no-print grid grid-cols-3">
+    <div className="ios-segmented no-print grid grid-cols-4">
       <button
         type="button"
         onClick={() => setViewMode('cycle')}
-        className={`py-1.5 text-[12px] font-semibold transition ${
+        className={`py-1.5 text-[11px] font-semibold transition ${
           viewMode === 'cycle'
             ? 'ios-segmented-item-active'
             : 'text-[#6E6E73] dark:text-[#98989D]'
@@ -121,8 +122,19 @@ export function AnalyticsPage({
       </button>
       <button
         type="button"
+        onClick={() => setViewMode('forecast')}
+        className={`py-1.5 text-[11px] font-semibold transition ${
+          viewMode === 'forecast'
+            ? 'ios-segmented-item-active'
+            : 'text-[#6E6E73] dark:text-[#98989D]'
+        }`}
+      >
+        30日預測
+      </button>
+      <button
+        type="button"
         onClick={() => setViewMode('annual')}
-        className={`py-1.5 text-[12px] font-semibold transition ${
+        className={`py-1.5 text-[11px] font-semibold transition ${
           viewMode === 'annual'
             ? 'ios-segmented-item-active'
             : 'text-[#6E6E73] dark:text-[#98989D]'
@@ -133,16 +145,25 @@ export function AnalyticsPage({
       <button
         type="button"
         onClick={() => setViewMode('details')}
-        className={`py-1.5 text-[12px] font-semibold transition ${
+        className={`py-1.5 text-[11px] font-semibold transition ${
           viewMode === 'details'
             ? 'ios-segmented-item-active'
             : 'text-[#6E6E73] dark:text-[#98989D]'
         }`}
       >
-        標籤與外幣
+        標籤外幣
       </button>
     </div>
   );
+
+  if (viewMode === 'forecast') {
+    return (
+      <div className="space-y-5">
+        {segmentedSwitch}
+        <CashflowForecastView hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
+      </div>
+    );
+  }
 
   if (viewMode === 'annual') {
     return (

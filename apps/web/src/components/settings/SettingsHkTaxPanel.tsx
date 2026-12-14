@@ -154,11 +154,11 @@ export function SettingsHkTaxPanel({
             aria-label="選擇課稅年度"
             value={taxYearStart}
             onChange={(e) => setTaxYearStart(Number(e.target.value))}
-            className="rounded-full bg-[#767680]/12 px-2.5 py-1 text-[11px] font-bold text-[#1D1D1F] outline-none dark:bg-[#2C2C2E] dark:text-white"
+            className="shrink-0 whitespace-nowrap rounded-full bg-[#767680]/12 px-2.5 py-1 text-[11px] font-bold text-[#1D1D1F] outline-none dark:bg-[#2C2C2E] dark:text-white"
           >
             {[defaultYear, defaultYear - 1, defaultYear - 2].map((y) => (
               <option key={y} value={y}>
-                {formatHkTaxYearLabel(y)} 年度
+                {formatHkTaxYearLabel(y)}
               </option>
             ))}
           </select>

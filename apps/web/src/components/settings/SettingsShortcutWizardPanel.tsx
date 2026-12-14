@@ -113,23 +113,23 @@ export function SettingsShortcutWizardPanel({
 
         <div className="rounded-2xl bg-[#1C1C1E] p-3 text-[11px] text-[#F2F2F7] dark:bg-black">
           <div className="mb-1.5 flex items-center justify-between gap-2 text-[#98989D]">
-            <span>iOS 捷徑「打開 URL」範本（含專屬安全權杖）</span>
-            <div className="flex items-center gap-2.5">
+            <span className="min-w-0 truncate">iOS 捷徑「打開 URL」範本</span>
+            <div className="flex shrink-0 items-center gap-2.5">
               <button
                 type="button"
                 onClick={handleRotateToken}
-                className="inline-flex items-center gap-1 text-[#98989D] transition hover:text-white"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[#98989D] transition hover:text-white"
                 title="重設安全權杖"
               >
-                <RefreshCw className="h-3 w-3" />
+                <RefreshCw className="h-3 w-3 shrink-0" />
                 重設權杖
               </button>
               <button
                 type="button"
                 onClick={() => void handleCopy()}
-                className="inline-flex items-center gap-1 font-semibold text-[#30D158]"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-semibold text-[#30D158]"
               >
-                {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                {copied ? <Check className="h-3 w-3 shrink-0" /> : <Copy className="h-3 w-3 shrink-0" />}
                 {copied ? '已複製' : '複製網址'}
               </button>
             </div>

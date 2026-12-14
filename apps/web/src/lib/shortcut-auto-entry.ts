@@ -103,33 +103,57 @@ async function resolveShortcutDraft(search: string): Promise<{
   const rawAmount = (params.get('amount') ?? '').trim();
   const rawMerchant = (params.get('merchant') ?? params.get('merchantName') ?? '').trim();
   const rawCard = (params.get('card') ?? params.get('account') ?? params.get('accountName') ?? '').trim();
+  const rawCategory = (params.get('category') ?? params.get('cat') ?? '').trim();
+  const rawPreset = (params.get('preset') ?? params.get('template') ?? '').trim();
   const rawKind = (params.get('kind') ?? params.get('txKind') ?? 'expense').toLowerCase();
   const rawNote = (params.get('note') ?? 'iOS 捷徑自動入帳').trim();
   const rawDedupe = (params.get('dedupe') ?? '').trim();
   const tokenProvided = (params.get('token') ?? '').trim();
 
-  if (!rawAmount) return null;
+  const vault = await loadVault();
+
+  // v3.7: 支援透過 &preset=<範本ID或標題> 直接載入常用記帳範本
+  const matchedPreset = rawPreset
+    ? vault.quickTemplates.find(
+        (t) =>
+          t.id === rawPreset ||
+          t.title.toLowerCase() === rawPreset.toLowerCase() ||
+          t.merchantName.toLowerCase() === rawPreset.toLowerCase(),
+      ) ?? null
+    : null;
 
   let amountCents: number;
-  try {
-    amountCents = parseHkdStringToCents(rawAmount);
-  } catch {
+  if (rawAmount) {
+    try {
+      amountCents = parseHkdStringToCents(rawAmount);
+    } catch {
+      return null;
+    }
+  } else if (matchedPreset?.amountCents && matchedPreset.amountCents > 0) {
+    amountCents = matchedPreset.amountCents;
+  } else {
     return null;
   }
   if (amountCents <= 0) return null;
 
-  const merchantName = rawMerchant || 'Apple Pay 消費';
-  const txKind: 'expense' | 'income' = rawKind === 'income' ? 'income' : 'expense';
+  const merchantName = rawMerchant || matchedPreset?.merchantName || 'Apple Pay 消費';
+  const txKind: 'expense' | 'income' =
+    rawKind === 'income' || (!params.get('kind') && !params.get('txKind') && matchedPreset?.txKind === 'income')
+      ? 'income'
+      : 'expense';
 
-  const vault = await loadVault();
   const paymentAccounts = vault.accounts.filter(
     (a) => (a.kind === 'asset' || a.kind === 'liability') && a.isActive,
   );
   if (paymentAccounts.length === 0) return null;
 
-  // 1. 匹配付款卡片／帳戶（無指定時優先選擇流動資產帳戶，避免誤落入定期／強積金）
+  // 1. 匹配付款卡片／帳戶（無指定時優先套用範本帳戶，其次流動資產帳戶，避免誤落入定期／強積金）
   const cardLower = rawCard.toLowerCase();
+  const presetAccount = matchedPreset?.accountId
+    ? paymentAccounts.find((a) => a.id === matchedPreset.accountId) ?? null
+    : null;
   const liquidDefault =
+    presetAccount ??
     paymentAccounts.find((a) => a.kind === 'asset' && !isNonLiquidAssetSubType(a.subType)) ??
     paymentAccounts.find((a) => a.kind === 'liability') ??
     paymentAccounts[0]!;
@@ -158,30 +182,46 @@ async function resolveShortcutDraft(search: string): Promise<{
     null;
 
   if (txKind === 'expense') {
-    const normMerchant = normalizeMerchantName(merchantName);
-    const rule = vault.merchantRules
-      .filter((r) => r.isActive)
-      .slice()
-      .sort((a, b) => a.priority - b.priority)
-      .find((r) => {
-        const kw = normalizeMerchantName(r.keyword);
-        return kw.length > 0 && normMerchant.includes(kw);
-      });
-
-    if (rule) {
-      const cat = vault.accounts.find((a) => a.id === rule.expenseAccountId && a.isActive);
-      if (cat) matchedExpense = cat;
-    } else {
-      const voiceGuess = parseCantoneseVoiceBatch(`${merchantName} ${amountCents / 100}`)[0];
-      if (voiceGuess?.suggestedCategoryHint) {
-        const cat = vault.accounts.find(
+    const catLower = rawCategory.toLowerCase();
+    const explicitCategory = catLower
+      ? vault.accounts.find(
           (a) =>
             a.kind === 'expense' &&
             a.isActive &&
-            (a.name.includes(voiceGuess.suggestedCategoryHint!) ||
-              voiceGuess.suggestedCategoryHint!.includes(a.name)),
-        );
+            (a.name.toLowerCase() === catLower || a.name.toLowerCase().includes(catLower)),
+        )
+      : matchedPreset?.expenseAccountId
+        ? vault.accounts.find((a) => a.id === matchedPreset.expenseAccountId && a.isActive)
+        : null;
+
+    if (explicitCategory) {
+      matchedExpense = explicitCategory;
+    } else {
+      const normMerchant = normalizeMerchantName(merchantName);
+      const rule = vault.merchantRules
+        .filter((r) => r.isActive)
+        .slice()
+        .sort((a, b) => a.priority - b.priority)
+        .find((r) => {
+          const kw = normalizeMerchantName(r.keyword);
+          return kw.length > 0 && normMerchant.includes(kw);
+        });
+
+      if (rule) {
+        const cat = vault.accounts.find((a) => a.id === rule.expenseAccountId && a.isActive);
         if (cat) matchedExpense = cat;
+      } else {
+        const voiceGuess = parseCantoneseVoiceBatch(`${merchantName} ${amountCents / 100}`)[0];
+        if (voiceGuess?.suggestedCategoryHint) {
+          const cat = vault.accounts.find(
+            (a) =>
+              a.kind === 'expense' &&
+              a.isActive &&
+              (a.name.includes(voiceGuess.suggestedCategoryHint!) ||
+                voiceGuess.suggestedCategoryHint!.includes(a.name)),
+          );
+          if (cat) matchedExpense = cat;
+        }
       }
     }
   }

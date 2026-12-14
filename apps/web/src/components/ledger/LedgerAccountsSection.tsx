@@ -13,12 +13,16 @@ import {
 } from 'lucide-react';
 import {
   centsToDecimalString,
+  formatForeignAmount,
+  getCurrencyInfo,
   getNextMonthlyDayCountdown,
   isNonLiquidAssetSubType,
   parseHkdStringToCents,
   type AccountDto,
 } from '@ledgerflow/shared';
+import { api } from '../../lib/api';
 import { computeInvestmentPnL, computeTimeDepositMetrics } from '../../lib/asset-portfolio';
+import { computeForeignAccountValuation } from '../../lib/fx-portfolio';
 import { calculateCardMonthlyRewards } from '../../lib/hk-card-rewards';
 import { localSettleMaturedTimeDeposit } from '../../lib/local-engine/vault-core';
 import { loadVault, type LedgerVaultData } from '../../lib/local-engine/vault-store';
@@ -61,6 +65,8 @@ export function LedgerAccountsSection({
   onPortfolioChanged,
 }: LedgerAccountsSectionProps) {
   const [vaultSnap, setVaultSnap] = useState<LedgerVaultData | null>(null);
+  const [liveFxRates, setLiveFxRates] = useState<Record<string, number> | null>(null);
+  const [revaluingId, setRevaluingId] = useState<string | null>(null);
   const [settlingTdId, setSettlingTdId] = useState<string | null>(null);
   const [settleTargetBankId, setSettleTargetBankId] = useState('');
   const [settleInterestText, setSettleInterestText] = useState('0');
@@ -68,13 +74,30 @@ export function LedgerAccountsSection({
 
   useEffect(() => {
     let active = true;
-    void loadVault().then((v) => {
-      if (active) setVaultSnap(v);
+    void Promise.all([loadVault(), api.getFxRates()]).then(([v, rates]) => {
+      if (!active) return;
+      setVaultSnap(v);
+      setLiveFxRates(rates.ratesToHkd);
     });
     return () => {
       active = false;
     };
   }, [activePaymentAccounts]);
+
+  async function handleFxRevalue(accountId: string, liveHkdCents: number, currency: string) {
+    if (revaluingId) return;
+    setRevaluingId(accountId);
+    try {
+      await api.reconcileAccount(accountId, {
+        actualBalanceCents: liveHkdCents,
+        note: `依即時 ${currency} 匯率重估港幣市值`,
+      });
+      triggerHaptic('success');
+      onPortfolioChanged?.();
+    } finally {
+      setRevaluingId(null);
+    }
+  }
 
   const liquidBanks = useMemo(
     () =>
@@ -179,6 +202,10 @@ export function LedgerAccountsSection({
           const invPnL =
             (acc.subType === 'investment' || acc.subType === 'mpf') && accMeta
               ? computeInvestmentPnL(acc.balanceCents, accMeta)
+              : null;
+          const fxVal =
+            acc.currency && acc.currency.toUpperCase() !== 'HKD' && accMeta
+              ? computeForeignAccountValuation(acc, accMeta, liveFxRates)
               : null;
 
           return (
@@ -289,6 +316,44 @@ export function LedgerAccountsSection({
                           <span className="rounded-md bg-[#34C759]/12 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]">
                             預計息 +{displayHkd(tdMetrics.estimatedInterestCents, hideAmounts)}
                           </span>
+                        )}
+                      </div>
+                    )}
+                    {/* v3.7: 外幣原幣結餘、即時市值與匯兌損益 */}
+                    {fxVal && (
+                      <div className="mt-1 flex flex-wrap items-center gap-1">
+                        <span className="rounded-md bg-[#007AFF]/12 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#64D2FF]">
+                          {getCurrencyInfo(fxVal.currency).flag}{' '}
+                          {hideAmounts
+                            ? `${getCurrencyInfo(fxVal.currency).symbol}••••`
+                            : formatForeignAmount(fxVal.foreignBalanceCents, fxVal.currency)}
+                          {' ≈ '}
+                          {displayHkd(fxVal.liveHkdValueCents, hideAmounts, { hideZeroCents: true })}
+                        </span>
+                        {fxVal.fxGainCents !== null && fxVal.fxGainPercent !== null && (
+                          <span
+                            className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                              fxVal.fxGainCents >= 0
+                                ? 'bg-[#34C759]/14 text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]'
+                                : 'bg-[#FF3B30]/14 text-[#D70015] dark:bg-[#FF453A]/20 dark:text-[#FF453A]'
+                            }`}
+                          >
+                            匯兌 {fxVal.fxGainCents >= 0 ? '+' : ''}
+                            {displayHkd(fxVal.fxGainCents, hideAmounts, { hideZeroCents: true })} (
+                            {fxVal.fxGainPercent >= 0 ? `+${fxVal.fxGainPercent}%` : `${fxVal.fxGainPercent}%`})
+                          </span>
+                        )}
+                        {!manageAccountsMode && Math.abs(fxVal.marketDeltaFromBookCents) >= 100 && (
+                          <button
+                            type="button"
+                            disabled={revaluingId === acc.id}
+                            onClick={() =>
+                              void handleFxRevalue(acc.id, fxVal.liveHkdValueCents, fxVal.currency)
+                            }
+                            className="rounded-md bg-[#5856D6]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[#5856D6] transition active:opacity-70 disabled:opacity-50 dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]"
+                          >
+                            {revaluingId === acc.id ? '重估中...' : '按匯率更新帳面'}
+                          </button>
                         )}
                       </div>
                     )}

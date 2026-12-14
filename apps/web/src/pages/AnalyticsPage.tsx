@@ -13,7 +13,9 @@ import {
   type JournalEntryDto,
 } from '@ledgerflow/shared';
 import { AnnualSummaryView } from '../components/AnnualSummaryView';
+import { AiMonthlyReportCard } from '../components/analytics/AiMonthlyReportCard';
 import { CashflowForecastView } from '../components/analytics/CashflowForecastView';
+import { FxPortfolioSection } from '../components/analytics/FxPortfolioSection';
 import { FxSummarySection } from '../components/analytics/FxSummarySection';
 import { TagStatsSection } from '../components/analytics/TagStatsSection';
 import { displayHkd } from '../lib/privacy';
@@ -274,6 +276,7 @@ export function AnalyticsPage({
       <div className="space-y-5">
         {segmentedSwitch}
         {cycleSwitcher}
+        <FxPortfolioSection hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
         <TagStatsSection
           cycleTagBreakdown={analytics.tagBreakdown ?? []}
           hideAmounts={hideAmounts}
@@ -298,6 +301,14 @@ export function AnalyticsPage({
       {segmentedSwitch}
       {/* 1. 歷史記帳週期切換列 */}
       {cycleSwitcher}
+
+      {/* v3.7: AI 財務月報一鍵總結 */}
+      <AiMonthlyReportCard
+        cycleKey={analytics.cycleKey}
+        cycleLabel={analytics.cycleLabel}
+        cycleOffset={cycleOffset}
+        hideAmounts={hideAmounts}
+      />
 
       {/* 2. 三欄收支摘要卡 */}
       <section className="grid grid-cols-3 gap-2.5">

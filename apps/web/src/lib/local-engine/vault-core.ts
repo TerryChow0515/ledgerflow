@@ -939,8 +939,8 @@ export async function localCreateAccount(
         txKind: 'adjustment',
         merchantName: `開帳餘額 (${acc.name})`,
         amountCents: Math.abs(d.initialBalanceCents),
-        originalCurrency: acc.currency,
-        originalAmountCents: acc.currency === 'HKD' ? null : Math.abs(d.initialBalanceCents),
+        originalCurrency: 'HKD',
+        originalAmountCents: null,
         fxRate: 1,
         receiptKey: null,
         note: '建立帳戶初始餘額',
@@ -2038,12 +2038,25 @@ export async function localSetAssetMeta(
         meta.costBasisCents >= 0
           ? Math.round(meta.costBasisCents)
           : null,
+      foreignBalanceCents:
+        typeof meta.foreignBalanceCents === 'number' &&
+        Number.isFinite(meta.foreignBalanceCents)
+          ? Math.round(meta.foreignBalanceCents)
+          : null,
+      fxCostRateToHkd:
+        typeof meta.fxCostRateToHkd === 'number' &&
+        Number.isFinite(meta.fxCostRateToHkd) &&
+        meta.fxCostRateToHkd > 0
+          ? Number(meta.fxCostRateToHkd.toFixed(6))
+          : null,
     };
     const isEmpty =
       clean.aprBps === null &&
       clean.startDate === null &&
       clean.maturityDate === null &&
-      clean.costBasisCents === null;
+      clean.costBasisCents === null &&
+      clean.foreignBalanceCents === null &&
+      clean.fxCostRateToHkd === null;
     if (isEmpty) {
       delete vault.assetMeta[accountId];
       await saveVault(vault);

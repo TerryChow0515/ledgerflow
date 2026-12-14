@@ -25,6 +25,8 @@ export const SUPPORTED_CURRENCIES: SupportedCurrencyInfo[] = [
   { code: 'KRW', symbol: '₩', label: '韓元', flag: '🇰🇷', defaultRateToHkd: 0.0056, displayDecimals: 0 },
   { code: 'THB', symbol: '฿', label: '泰銖', flag: '🇹🇭', defaultRateToHkd: 0.22, displayDecimals: 2 },
   { code: 'SGD', symbol: 'S$', label: '新加坡元', flag: '🇸🇬', defaultRateToHkd: 5.8, displayDecimals: 2 },
+  { code: 'AUD', symbol: 'A$', label: '澳元', flag: '🇦🇺', defaultRateToHkd: 5.08, displayDecimals: 2 },
+  { code: 'CAD', symbol: 'C$', label: '加元', flag: '🇨🇦', defaultRateToHkd: 5.58, displayDecimals: 2 },
 ];
 
 export const DEFAULT_FX_RATES_TO_HKD: Record<string, number> = Object.fromEntries(

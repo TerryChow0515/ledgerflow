@@ -153,6 +153,7 @@ export interface FetchLedgerParams {
   minAmountCents?: number;
   maxAmountCents?: number;
   hasReceipt?: boolean;
+  foreignOnly?: boolean;
   tag?: string;
   dateFrom?: string;
   dateTo?: string;

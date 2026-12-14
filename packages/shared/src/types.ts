@@ -253,6 +253,13 @@ export interface LedgerResponseDto {
   netWorthCents: number;
   totalCount: number;
   availableTags?: string[];
+  /** v3.7: 全部符合篩選條件交易之彙總統計（不受 100 筆分頁限制） */
+  filteredSummary?: {
+    expenseCents: number;
+    incomeCents: number;
+    refundCents: number;
+    netCents: number;
+  };
   entries: JournalEntryDto[];
 }
 

@@ -44,6 +44,7 @@ export interface LocalLedgerQuery {
   minAmountCents?: number;
   maxAmountCents?: number;
   hasReceipt?: boolean;
+  foreignOnly?: boolean;
   tag?: string;
   dateFrom?: string;
   dateTo?: string;
@@ -502,6 +503,8 @@ export async function fetchLocalLedger(params?: LocalLedgerQuery): Promise<Ledge
       if (params?.maxAmountCents !== undefined && e.amountCents > params.maxAmountCents) return false;
       if (params?.hasReceipt === true && !e.receiptKey) return false;
       if (params?.hasReceipt === false && e.receiptKey) return false;
+      if (params?.foreignOnly === true && (e.originalCurrency === 'HKD' || e.txKind === 'adjustment'))
+        return false;
       if (params?.accountId && !e.lines.some((l) => l.accountId === params.accountId)) return false;
       if (
         params?.categoryId &&
@@ -513,10 +516,29 @@ export async function fetchLocalLedger(params?: LocalLedgerQuery): Promise<Ledge
       if (params?.dateFrom && getHkDateKey(e.occurredAt) < params.dateFrom) return false;
       if (params?.dateTo && getHkDateKey(e.occurredAt) > params.dateTo) return false;
       if (qLower) {
+        const kindLabel =
+          e.txKind === 'expense'
+            ? '支出'
+            : e.txKind === 'income'
+              ? '收入'
+              : e.txKind === 'transfer'
+                ? '轉帳'
+                : e.txKind === 'refund'
+                  ? '退款 aa'
+                  : '校準';
+        const amountStr = (e.amountCents / 100).toFixed(2);
+        const amountCompact = amountStr.endsWith('.00') ? amountStr.slice(0, -3) : amountStr;
+        const origAmtStr =
+          e.originalAmountCents !== null ? (e.originalAmountCents / 100).toFixed(2) : '';
         const hay = [
           e.merchantName,
           e.note ?? '',
-          ...(e.tags ?? []),
+          e.originalCurrency,
+          kindLabel,
+          amountStr,
+          amountCompact,
+          origAmtStr,
+          ...(e.tags ?? []).map((t) => `#${t}`),
           ...e.lines.map((l) => l.accountName),
         ]
           .join(' ')
@@ -526,6 +548,15 @@ export async function fetchLocalLedger(params?: LocalLedgerQuery): Promise<Ledge
       return true;
     })
     .sort((a, b) => toEpochMs(b.occurredAt) - toEpochMs(a.occurredAt));
+
+  let matchedExpenseCents = 0;
+  let matchedIncomeCents = 0;
+  let matchedRefundCents = 0;
+  for (const e of filtered) {
+    if (e.txKind === 'expense') matchedExpenseCents += e.amountCents;
+    else if (e.txKind === 'income') matchedIncomeCents += e.amountCents;
+    else if (e.txKind === 'refund') matchedRefundCents += e.amountCents;
+  }
 
   const offset = Math.max(0, params?.offset ?? 0);
   const limit = Math.max(1, params?.limit ?? 100);
@@ -551,6 +582,12 @@ export async function fetchLocalLedger(params?: LocalLedgerQuery): Promise<Ledge
     netWorthCents: liquidAssetsCents + nonLiquidAssetsCents - creditDebtCents,
     totalCount: filtered.length,
     availableTags: Array.from(tagSet.values()).sort(),
+    filteredSummary: {
+      expenseCents: matchedExpenseCents,
+      incomeCents: matchedIncomeCents,
+      refundCents: matchedRefundCents,
+      netCents: matchedIncomeCents + matchedRefundCents - matchedExpenseCents,
+    },
     entries: page,
   };
 }

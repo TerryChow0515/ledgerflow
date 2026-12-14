@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { buildLocalMonthlyReport } from '../src/lib/ai-monthly-report';
 import { computeInvestmentPnL, computeTimeDepositMetrics } from '../src/lib/asset-portfolio';
 import { compute30DayCashflowForecast } from '../src/lib/cashflow-forecast';
+import { computeMultiCurrencyPortfolioSummary } from '../src/lib/fx-portfolio';
 import { mergeDivergentVaults } from '../src/lib/google-drive';
 import {
   calculateCardMonthlyRewards,
@@ -11,6 +13,7 @@ import {
   localCreateAccount,
   localCreateManualTransaction,
   localCreateSinkingFund,
+  localCreateTemplate,
   localDeleteTransaction,
   localGetSettings,
   localListActiveWarranties,
@@ -736,5 +739,137 @@ describe('v3.0 Local-First Double-Entry Vault Engine', () => {
     expect(settlement.totalNetExpenseCents).toBe(150_000);
     expect(settlement.netTransferBToACents).toBe(10_000);
     expect(settlement.shareText).toContain('另一半 應轉帳 HK$100.00 給 Terry');
+  });
+
+  it('v3.7 features: multi-currency FX portfolio & P&L, local Cantonese AI monthly report, shortcut preset/category auto-entry, and ledger deep search summary', async () => {
+    const led0 = await fetchLocalLedger();
+    const bank = led0.assetAccounts.find((a) => a.name === '銀行戶口')!;
+    const food = led0.expenseAccounts.find((a) => a.name === '餐飲')!;
+    const transport = led0.expenseAccounts.find((a) => a.name === '交通')!;
+    const rev = led0.revenueAccounts[0]!;
+
+    // 1. 多幣別外幣戶口與即時匯兌損益（USD 升值賺匯、JPY 貶值蝕匯）
+    const usdAcc = await localCreateAccount({
+      name: '美元活期戶口',
+      kind: 'asset',
+      subType: 'bank',
+      currency: 'USD',
+      icon: '🇺🇸',
+      initialBalanceCents: 775_000, // HK$7,750
+    });
+    await localSetAssetMeta(usdAcc.account.id, {
+      foreignBalanceCents: 100_000, // US$1,000.00
+      fxCostRateToHkd: 7.75,
+    });
+
+    const jpyAcc = await localCreateAccount({
+      name: '日圓旅行錢包',
+      kind: 'asset',
+      subType: 'cash',
+      currency: 'JPY',
+      icon: '🇯🇵',
+      initialBalanceCents: 530_000, // HK$5,300
+    });
+    await localSetAssetMeta(jpyAcc.account.id, {
+      foreignBalanceCents: 10_000_000, // ¥100,000
+      fxCostRateToHkd: 0.053,
+    });
+
+    const vaultAfterFx = await loadVault();
+    const fxPortfolio = computeMultiCurrencyPortfolioSummary(
+      vaultAfterFx.accounts,
+      vaultAfterFx.assetMeta,
+      { USD: 7.8, JPY: 0.05 },
+    );
+    expect(fxPortfolio.items).toHaveLength(2);
+    const usdItem = fxPortfolio.items.find((i) => i.currency === 'USD')!;
+    const jpyItem = fxPortfolio.items.find((i) => i.currency === 'JPY')!;
+    // USD: 1000 * 7.80 = HK$7,800 vs cost HK$7,750 -> +HK$50 (+0.65%)
+    expect(usdItem.liveHkdValueCents).toBe(780_000);
+    expect(usdItem.fxGainCents).toBe(5_000);
+    // JPY: 100,000 * 0.050 = HK$5,000 vs cost HK$5,300 -> -HK$300
+    expect(jpyItem.liveHkdValueCents).toBe(500_000);
+    expect(jpyItem.fxGainCents).toBe(-30_000);
+    // 組合總市值 HK$12,800，淨匯兌損益 -HK$250
+    expect(fxPortfolio.totalLiveHkdCents).toBe(1_280_000);
+    expect(fxPortfolio.totalFxGainCents).toBe(-25_000);
+
+    // 2. 本機粵語財務月報（AI 離線體檢）
+    await localCreateManualTransaction({
+      txKind: 'income',
+      merchantName: '月薪出糧',
+      amountCents: 3_000_000,
+      accountId: bank.id,
+      revenueAccountId: rev.id,
+      originalCurrency: 'HKD',
+      fxRate: 1,
+      excludeFromBudget: false,
+      isRecurring: false,
+    });
+    await localCreateManualTransaction({
+      txKind: 'expense',
+      merchantName: '譚仔三哥',
+      amountCents: 6_800,
+      accountId: bank.id,
+      expenseAccountId: food.id,
+      originalCurrency: 'HKD',
+      fxRate: 1,
+      excludeFromBudget: false,
+      isRecurring: false,
+    });
+    await localCreateManualTransaction({
+      txKind: 'expense',
+      merchantName: 'Donki 東京',
+      amountCents: 51_000,
+      originalCurrency: 'JPY',
+      originalAmountCents: 1_000_000,
+      fxRate: 0.051,
+      accountId: bank.id,
+      expenseAccountId: food.id,
+      excludeFromBudget: false,
+      isRecurring: false,
+    });
+
+    const [vNow, anaNow, sumNow] = await Promise.all([
+      loadVault(),
+      computeLocalAnalytics(0),
+      computeLocalDashboardSummary(),
+    ]);
+    const report = buildLocalMonthlyReport(vNow, anaNow, sumNow, 0);
+    expect(['A', 'B', 'C', 'D']).toContain(report.grade);
+    expect(report.highlights.length).toBeGreaterThanOrEqual(2);
+    expect(report.actionItems).toHaveLength(3);
+    expect(report.cantoneseSummary).toContain('智帳通財務月報');
+
+    // 3. 捷徑支援 &preset=（範本 ID）與 &category=（指定分類）
+    const tpl = await localCreateTemplate({
+      title: '返工港鐵',
+      icon: '🚇',
+      txKind: 'expense',
+      merchantName: '港鐵 MTR',
+      amountCents: 1_450,
+      accountId: bank.id,
+      expenseAccountId: transport.id,
+      excludeFromBudget: false,
+    });
+    const presetRes = await resolveShortcutAutoEntryUrl(
+      `?auto=1&preset=${encodeURIComponent(tpl.template.id)}&dedupe=v37_preset_test_01`,
+      { skipTokenCheck: true },
+    );
+    expect(presetRes?.mode).toBe('committed');
+    if (presetRes?.mode === 'committed') {
+      expect(presetRes.result.amountCents).toBe(1_450);
+      expect(presetRes.result.categoryName).toBe('交通');
+    }
+
+    // 4. 帳本深度搜尋（金額搜尋 "68" ＋ 外幣篩選 foreignOnly ＋ filteredSummary）
+    const byAmount = await fetchLocalLedger({ q: '68' });
+    expect(byAmount.entries.some((e) => e.merchantName === '譚仔三哥')).toBe(true);
+    expect(byAmount.filteredSummary?.expenseCents).toBe(6_800);
+
+    const byForeign = await fetchLocalLedger({ foreignOnly: true });
+    expect(byForeign.totalCount).toBe(1);
+    expect(byForeign.entries[0]?.merchantName).toBe('Donki 東京');
+    expect(byForeign.filteredSummary?.expenseCents).toBe(51_000);
   });
 });

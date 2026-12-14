@@ -79,6 +79,10 @@ export interface AssetPortfolioMeta {
   maturityDate?: string | null;
   /** 投資／ETF／MPF 累計投入成本（港幣分） */
   costBasisCents?: number | null;
+  /** v3.7: 外幣戶口原幣結餘（原幣整數分，如 US$1,000 = 100000） */
+  foreignBalanceCents?: number | null;
+  /** v3.7: 外幣買入平均成本匯率（1 單位外幣兌 HKD，如 7.82） */
+  fxCostRateToHkd?: number | null;
 }
 
 export interface LedgerBookMeta {

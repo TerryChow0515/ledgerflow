@@ -402,8 +402,9 @@ export function App() {
   useEffect(() => {
     if (!bootReady) return;
     void refreshCore('all');
+    void loadTemplates();
     void materializeRecurringIfNeeded(true);
-  }, [bootReady, materializeRecurringIfNeeded, refreshCore]);
+  }, [bootReady, loadTemplates, materializeRecurringIfNeeded, refreshCore]);
 
   // 監聽背景切換（逾 60 秒自動上鎖 + 返回前景同步）、網路恢復與原生 Deep Link
   useEffect(() => {
@@ -573,6 +574,46 @@ export function App() {
       void loadTemplates();
     }
   }, [loadTemplates]);
+
+  const handleOpenQuickDraft = useCallback(
+    (draft: AiTransactionDraftItemDto | null) => {
+      setQuickDraft(draft);
+      setQuickAutoReceipt(false);
+      setQuickModalOpen(true);
+      if (!templatesLoadedRef.current) {
+        void loadTemplates();
+      }
+    },
+    [loadTemplates],
+  );
+
+  const handleInstantTemplateLog = useCallback(
+    async (tpl: QuickTemplateDto) => {
+      if (!tpl.amountCents || tpl.amountCents <= 0 || !tpl.accountId) return;
+      const created = await api.createManualTransaction({
+        txKind: tpl.txKind,
+        merchantName: tpl.merchantName,
+        amountCents: tpl.amountCents,
+        originalCurrency: 'HKD',
+        fxRate: 1,
+        accountId: tpl.accountId,
+        counterAccountId: tpl.counterAccountId ?? undefined,
+        expenseAccountId: tpl.expenseAccountId ?? undefined,
+        note: tpl.note ?? `一鍵捷徑：${tpl.title}`,
+        excludeFromBudget: tpl.excludeFromBudget,
+        isRecurring: false,
+        occurredAt: new Date().toISOString(),
+      });
+      await refreshCore('transactions');
+      showUndoBanner(
+        `⚡ 已一鍵入帳：${tpl.title} HK$${(tpl.amountCents / 100).toFixed(tpl.amountCents % 100 === 0 ? 0 : 2)}`,
+        async () => {
+          await api.deleteTransaction(created.entry.id);
+        },
+      );
+    },
+    [refreshCore, showUndoBanner],
+  );
 
   const handleEditAiDraft = useCallback(
     (draft: AiTransactionDraftItemDto) => {
@@ -886,12 +927,15 @@ export function App() {
                   ...(ledger?.assetAccounts ?? []),
                   ...(ledger?.liabilityAccounts ?? []),
                 ]}
+                templates={templates}
                 onAaReceivablesChanged={() => void refreshCore('transactions')}
                 onRepayCreditCard={handleRepayCreditCard}
                 onGoToReview={() => setActiveTab('review')}
                 onGoToLedger={() => setActiveTab('ledger')}
                 onEditEntry={handleOpenEditEntry}
                 onOpenAiAssistant={() => setAiAssistantOpen(true)}
+                onOpenQuickDraft={handleOpenQuickDraft}
+                onInstantTemplateLog={handleInstantTemplateLog}
                 onSinkingFundsChanged={() => void refreshCore('sinking_funds')}
               />
             )}

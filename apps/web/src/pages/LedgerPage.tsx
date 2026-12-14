@@ -102,11 +102,13 @@ export function LedgerPage({
   const [debouncedMinAmountText, setDebouncedMinAmountText] = useState('');
   const [debouncedMaxAmountText, setDebouncedMaxAmountText] = useState('');
   const [hasReceiptFilter, setHasReceiptFilter] = useState<'all' | 'yes' | 'no'>('all');
+  const [foreignOnly, setForeignOnly] = useState(false);
   const [pageOffset, setPageOffset] = useState(0);
 
   const [filteredResult, setFilteredResult] = useState<{
     entries: JournalEntryDto[];
     totalCount: number;
+    filteredSummary?: LedgerResponseDto['filteredSummary'];
   } | null>(null);
   const [loadingFilter, setLoadingFilter] = useState(false);
 
@@ -182,6 +184,7 @@ export function LedgerPage({
     if (budgetFilter !== 'all') count += 1;
     if (splitFilter !== 'all') count += 1;
     if (hasReceiptFilter !== 'all') count += 1;
+    if (foreignOnly) count += 1;
     if (tagFilter) count += 1;
     if (parsedAmountRange.minAmountCents !== undefined) count += 1;
     if (parsedAmountRange.maxAmountCents !== undefined) count += 1;
@@ -195,6 +198,7 @@ export function LedgerPage({
     budgetFilter,
     splitFilter,
     hasReceiptFilter,
+    foreignOnly,
     tagFilter,
     parsedAmountRange.minAmountCents,
     parsedAmountRange.maxAmountCents,
@@ -215,6 +219,7 @@ export function LedgerPage({
       isSplit: splitFilter === 'all' ? undefined : splitFilter === 'split',
       hasReceipt:
         hasReceiptFilter === 'all' ? undefined : hasReceiptFilter === 'yes',
+      foreignOnly: foreignOnly ? true : undefined,
       tag: tagFilter || undefined,
       minAmountCents: parsedAmountRange.minAmountCents,
       maxAmountCents: parsedAmountRange.maxAmountCents,
@@ -231,6 +236,7 @@ export function LedgerPage({
     budgetFilter,
     splitFilter,
     hasReceiptFilter,
+    foreignOnly,
     tagFilter,
     parsedAmountRange.minAmountCents,
     parsedAmountRange.maxAmountCents,
@@ -248,7 +254,11 @@ export function LedgerPage({
     setError(null);
     try {
       const res = await api.fetchLedger(buildFilterParams());
-      setFilteredResult({ entries: res.entries, totalCount: res.totalCount });
+      setFilteredResult({
+        entries: res.entries,
+        totalCount: res.totalCount,
+        filteredSummary: res.filteredSummary,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : '搜尋篩選交易失敗');
     } finally {
@@ -334,6 +344,7 @@ export function LedgerPage({
     setBudgetFilter('all');
     setSplitFilter('all');
     setHasReceiptFilter('all');
+    setForeignOnly(false);
     setTagFilter('');
     setMinAmountText('');
     setMaxAmountText('');
@@ -837,6 +848,14 @@ export function LedgerPage({
             setHasReceiptFilter(v);
             setPageOffset(0);
           }}
+          foreignOnly={foreignOnly}
+          onForeignOnlyChange={(v) => {
+            setForeignOnly(v);
+            setPageOffset(0);
+          }}
+          matchedCount={displayedTotalCount}
+          filteredSummary={filteredResult?.filteredSummary ?? null}
+          hideAmounts={hideAmounts}
           availableTags={ledger.availableTags ?? []}
           amountRangeError={parsedAmountRange.rangeError}
           onResetAllFilters={resetAllFilters}

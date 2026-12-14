@@ -129,7 +129,7 @@ async function blobToBase64(blob: Blob): Promise<string> {
   return btoa(binary);
 }
 
-async function callByokJson<T>(
+export async function callByokJson<T>(
   settings: ByokAiSettings,
   systemPrompt: string,
   userText: string,

@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Check, Copy, Play, RefreshCw, ShieldCheck, Smartphone, Zap } from 'lucide-react';
+import { Check, Copy, Link2, Play, RefreshCw, ShieldCheck, Smartphone, Zap } from 'lucide-react';
+import { formatHkd, type QuickTemplateDto } from '@ledgerflow/shared';
 import {
   getOrCreateShortcutToken,
   processShortcutAutoEntryUrl,
@@ -7,17 +8,32 @@ import {
 } from '../../lib/shortcut-auto-entry';
 import { triggerHaptic } from '../../lib/native';
 
+const LOCK_SCREEN_ACTIONS: Array<{ id: string; icon: string; label: string; desc: string; query: string }> = [
+  { id: 'quick', icon: '➕', label: '一鍵開記帳鍵盤', desc: '鎖屏／動作按鈕直開記帳頁', query: '?action=quick-entry' },
+  { id: 'voice', icon: '🎙️', label: '粵語語音記帳', desc: '按一下即刻講廣東話入帳', query: '?action=voice-entry' },
+  { id: 'ai', icon: '✨', label: 'AI 財務助手', desc: '鎖屏直開對話問數與掃單', query: '?action=ai-assistant' },
+];
+
+const DEFAULT_PRESET_SHORTCUTS: Array<{ id: string; icon: string; title: string; merchant: string; amount: string; category: string }> = [
+  { id: 'hk_breakfast', icon: '☕', title: '茶記早餐', merchant: '早餐', amount: '42', category: '飲食' },
+  { id: 'hk_mtr', icon: '🚇', title: '港鐵通勤', merchant: '港鐵 MTR', amount: '14', category: '交通' },
+  { id: 'hk_coffee', icon: '🧋', title: '日常咖啡', merchant: '咖啡', amount: '38', category: '飲食' },
+];
+
 export function SettingsShortcutWizardPanel({
+  templates = [],
   showToast,
   setError,
   onAutoEntryCreated,
 }: {
+  templates?: QuickTemplateDto[];
   showToast: (msg: string) => void;
   setError: (msg: string | null) => void;
   onAutoEntryCreated: () => void;
 }) {
   const [token, setToken] = useState<string>(() => getOrCreateShortcutToken());
   const [copied, setCopied] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
 
   const origin =
@@ -35,6 +51,18 @@ export function SettingsShortcutWizardPanel({
       showToast('已複製含安全權杖的 Apple Pay 捷徑網址範本');
     } catch {
       setError('無法自動複製，請手動長按複製下方網址');
+    }
+  }
+
+  async function handleCopyCustomUrl(key: string, url: string, label: string) {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedKey(key);
+      triggerHaptic('light');
+      window.setTimeout(() => setCopiedKey(null), 2000);
+      showToast(`已複製「${label}」快捷連結`);
+    } catch {
+      setError('無法自動複製，請稍後再試');
     }
   }
 
@@ -143,6 +171,131 @@ export function SettingsShortcutWizardPanel({
           <Play className="h-3.5 w-3.5" />
           {testing ? '測試寫入中...' : '一鍵模擬 Apple Pay 拍卡入帳（HK$24.50）'}
         </button>
+      </section>
+
+      {/* v3.7: iOS 鎖屏／主畫面快捷連結生成器 */}
+      <section className="ios-card space-y-3 p-4">
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#007AFF]/14 text-[#007AFF] dark:bg-[#0A84FF]/22 dark:text-[#64D2FF]">
+            <Link2 className="h-4.5 w-4.5" />
+          </span>
+          <div>
+            <h3 className="text-[15px] font-semibold text-[#1D1D1F] dark:text-white">
+              鎖屏／主畫面快速記帳連結
+            </h3>
+            <p className="text-[11px] text-[#8E8E93]">
+              可配搭 iOS 捷徑「打開 URL」放上 iPhone 鎖屏 Widget、主畫面或 Action Button
+            </p>
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <p className="text-[11px] font-semibold text-[#8E8E93]">直開頁面捷徑</p>
+          <div className="grid grid-cols-1 gap-1.5">
+            {LOCK_SCREEN_ACTIONS.map((item) => {
+              const url = `${origin}/${item.query}`;
+              const isCopied = copiedKey === item.id;
+              return (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between gap-2 rounded-xl bg-[#F2F2F7]/85 px-3 py-2 dark:bg-[#2C2C2E]"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="text-base">{item.icon}</span>
+                    <div className="min-w-0">
+                      <p className="truncate text-[12px] font-semibold text-[#1D1D1F] dark:text-white">
+                        {item.label}
+                      </p>
+                      <p className="truncate text-[10px] text-[#8E8E93]">{item.desc}</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyCustomUrl(item.id, url, item.label)}
+                    className="shrink-0 inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-[#007AFF] shadow-xs transition active:opacity-70 dark:bg-[#1C1C1E] dark:text-[#64D2FF]"
+                  >
+                    {isCopied ? <Check className="h-3 w-3 text-[#34C759]" /> : <Copy className="h-3 w-3" />}
+                    {isCopied ? '已複製' : '複製'}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="space-y-2 pt-1">
+          <p className="text-[11px] font-semibold text-[#8E8E93]">
+            一鍵自動入帳預設連結（含安全權杖）
+          </p>
+          <div className="grid grid-cols-1 gap-1.5">
+            {templates.filter((t) => t.amountCents && t.amountCents > 0).length > 0
+              ? templates
+                  .filter((t) => t.amountCents && t.amountCents > 0)
+                  .slice(0, 6)
+                  .map((tpl) => {
+                    const url = `${origin}/?auto=1&token=${token}&preset=${encodeURIComponent(tpl.id)}`;
+                    const key = `tpl_${tpl.id}`;
+                    const isCopied = copiedKey === key;
+                    return (
+                      <div
+                        key={tpl.id}
+                        className="flex items-center justify-between gap-2 rounded-xl bg-[#F2F2F7]/85 px-3 py-2 dark:bg-[#2C2C2E]"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="text-base">{tpl.icon || '⚡'}</span>
+                          <div className="min-w-0">
+                            <p className="truncate text-[12px] font-semibold text-[#1D1D1F] dark:text-white">
+                              {tpl.title} · {formatHkd(tpl.amountCents!)}
+                            </p>
+                            <p className="truncate text-[10px] text-[#8E8E93]">
+                              {tpl.merchantName}
+                              {tpl.expenseAccountName ? ` · ${tpl.expenseAccountName}` : ''}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyCustomUrl(key, url, tpl.title)}
+                          className="shrink-0 inline-flex items-center gap-1 rounded-full bg-[#34C759]/14 px-2.5 py-1 text-[11px] font-semibold text-[#248A3D] transition active:opacity-70 dark:bg-[#30D158]/22 dark:text-[#30D158]"
+                        >
+                          {isCopied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                          {isCopied ? '已複製' : '複製連結'}
+                        </button>
+                      </div>
+                    );
+                  })
+              : DEFAULT_PRESET_SHORTCUTS.map((p) => {
+                  const url = `${origin}/?auto=1&token=${token}&merchant=${encodeURIComponent(p.merchant)}&amount=${p.amount}&category=${encodeURIComponent(p.category)}`;
+                  const isCopied = copiedKey === p.id;
+                  return (
+                    <div
+                      key={p.id}
+                      className="flex items-center justify-between gap-2 rounded-xl bg-[#F2F2F7]/85 px-3 py-2 dark:bg-[#2C2C2E]"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="text-base">{p.icon}</span>
+                        <div className="min-w-0">
+                          <p className="truncate text-[12px] font-semibold text-[#1D1D1F] dark:text-white">
+                            {p.title} · HK${p.amount}
+                          </p>
+                          <p className="truncate text-[10px] text-[#8E8E93]">
+                            一按即入帳至「{p.category}」
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyCustomUrl(p.id, url, p.title)}
+                        className="shrink-0 inline-flex items-center gap-1 rounded-full bg-[#34C759]/14 px-2.5 py-1 text-[11px] font-semibold text-[#248A3D] transition active:opacity-70 dark:bg-[#30D158]/22 dark:text-[#30D158]"
+                      >
+                        {isCopied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                        {isCopied ? '已複製' : '複製連結'}
+                      </button>
+                    </div>
+                  );
+                })}
+          </div>
+        </div>
       </section>
     </div>
   );

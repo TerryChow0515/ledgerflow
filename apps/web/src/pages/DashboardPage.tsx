@@ -8,19 +8,24 @@ import {
   ChevronUp,
   Layers,
   PiggyBank,
+  Plus,
   ShieldAlert,
   Users,
+  Zap,
 } from 'lucide-react';
 import {
   formatForeignAmount,
   formatHkDayGroupLabel,
   formatHkTimeOnly,
+  formatHkd,
   getHkDateKey,
   getHkDateParts,
   resolveCategoryIcon,
   type AccountDto,
+  type AiTransactionDraftItemDto,
   type DashboardSummaryDto,
   type JournalEntryDto,
+  type QuickTemplateDto,
 } from '@ledgerflow/shared';
 import { AaReceivablesSection } from '../components/AaReceivablesSection';
 import { SinkingFundsSection } from '../components/SinkingFundsSection';
@@ -28,18 +33,35 @@ import { displayHkd } from '../lib/privacy';
 
 type PlanningDrawerKey = 'envelopes' | 'sinkingFunds' | 'aa' | 'bills';
 
+const DEFAULT_DASHBOARD_PRESETS: Array<{
+  id: string;
+  icon: string;
+  label: string;
+  merchantName: string;
+  amountCents: number;
+  categoryHint: string;
+}> = [
+  { id: 'def_breakfast', icon: '☕', label: '早餐', merchantName: '早餐', amountCents: 4200, categoryHint: '飲食' },
+  { id: 'def_mtr', icon: '🚇', label: '港鐵', merchantName: '港鐵 MTR', amountCents: 1400, categoryHint: '交通' },
+  { id: 'def_lunch', icon: '🍜', label: '午餐', merchantName: '午餐', amountCents: 6800, categoryHint: '飲食' },
+  { id: 'def_coffee', icon: '🧋', label: '咖啡', merchantName: '咖啡', amountCents: 3800, categoryHint: '飲食' },
+];
+
 interface DashboardPageProps {
   summary: DashboardSummaryDto | null;
   recentEntries: JournalEntryDto[];
   loading: boolean;
   hideAmounts: boolean;
   paymentAccounts?: AccountDto[];
+  templates?: QuickTemplateDto[];
   onAaReceivablesChanged?: () => void;
   onRepayCreditCard?: (accountId: string, amountCents: number) => void;
   onGoToReview: () => void;
   onGoToLedger: () => void;
   onEditEntry: (entry: JournalEntryDto) => void;
   onOpenAiAssistant?: () => void;
+  onOpenQuickDraft?: (draft: AiTransactionDraftItemDto | null) => void;
+  onInstantTemplateLog?: (template: QuickTemplateDto) => Promise<void>;
   onSinkingFundsChanged?: () => void;
 }
 
@@ -49,17 +71,21 @@ export function DashboardPage({
   loading,
   hideAmounts,
   paymentAccounts = [],
+  templates = [],
   onAaReceivablesChanged,
   onRepayCreditCard,
   onGoToReview,
   onGoToLedger,
   onEditEntry,
+  onOpenQuickDraft,
+  onInstantTemplateLog,
   onSinkingFundsChanged,
 }: DashboardPageProps) {
   const [showBreakdown, setShowBreakdown] = useState(false);
   const [expandedDrawer, setExpandedDrawer] = useState<PlanningDrawerKey | null>(null);
   const [showAllEnvelopes, setShowAllEnvelopes] = useState(false);
   const [showAllAlerts, setShowAllAlerts] = useState(false);
+  const [instantBusyId, setInstantBusyId] = useState<string | null>(null);
 
   const iconByCategoryId = useMemo(() => {
     const map = new Map<string, string>();
@@ -397,6 +423,130 @@ export function DashboardPage({
           </div>
         )}
       </section>
+
+      {/* v3.7: 一鍵快速記帳捷徑列（自訂常用範本或香港日常預設） */}
+      {onOpenQuickDraft && (
+        <section className="no-scrollbar -mx-1 flex items-center gap-2 overflow-x-auto px-1 py-0.5">
+          {templates.length > 0
+            ? templates.slice(0, 6).map((tpl) => {
+                const canInstant = Boolean(
+                  onInstantTemplateLog &&
+                    tpl.txKind === 'expense' &&
+                    tpl.amountCents &&
+                    tpl.amountCents > 0 &&
+                    tpl.accountId,
+                );
+                return (
+                  <div
+                    key={tpl.id}
+                    className="ios-card flex shrink-0 items-center overflow-hidden rounded-full"
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenQuickDraft({
+                          txKind: tpl.txKind,
+                          merchantName: tpl.merchantName,
+                          amountCents: tpl.amountCents ?? 0,
+                          originalCurrency: 'HKD',
+                          originalAmountCents: tpl.amountCents ?? 0,
+                          fxRate: 1,
+                          accountId: tpl.accountId ?? '',
+                          accountName: tpl.accountName ?? '',
+                          counterAccountId: tpl.counterAccountId,
+                          counterAccountName: tpl.counterAccountName ?? null,
+                          expenseAccountId: tpl.expenseAccountId,
+                          expenseAccountName: tpl.expenseAccountName ?? null,
+                          revenueAccountId: null,
+                          excludeFromBudget: tpl.excludeFromBudget,
+                          occurredAt: new Date().toISOString(),
+                          note: tpl.note,
+                        })
+                      }
+                      className="flex items-center gap-1.5 py-2 pl-3 pr-2.5 text-[12px] font-semibold text-[#1D1D1F] transition active:opacity-60 dark:text-white"
+                    >
+                      <span>{tpl.icon || '⚡'}</span>
+                      <span>{tpl.title}</span>
+                      {tpl.amountCents && tpl.amountCents > 0 && (
+                        <span className="tabular-nums text-[#8E8E93]">
+                          {hideAmounts
+                            ? '••'
+                            : formatHkd(tpl.amountCents, { showPrefix: false, hideZeroCents: true })}
+                        </span>
+                      )}
+                    </button>
+                    {canInstant && (
+                      <button
+                        type="button"
+                        disabled={instantBusyId === tpl.id}
+                        title="一按即時入帳"
+                        onClick={async () => {
+                          if (!onInstantTemplateLog) return;
+                          setInstantBusyId(tpl.id);
+                          try {
+                            await onInstantTemplateLog(tpl);
+                          } finally {
+                            setInstantBusyId(null);
+                          }
+                        }}
+                        className="flex h-full items-center border-l border-black/[0.06] bg-[#34C759]/12 px-2 py-2 text-[#248A3D] transition active:opacity-70 disabled:opacity-40 dark:border-white/[0.08] dark:bg-[#30D158]/20 dark:text-[#30D158]"
+                      >
+                        <Zap className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })
+            : DEFAULT_DASHBOARD_PRESETS.map((preset) => {
+                const matchedEnv = summary.envelopes.find((e) =>
+                  e.expenseAccountName.includes(preset.categoryHint),
+                );
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() =>
+                      onOpenQuickDraft({
+                        txKind: 'expense',
+                        merchantName: preset.merchantName,
+                        amountCents: preset.amountCents,
+                        originalCurrency: 'HKD',
+                        originalAmountCents: preset.amountCents,
+                        fxRate: 1,
+                        accountId: '',
+                        accountName: '',
+                        counterAccountId: null,
+                        counterAccountName: null,
+                        expenseAccountId: matchedEnv?.expenseAccountId ?? null,
+                        expenseAccountName: matchedEnv?.expenseAccountName ?? null,
+                        revenueAccountId: null,
+                        excludeFromBudget: false,
+                        occurredAt: new Date().toISOString(),
+                        note: null,
+                      })
+                    }
+                    className="ios-card flex shrink-0 items-center gap-1.5 rounded-full px-3 py-2 text-[12px] font-semibold text-[#1D1D1F] transition active:scale-[0.97] dark:text-white"
+                  >
+                    <span>{preset.icon}</span>
+                    <span>{preset.label}</span>
+                    <span className="tabular-nums text-[#8E8E93]">
+                      {hideAmounts
+                        ? '••'
+                        : `$${Math.round(preset.amountCents / 100)}`}
+                    </span>
+                  </button>
+                );
+              })}
+          <button
+            type="button"
+            onClick={() => onOpenQuickDraft(null)}
+            className="flex shrink-0 items-center gap-1 rounded-full bg-[#767680]/12 px-3 py-2 text-[12px] font-semibold text-[#6E6E73] transition active:opacity-70 dark:bg-[#2C2C2E] dark:text-[#AEAEB2]"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>自訂</span>
+          </button>
+        </section>
+      )}
 
       {/* 2. 緊急／待辦提醒（僅喺有待確認或異常時先顯示） */}
       {(pendingReviewCount > 0 || alerts.length > 0) && (

@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react';
 import { Wallet, X } from 'lucide-react';
 import {
   centsToDecimalString,
+  getCurrencyInfo,
   isNonLiquidAssetSubType,
   parseHkdStringToCents,
   type AccountDto,
   type AccountSubType,
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
+import { resolveLiveRateToHkd } from '../lib/fx-portfolio';
 import { localGetAssetMetaMap, localSetAssetMeta } from '../lib/local-engine/vault-core';
 import { ModalSheet } from './ModalSheet';
 
@@ -35,7 +37,7 @@ const SUBTYPE_OPTIONS: Array<{
 ];
 
 const ICON_PRESETS = ['🏦', '💳', '📱', '🐙', '💵', '🏛️', '📈', '🛡️', '💰', '💎'];
-const CURRENCY_PRESETS = ['HKD', 'USD', 'CNY', 'JPY', 'GBP'];
+const CURRENCY_PRESETS = ['HKD', 'USD', 'JPY', 'CNY', 'GBP', 'EUR', 'SGD', 'AUD'];
 
 export function AccountModal({ open, account, onClose, onSuccess }: AccountModalProps) {
   const isEdit = Boolean(account);
@@ -52,6 +54,9 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
   const [tdStartDate, setTdStartDate] = useState('');
   const [tdMaturityDate, setTdMaturityDate] = useState('');
   const [costBasisText, setCostBasisText] = useState('');
+  const [foreignBalanceText, setForeignBalanceText] = useState('');
+  const [fxCostRateText, setFxCostRateText] = useState('');
+  const [liveRatesToHkd, setLiveRatesToHkd] = useState<Record<string, number> | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -85,7 +90,12 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
       setTdStartDate('');
       setTdMaturityDate('');
       setCostBasisText('');
+      setForeignBalanceText('');
+      setFxCostRateText('');
       let active = true;
+      void api.getFxRates().then((r) => {
+        if (active) setLiveRatesToHkd(r.ratesToHkd);
+      });
       void localGetAssetMetaMap().then((map) => {
         if (!active) return;
         const m = map[account.id];
@@ -95,6 +105,12 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
         if (m.maturityDate) setTdMaturityDate(m.maturityDate);
         if (m.costBasisCents !== null && m.costBasisCents !== undefined) {
           setCostBasisText(centsToDecimalString(m.costBasisCents));
+        }
+        if (m.foreignBalanceCents !== null && m.foreignBalanceCents !== undefined) {
+          setForeignBalanceText(centsToDecimalString(m.foreignBalanceCents));
+        }
+        if (m.fxCostRateToHkd !== null && m.fxCostRateToHkd !== undefined) {
+          setFxCostRateText(String(m.fxCostRateToHkd));
         }
       });
       return () => {
@@ -113,6 +129,15 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
       setTdStartDate('');
       setTdMaturityDate('');
       setCostBasisText('');
+      setForeignBalanceText('');
+      setFxCostRateText('');
+      let active = true;
+      void api.getFxRates().then((r) => {
+        if (active) setLiveRatesToHkd(r.ratesToHkd);
+      });
+      return () => {
+        active = false;
+      };
     }
   }, [open, account]);
 
@@ -222,6 +247,28 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
       }
     }
 
+    // v3.7: 驗證外幣原幣結餘與平均買入匯率
+    let foreignBalanceCents: number | null = null;
+    let fxCostRateToHkd: number | null = null;
+    if (normalizedCurrency !== 'HKD') {
+      if (foreignBalanceText.trim() !== '') {
+        try {
+          foreignBalanceCents = parseHkdStringToCents(foreignBalanceText.trim());
+        } catch (err) {
+          setError(err instanceof Error ? err.message : '外幣原幣結餘格式無效');
+          return;
+        }
+      }
+      if (fxCostRateText.trim() !== '') {
+        const rateNum = Number(fxCostRateText.trim());
+        if (!Number.isFinite(rateNum) || rateNum <= 0 || rateNum > 1000) {
+          setError('買入成本匯率須為大於 0 的有效數值');
+          return;
+        }
+        fxCostRateToHkd = Number(rateNum.toFixed(6));
+      }
+    }
+
     setSubmitting(true);
     try {
       let targetAccountId: string;
@@ -249,15 +296,22 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
         targetAccountId = created.account.id;
       }
 
-      if (kind === 'asset' && subType === 'time_deposit') {
+      const hasMeta =
+        (kind === 'asset' && subType === 'time_deposit' && (aprBps !== null || Boolean(tdStartDate) || Boolean(tdMaturityDate))) ||
+        (kind === 'asset' && (subType === 'investment' || subType === 'mpf') && costBasisCents !== null) ||
+        (normalizedCurrency !== 'HKD' && (foreignBalanceCents !== null || fxCostRateToHkd !== null));
+
+      if (hasMeta) {
         await localSetAssetMeta(targetAccountId, {
-          aprBps,
-          startDate: tdStartDate || null,
-          maturityDate: tdMaturityDate || null,
-        });
-      } else if (kind === 'asset' && (subType === 'investment' || subType === 'mpf')) {
-        await localSetAssetMeta(targetAccountId, {
-          costBasisCents,
+          aprBps: kind === 'asset' && subType === 'time_deposit' ? aprBps : null,
+          startDate: kind === 'asset' && subType === 'time_deposit' ? tdStartDate || null : null,
+          maturityDate: kind === 'asset' && subType === 'time_deposit' ? tdMaturityDate || null : null,
+          costBasisCents:
+            kind === 'asset' && (subType === 'investment' || subType === 'mpf')
+              ? costBasisCents
+              : null,
+          foreignBalanceCents: normalizedCurrency !== 'HKD' ? foreignBalanceCents : null,
+          fxCostRateToHkd: normalizedCurrency !== 'HKD' ? fxCostRateToHkd : null,
         });
       } else if (account) {
         await localSetAssetMeta(targetAccountId, null);
@@ -436,6 +490,78 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
               </div>
             </div>
           </div>
+
+          {/* v3.7: 多幣別外幣原幣結餘與匯兌成本（任何非 HKD 帳戶） */}
+          {currency.trim().toUpperCase() !== 'HKD' && /^[A-Z]{3}$/.test(currency.trim().toUpperCase()) && (() => {
+            const curCode = currency.trim().toUpperCase();
+            const curInfo = getCurrencyInfo(curCode);
+            const liveRate = resolveLiveRateToHkd(curCode, liveRatesToHkd);
+            return (
+              <div className="space-y-2.5 rounded-2xl bg-[#007AFF]/8 p-3 dark:bg-[#0A84FF]/14">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-[#007AFF] dark:text-[#64D2FF]">
+                    {curInfo.flag} {curCode} 原幣持倉與匯兌損益（選填）
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setFxCostRateText(String(liveRate))}
+                    className="rounded-lg bg-[#007AFF]/14 px-2 py-0.5 text-[10px] font-semibold text-[#007AFF] transition active:opacity-70 dark:bg-[#0A84FF]/22 dark:text-[#64D2FF]"
+                  >
+                    現價 {liveRate.toFixed(liveRate < 0.2 ? 4 : 3)} · 填入成本
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
+                      原幣結餘 ({curCode})
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={foreignBalanceText}
+                      onChange={(e) => setForeignBalanceText(e.target.value)}
+                      placeholder={curCode === 'JPY' ? '150000' : '1000.00'}
+                      className="w-full rounded-xl border border-black/[0.08] bg-white px-2.5 py-2 text-xs font-semibold tabular-nums text-[#1D1D1F] outline-none dark:border-white/[0.1] dark:bg-[#1C1C1E] dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
+                      買入均價 (1 {curCode} = HK$)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.0001"
+                      min="0"
+                      value={fxCostRateText}
+                      onChange={(e) => setFxCostRateText(e.target.value)}
+                      placeholder={String(liveRate)}
+                      className="w-full rounded-xl border border-black/[0.08] bg-white px-2.5 py-2 text-xs font-semibold tabular-nums text-[#1D1D1F] outline-none dark:border-white/[0.1] dark:bg-[#1C1C1E] dark:text-white"
+                    />
+                  </div>
+                </div>
+                {!isEdit && foreignBalanceText.trim() !== '' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      try {
+                        const fCents = parseHkdStringToCents(foreignBalanceText.trim());
+                        const hkdCents = Math.round(fCents * liveRate);
+                        setInitialBalanceText(centsToDecimalString(hkdCents));
+                      } catch {
+                        // ignore invalid partial input
+                      }
+                    }}
+                    className="w-full rounded-xl bg-white/80 py-1.5 text-[11px] font-semibold text-[#007AFF] transition active:opacity-70 dark:bg-[#1C1C1E]/80 dark:text-[#64D2FF]"
+                  >
+                    依即時匯率換算並填入下方港幣期初結餘
+                  </button>
+                )}
+                <p className="text-[10px] text-[#8E8E93]">
+                  系統會按即時匯率自動計算港幣等值與未實現匯兌盈虧，並同步至「報表 → 標籤外幣」。
+                </p>
+              </div>
+            );
+          })()}
 
           {/* v3.6: 定期存款年利率與到期日（僅 time_deposit） */}
           {kind === 'asset' && subType === 'time_deposit' && (

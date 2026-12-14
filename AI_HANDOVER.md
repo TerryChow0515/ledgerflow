@@ -1,12 +1,12 @@
 # 智帳通 LedgerFlow — 全新 AI 接管指南（Handover Guide）
 
-> **給接手的 AI 助手**：請在修改任何程式碼前先完整閱讀本文件。本專案已演進至 **v3.8**，為 **100% 零後端、零 Neon、零 Cloudflare** 的本機優先（Local-First）複式記帳 PWA 與 Capacitor iOS App。請以**簡潔香港繁體中文**與用戶溝通。
+> **給接手的 AI 助手**：請在修改任何程式碼前先完整閱讀本文件。本專案已演進至 **v3.9**，為 **100% 零後端、零 Neon、零 Cloudflare** 的本機優先（Local-First）複式記帳 PWA 與 Capacitor iOS App。請以**簡潔香港繁體中文**與用戶溝通。
 
 ---
 
 ## 1. 專案基本資料與現況
 
-- **專案名稱**：智帳通 LedgerFlow（當前版本：**v3.8**，iOS `MARKETING_VERSION = 3.8` / `CURRENT_PROJECT_VERSION = 8`）
+- **專案名稱**：智帳通 LedgerFlow（當前版本：**v3.9**，iOS `MARKETING_VERSION = 3.9` / `CURRENT_PROJECT_VERSION = 9`）
 - **唯一正式本機路徑**：`C:\Users\User\Desktop\ledgerflow`
 - **GitHub 倉庫**：`https://github.com/TerryChow0515/ledgerflow`（分支：`main`，Public）
 - **線上正式網址（GitHub Pages）**：`https://terrychow0515.github.io/ledgerflow/`
@@ -47,6 +47,9 @@ Monorepo 僅保留兩個 Workspace（見根目錄 `package.json`）：`packages/
   - `google-drive.ts`：Google OAuth 登入、`appDataFolder` 多帳本同步、`mergeDivergentVaults()` 無損合併、403 友善錯誤解析、可選端對端加密流程（啟用／解鎖／停用／清空重設）
   - `drive-e2ee.ts`：同步加密核心（PBKDF2-SHA256 600k → AES-256-GCM，檔名作 AAD；金鑰以不可匯出 CryptoKey 存 IndexedDB；雲端 `ledgerflow-e2ee-meta-v1.json` 只存 salt 與密碼驗證密文）
   - `hk-card-rewards.ts` / `card-rewards-io.ts`：7 張香港主流信用卡回贈預設、整數 bps 計算、月度上限追蹤、記帳智能薦卡與自訂規則 JSON 匯出／匯入（卡名與分類名配對）
+  - `installment-plans.ts` / `SettingsInstallmentsPanel.tsx`：信用卡免息分期管家（精準港仙拆分、進度條、一鍵扣減一期入帳並整合至 30 日現金流預測與 Drive/JSON 同步）
+  - `subscription-radar.ts`：固定訂閱與分期年化成本雷達（每月固定承擔、×12 年化估算、加價提醒與本月繳費進度）
+  - `CycleComparisonCard.tsx`：報表頁「與上期分類增減對比」與本週期預算達標率回顧
   - `asset-portfolio.ts` / `BatchMarketValueModal.tsx`：定期存款 Actual/365 利息計算與到期預警、股票/MPF 未實現盈虧及批量更新市值（支援一鍵百分比調整）
   - `fx-portfolio.ts`：多幣別外幣戶口即時港幣估值與未實現匯兌損益（含按匯率更新帳面）
   - `cashflow-forecast.ts`：未來 30 日流動資金預測曲線與 0–100 財務健康評分

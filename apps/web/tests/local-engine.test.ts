@@ -9,16 +9,25 @@ import {
   recommendBestCardForExpense,
 } from '../src/lib/hk-card-rewards';
 import {
+  computeInstallmentPlanProgress,
+  computeInstallmentsPortfolioSummary,
+  getInstallmentAmountCents,
+} from '../src/lib/installment-plans';
+import {
   localBatchTransactions,
   localBatchUpdateMarketValues,
   localCreateAccount,
+  localCreateInstallmentPlan,
   localCreateManualTransaction,
   localCreateSinkingFund,
   localCreateTemplate,
+  localDeleteInstallmentPlan,
   localDeleteTransaction,
   localGetSettings,
   localListActiveWarranties,
+  localListInstallmentPlans,
   localListTrashedEntries,
+  localPostNextInstallment,
   localReconcileAccount,
   localRecordSinkingFundEvent,
   localRestoreTrashedEntry,
@@ -31,6 +40,7 @@ import {
   localUpdateTransaction,
 } from '../src/lib/local-engine/vault-core';
 import { computeSharedSettlement } from '../src/lib/shared-settlement';
+import { computeSubscriptionRadar } from '../src/lib/subscription-radar';
 import {
   computeLocalAnalytics,
   computeLocalDashboardSummary,
@@ -1011,5 +1021,128 @@ describe('v3.0 Local-First Double-Entry Vault Engine', () => {
     expect(report.holdings.map((h) => h.name).sort()).toEqual(['強積金', '美股 ETF']);
     expect(report.largeTransactions[0]).toMatchObject({ merchant: '大餐', amountCents: 120_000 });
     expect(report.netWorth.nonLiquidCents).toBe(3_050_000);
+  });
+
+  it('v3.9 features: credit card installment plans & exact cent remainder, subscription annualized radar, and cycle category diff comparison', async () => {
+    const led0 = await fetchLocalLedger();
+    const card = led0.liabilityAccounts.find((a) => a.name === '信用卡')!;
+    const food = led0.expenseAccounts.find((a) => a.name === '餐飲')!;
+    const shopping =
+      led0.expenseAccounts.find((a) => a.name === '購物' || a.name === '娛樂購物') ?? food;
+
+    // 1. 信用卡免息分期精準港仙拆分（HK$100.00 分 3 期 -> 3334 + 3333 + 3333 = 10000 零誤差）
+    expect(getInstallmentAmountCents(10_000, 3, 1)).toBe(3_334);
+    expect(getInstallmentAmountCents(10_000, 3, 2)).toBe(3_333);
+    expect(getInstallmentAmountCents(10_000, 3, 3)).toBe(3_333);
+
+    const plan = await localCreateInstallmentPlan({
+      title: 'iPhone 17 Pro',
+      totalAmountCents: 10_000,
+      totalInstallments: 3,
+      paidInstallments: 0,
+      billingDay: 20,
+      accountId: card.id,
+      expenseAccountId: shopping.id,
+    });
+    expect(computeInstallmentPlanProgress(plan).remainingAmountCents).toBe(10_000);
+    expect(computeInstallmentsPortfolioSummary(await localListInstallmentPlans()).activeCount).toBe(1);
+
+    // 扣減第 1 期 -> 應精準入帳 HK$33.34，尚餘 HK$66.66
+    const p1 = await localPostNextInstallment(plan.id);
+    expect(p1.installmentNumber).toBe(1);
+    expect(p1.amountCents).toBe(3_334);
+    expect(p1.plan.paidInstallments).toBe(1);
+    expect(p1.plan.isActive).toBe(true);
+
+    // 連續扣完第 2、3 期 -> 自動標記 isActive = false，再扣應拋錯
+    const p2 = await localPostNextInstallment(plan.id);
+    const p3 = await localPostNextInstallment(plan.id);
+    expect(p2.amountCents).toBe(3_333);
+    expect(p3.amountCents).toBe(3_333);
+    expect(p3.plan.isActive).toBe(false);
+    await expect(localPostNextInstallment(plan.id)).rejects.toThrow();
+
+    // 刪除分期不影響過往已入帳 3 筆交易
+    await localDeleteInstallmentPlan(plan.id);
+    expect(await localListInstallmentPlans()).toHaveLength(0);
+
+    // 2. 訂閱年化成本雷達（含加價偵測與分期合併）
+    const activePlan = await localCreateInstallmentPlan({
+      title: 'MacBook Air 12期',
+      totalAmountCents: 1_200_000,
+      totalInstallments: 12,
+      paidInstallments: 2,
+      billingDay: 18,
+      accountId: card.id,
+      expenseAccountId: shopping.id,
+    });
+    const radar = computeSubscriptionRadar(
+      [
+        {
+          id: 'r1',
+          title: 'Netflix',
+          merchantPattern: 'Netflix',
+          amountCents: 9_800,
+          lastAmountCents: 7_800,
+          dayOfMonth: 15,
+          expenseAccountId: shopping.id,
+          isActive: true,
+          isPaidThisMonth: true,
+        },
+        {
+          id: 'r2',
+          title: 'iCloud+',
+          merchantPattern: 'Apple',
+          amountCents: 7_800,
+          lastAmountCents: 7_800,
+          dayOfMonth: 22,
+          expenseAccountId: shopping.id,
+          isActive: true,
+          isPaidThisMonth: false,
+        },
+      ],
+      [activePlan],
+    );
+    expect(radar.monthlyRecurringCents).toBe(17_600);
+    expect(radar.monthlyInstallmentsCents).toBe(100_000);
+    expect(radar.combinedMonthlyFixedCents).toBe(117_600);
+    expect(radar.combinedAnnualizedFixedCents).toBe(1_411_200);
+    expect(radar.hikedItems).toHaveLength(1);
+    expect(radar.hikedItems[0]?.hikeDeltaCents).toBe(2_000);
+
+    // 3. 週期分類增減對比（上期餐飲 $100 vs 本期餐飲 $150 -> +$50 / +50%）
+    const fixedNow = new Date('2026-06-15T12:00:00+08:00');
+    await localCreateManualTransaction({
+      txKind: 'expense',
+      merchantName: '上期茶記',
+      amountCents: 10_000,
+      accountId: card.id,
+      expenseAccountId: food.id,
+      occurredAt: '2026-05-15T12:00:00+08:00',
+      originalCurrency: 'HKD',
+      fxRate: 1,
+      excludeFromBudget: false,
+      isRecurring: false,
+    });
+    await localCreateManualTransaction({
+      txKind: 'expense',
+      merchantName: '本期茶記',
+      amountCents: 15_000,
+      accountId: card.id,
+      expenseAccountId: food.id,
+      occurredAt: '2026-06-12T12:00:00+08:00',
+      originalCurrency: 'HKD',
+      fxRate: 1,
+      excludeFromBudget: false,
+      isRecurring: false,
+    });
+    const ana = await computeLocalAnalytics(0, fixedNow);
+    const foodDiff = ana.categoryComparison?.find((c) => c.expenseAccountId === food.id);
+    expect(foodDiff).toMatchObject({
+      currentCents: 15_000,
+      previousCents: 10_000,
+      deltaCents: 5_000,
+      deltaPercent: 50,
+    });
   });
 });

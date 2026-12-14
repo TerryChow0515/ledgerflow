@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, Pencil, Plus, Radar, Trash2 } from 'lucide-react';
 import {
   centsToDecimalString,
   formatHkd,
@@ -8,6 +8,9 @@ import {
   type SettingsResponseDto,
 } from '@ledgerflow/shared';
 import { api, type RefreshScope } from '../../lib/api';
+import { localListInstallmentPlans } from '../../lib/local-engine/vault-core';
+import type { InstallmentPlanRecord } from '../../lib/local-engine/vault-store';
+import { computeSubscriptionRadar } from '../../lib/subscription-radar';
 
 interface SettingsRecurringTabProps {
   settings: SettingsResponseDto;
@@ -40,6 +43,22 @@ export function SettingsRecurringTab({
   const [editRecDay, setEditRecDay] = useState('1');
   const [editRecCatId, setEditRecCatId] = useState('');
   const [editRecAccountId, setEditRecAccountId] = useState('');
+  const [installmentPlans, setInstallmentPlans] = useState<InstallmentPlanRecord[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    void localListInstallmentPlans().then((list) => {
+      if (active) setInstallmentPlans(list);
+    });
+    return () => {
+      active = false;
+    };
+  }, [settings.recurringRules]);
+
+  const radar = useMemo(
+    () => computeSubscriptionRadar(settings.recurringRules, installmentPlans),
+    [settings.recurringRules, installmentPlans],
+  );
 
   const visibleExpenseAccounts = settings.expenseAccounts.filter((a) => a.name !== '待分類');
 
@@ -166,10 +185,77 @@ export function SettingsRecurringTab({
   }
 
   return (
-    <section className="ios-card space-y-3 p-4 animate-tab-enter">
-      <h3 className="text-[15px] font-semibold text-[#1D1D1F] dark:text-white">
-        固定訂閱與帳單規則
-      </h3>
+    <div className="space-y-4 animate-tab-enter">
+      {/* v3.9: 訂閱年化成本雷達 */}
+      <section className="ios-card p-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FF9500]/14 text-[#C93400] dark:bg-[#FF9F0A]/22 dark:text-[#FF9F0A]">
+              <Radar className="h-4 w-4" />
+            </span>
+            <div>
+              <h3 className="text-[14px] font-bold text-[#1D1D1F] dark:text-white">
+                訂閱年化成本雷達
+              </h3>
+              <p className="text-[11px] text-[#8E8E93]">
+                {radar.activeRecurringCount} 項啟用訂閱
+                {radar.monthlyInstallmentsCents > 0 ? ' ＋ 進行中分期' : ''}
+              </p>
+            </div>
+          </div>
+          <span className="rounded-full bg-[#FF9500]/12 px-2.5 py-1 text-[10px] font-bold tabular-nums text-[#C93400] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]">
+            本月已付 {radar.paidCount}/{radar.activeRecurringCount}
+          </span>
+        </div>
+
+        <div className="mt-3 grid grid-cols-2 gap-3 border-t border-black/[0.06] pt-3 dark:border-white/[0.08]">
+          <div>
+            <p className="text-[11px] text-[#8E8E93]">每月固定承擔</p>
+            <p className="mt-0.5 text-[18px] font-bold tabular-nums text-[#1D1D1F] dark:text-white">
+              {formatHkd(radar.combinedMonthlyFixedCents, { hideZeroCents: true })}
+            </p>
+            {radar.monthlyInstallmentsCents > 0 && (
+              <p className="text-[10px] tabular-nums text-[#8E8E93]">
+                含分期 {formatHkd(radar.monthlyInstallmentsCents, { hideZeroCents: true })}
+              </p>
+            )}
+          </div>
+          <div className="border-l border-black/[0.06] pl-3 dark:border-white/[0.08]">
+            <p className="text-[11px] text-[#8E8E93]">推算全年支出 (×12)</p>
+            <p className="mt-0.5 text-[18px] font-bold tabular-nums text-[#FF9500] dark:text-[#FF9F0A]">
+              {formatHkd(radar.combinedAnnualizedFixedCents, { hideZeroCents: true })}
+            </p>
+            <p className="text-[10px] tabular-nums text-[#8E8E93]">
+              尚待扣帳 {formatHkd(radar.unpaidCentsThisCycle, { hideZeroCents: true })}
+            </p>
+          </div>
+        </div>
+
+        {radar.activeRecurringCount > 0 && (
+          <div className="mt-3">
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#767680]/15 dark:bg-[#767680]/30">
+              <div
+                className="h-full rounded-full bg-[#34C759] transition-all duration-300 dark:bg-[#30D158]"
+                style={{ width: `${radar.paidProgressPct}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {radar.hikedItems.length > 0 && (
+          <div className="mt-3 flex items-start gap-2 rounded-xl bg-[#FF3B30]/10 px-3 py-2 text-[11px] text-[#D70015] dark:bg-[#FF453A]/18 dark:text-[#FF453A]">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>
+              加價留意：{radar.hikedItems.map((h) => `${h.title} (+${formatHkd(h.hikeDeltaCents!)})`).join('、')}
+            </span>
+          </div>
+        )}
+      </section>
+
+      <section className="ios-card space-y-3 p-4">
+        <h3 className="text-[15px] font-semibold text-[#1D1D1F] dark:text-white">
+          固定訂閱與帳單規則
+        </h3>
       <div className="divide-y divide-black/[0.06] dark:divide-white/[0.08]">
         {settings.recurringRules.map((rr) => {
           const isEditing = editingRecId === rr.id;
@@ -201,9 +287,16 @@ export function SettingsRecurringTab({
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
-                    <span className="text-xs font-bold tabular-nums text-[#1D1D1F] dark:text-white">
-                      {formatHkd(rr.amountCents)}
-                    </span>
+                    <div className="text-right">
+                      <span className="block text-xs font-bold tabular-nums text-[#1D1D1F] dark:text-white">
+                        {formatHkd(rr.amountCents)}
+                      </span>
+                      {rr.isActive && (
+                        <span className="block text-[9px] tabular-nums text-[#8E8E93]">
+                          {formatHkd(rr.amountCents * 12, { showPrefix: false, hideZeroCents: true })}/年
+                        </span>
+                      )}
+                    </div>
                     <button
                       type="button"
                       role="switch"
@@ -395,6 +488,7 @@ export function SettingsRecurringTab({
           <Plus className="h-3.5 w-3.5" /> 新增固定訂閱
         </button>
       </form>
-    </section>
+      </section>
+    </div>
   );
 }

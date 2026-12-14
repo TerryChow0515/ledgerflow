@@ -297,6 +297,16 @@ export interface AnalyticsTrendPointDto {
   netCashflowCents: number;
 }
 
+export interface AnalyticsCategoryComparisonDto {
+  expenseAccountId: string;
+  expenseAccountName: string;
+  icon: string;
+  currentCents: number;
+  previousCents: number;
+  deltaCents: number;
+  deltaPercent: number | null;
+}
+
 export interface AnalyticsResponseDto {
   cycleOffset: number;
   cycleKey: string;
@@ -310,6 +320,7 @@ export interface AnalyticsResponseDto {
   expenseDeltaCents: number;
   expenseDeltaPercent: number | null;
   categoryBreakdown: AnalyticsCategorySliceDto[];
+  categoryComparison?: AnalyticsCategoryComparisonDto[];
   trend: AnalyticsTrendPointDto[];
   topExpenses: JournalEntryDto[];
   tagBreakdown?: TagBreakdownDto[];

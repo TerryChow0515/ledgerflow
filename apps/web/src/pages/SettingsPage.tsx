@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   BookMarked,
   CalendarClock,
+  CalendarRange,
   ChevronLeft,
   ChevronRight,
   CreditCard,
@@ -41,6 +42,7 @@ import { SettingsCardRewardsPanel } from '../components/settings/SettingsCardRew
 import { SettingsCategoriesTab } from '../components/settings/SettingsCategoriesTab';
 import { SettingsCloudSyncSection } from '../components/settings/SettingsCloudSyncSection';
 import { SettingsGeneralTab } from '../components/settings/SettingsGeneralTab';
+import { SettingsInstallmentsPanel } from '../components/settings/SettingsInstallmentsPanel';
 import {
   SettingsLedgersPanel,
   SettingsTrashPanel,
@@ -58,6 +60,7 @@ export type SettingsSubView =
   | 'budget'
   | 'backup'
   | 'card_rewards'
+  | 'installments'
   | 'settlement'
   | 'recurring'
   | 'rules'
@@ -91,6 +94,7 @@ const SUBVIEW_TITLES: Record<Exclude<SettingsSubView, 'hub'>, string> = {
   budget: '出糧週期與預算',
   backup: '匯入、匯出與資料備份',
   card_rewards: '香港信用卡回贈管家',
+  installments: '信用卡免息分期管家',
   settlement: '情侶／家庭月結對數單',
   recurring: '固定開支與訂閱',
   rules: '商戶自動歸類規則',
@@ -223,6 +227,14 @@ export function SettingsPage({
       icon: CreditCard,
       iconBg: 'bg-[#34C759]/14 text-[#248A3D] dark:bg-[#30D158]/22 dark:text-[#30D158]',
       onClick: () => setSubView('card_rewards'),
+    },
+    {
+      key: 'installments',
+      title: '信用卡分期',
+      subtitle: '免息分期進度與扣帳',
+      icon: CalendarRange,
+      iconBg: 'bg-[#5856D6]/14 text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]',
+      onClick: () => setSubView('installments'),
     },
     {
       key: 'settlement',
@@ -462,7 +474,7 @@ export function SettingsPage({
 
           {/* 版本與公開私隱／條款連結（符合 Google OAuth 驗證規範） */}
           <div className="space-y-1 pb-2 text-center text-[11px] text-[#8E8E93]">
-            <p>智帳通 LedgerFlow v3.8 · 零伺服器本機優先版</p>
+            <p>智帳通 LedgerFlow v3.9 · 零伺服器本機優先版</p>
             <p className="flex items-center justify-center gap-3">
               <a
                 href={`${import.meta.env.BASE_URL}privacy.html`}
@@ -520,6 +532,16 @@ export function SettingsPage({
           showToast={showToast}
           setError={setError}
           onChanged={() => onUpdated('accounts')}
+        />
+      )}
+
+      {subView === 'installments' && (
+        <SettingsInstallmentsPanel
+          settings={settings}
+          hideAmounts={hideAmounts}
+          showToast={showToast}
+          setError={setError}
+          onChanged={() => onUpdated('transactions')}
         />
       )}
 

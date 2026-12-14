@@ -93,6 +93,31 @@ export interface AssetPortfolioMeta {
   fxCostRateToHkd?: number | null;
 }
 
+export interface InstallmentPlanRecord {
+  id: string;
+  title: string;
+  /** 分期總額（港幣分） */
+  totalAmountCents: number;
+  /** 總期數（例如 6 / 12 / 24） */
+  totalInstallments: number;
+  /** 已入帳期數（0..totalInstallments） */
+  paidInstallments: number;
+  /** 每月扣帳日（1..31） */
+  billingDay: number;
+  /** 綁定信用卡／付款帳戶 ID */
+  accountId: string;
+  /** 對應支出分類 ID */
+  expenseAccountId: string | null;
+  /** 開始日期 'YYYY-MM-DD' */
+  startDate: string;
+  /** 最近一次自動／手動入帳之週期鍵（如 '2026-12'） */
+  lastPostedCycle?: string | null;
+  isActive: boolean;
+  note?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface LedgerBookMeta {
   id: string;
   name: string;
@@ -120,6 +145,7 @@ export interface LedgerVaultData {
   warranties?: Record<string, WarrantyRecord>;
   cardRewardRules?: Record<string, CreditCardRewardConfig>;
   assetMeta?: Record<string, AssetPortfolioMeta>;
+  installmentPlans?: InstallmentPlanRecord[];
 }
 
 export interface StoredReceiptRecord {

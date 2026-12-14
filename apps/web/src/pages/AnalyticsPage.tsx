@@ -15,6 +15,7 @@ import {
 import { AnnualSummaryView } from '../components/AnnualSummaryView';
 import { AiMonthlyReportCard } from '../components/analytics/AiMonthlyReportCard';
 import { CashflowForecastView } from '../components/analytics/CashflowForecastView';
+import { CycleComparisonCard } from '../components/analytics/CycleComparisonCard';
 import { FxPortfolioSection } from '../components/analytics/FxPortfolioSection';
 import { FxSummarySection } from '../components/analytics/FxSummarySection';
 import { PdfExportCard } from '../components/analytics/PdfExportCard';
@@ -384,6 +385,12 @@ export function AnalyticsPage({
       </section>
 
       {/* 3. Apple Health 風格分類圓餅圖 */}
+      <CycleComparisonCard
+        comparisons={analytics.categoryComparison}
+        categoryBreakdown={analytics.categoryBreakdown}
+        hideAmounts={hideAmounts}
+      />
+
       <section>
         <div className="mb-2 flex items-center justify-between px-1.5">
           <h2 className="text-[13px] font-semibold text-[#6E6E73] dark:text-[#8E8E93]">

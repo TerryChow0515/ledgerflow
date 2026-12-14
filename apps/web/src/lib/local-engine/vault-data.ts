@@ -158,6 +158,7 @@ export async function buildLocalExportFile(
             warranties: vault.warranties ?? {},
             cardRewardRules: vault.cardRewardRules ?? {},
             assetMeta: vault.assetMeta ?? {},
+            installmentPlans: vault.installmentPlans ?? [],
           }
         : {}),
     };
@@ -750,6 +751,12 @@ export async function localCommitJsonRestore(
       warranties: d.warranties ? { ...d.warranties } : {},
       cardRewardRules: d.cardRewardRules ? { ...d.cardRewardRules } : {},
       assetMeta: d.assetMeta ? { ...d.assetMeta } : {},
+      installmentPlans: (d.installmentPlans ?? []).map((p) => ({
+        ...p,
+        expenseAccountId: p.expenseAccountId ?? null,
+        lastPostedCycle: p.lastPostedCycle ?? null,
+        note: p.note ?? null,
+      })),
     };
 
     recomputeAllAccountBalances(nextVault);

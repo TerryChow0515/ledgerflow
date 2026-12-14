@@ -1045,6 +1045,10 @@ export function mergeDivergentVaults(
       ...(primary.cardRewardRules ?? {}),
     },
     assetMeta: { ...(secondary.assetMeta ?? {}), ...(primary.assetMeta ?? {}) },
+    installmentPlans: mergeById(
+      primary.installmentPlans ?? [],
+      secondary.installmentPlans ?? [],
+    ),
   };
 
   recomputeAllAccountBalances(merged);

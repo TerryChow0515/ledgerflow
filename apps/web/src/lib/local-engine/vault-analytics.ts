@@ -7,6 +7,7 @@ import {
   isNonLiquidAssetSubType,
   normalizeMerchantName,
   resolveCategoryIcon,
+  type AnalyticsCategoryComparisonDto,
   type AnalyticsCategorySliceDto,
   type AnalyticsResponseDto,
   type AnalyticsTrendPointDto,
@@ -626,26 +627,61 @@ export async function computeLocalAnalytics(
   const envMap = new Map(envelopes.map((e) => [e.expenseAccountId, e]));
 
   const catTotals = new Map<string, { spentCents: number; txCount: number }>();
+  const prevCatTotals = new Map<string, number>();
   const cycleExpenses: JournalEntryDto[] = [];
 
   for (const e of vault.entries) {
-    if (e.excludeFromBudget || !inRange(e.occurredAt, cycle.startIso, cycle.endExclusiveIso)) {
-      continue;
-    }
-    if (e.txKind === 'expense') {
-      cycleExpenses.push(e);
-    }
-    if (e.txKind === 'expense' || e.txKind === 'refund') {
+    if (e.excludeFromBudget) continue;
+    const inCurr = inRange(e.occurredAt, cycle.startIso, cycle.endExclusiveIso);
+    const inPrev = !inCurr && inRange(e.occurredAt, prevCycle.startIso, prevCycle.endExclusiveIso);
+    if (!inCurr && !inPrev) continue;
+
+    if (inCurr) {
+      if (e.txKind === 'expense') {
+        cycleExpenses.push(e);
+      }
+      if (e.txKind === 'expense' || e.txKind === 'refund') {
+        for (const l of e.lines) {
+          if (l.accountKind === 'expense') {
+            const cur = catTotals.get(l.accountId) ?? { spentCents: 0, txCount: 0 };
+            cur.spentCents += l.deltaCents;
+            cur.txCount += 1;
+            catTotals.set(l.accountId, cur);
+          }
+        }
+      }
+    } else if (inPrev && (e.txKind === 'expense' || e.txKind === 'refund')) {
       for (const l of e.lines) {
         if (l.accountKind === 'expense') {
-          const cur = catTotals.get(l.accountId) ?? { spentCents: 0, txCount: 0 };
-          cur.spentCents += l.deltaCents;
-          cur.txCount += 1;
-          catTotals.set(l.accountId, cur);
+          prevCatTotals.set(l.accountId, (prevCatTotals.get(l.accountId) ?? 0) + l.deltaCents);
         }
       }
     }
   }
+
+  const allComparedCatIds = new Set<string>([...catTotals.keys(), ...prevCatTotals.keys()]);
+  const categoryComparison: AnalyticsCategoryComparisonDto[] = Array.from(allComparedCatIds)
+    .map((accId) => {
+      const currentCents = Math.max(0, catTotals.get(accId)?.spentCents ?? 0);
+      const previousCents = Math.max(0, prevCatTotals.get(accId) ?? 0);
+      const deltaCents = currentCents - previousCents;
+      const deltaPercent =
+        previousCents > 0 ? Math.round((deltaCents / previousCents) * 100) : null;
+      const acc = accountsById.get(accId);
+      const env = envMap.get(accId);
+      const name = acc?.name ?? SYSTEM_UNCAT_NAME;
+      return {
+        expenseAccountId: accId,
+        expenseAccountName: name,
+        icon: resolveCategoryIcon(name, env?.icon ?? acc?.icon),
+        currentCents,
+        previousCents,
+        deltaCents,
+        deltaPercent,
+      };
+    })
+    .filter((c) => c.currentCents > 0 || c.previousCents > 0)
+    .sort((a, b) => Math.abs(b.deltaCents) - Math.abs(a.deltaCents));
 
   const positiveCatSum = Array.from(catTotals.values()).reduce(
     (s, c) => s + Math.max(0, c.spentCents),
@@ -701,6 +737,7 @@ export async function computeLocalAnalytics(
     expenseDeltaCents,
     expenseDeltaPercent,
     categoryBreakdown,
+    categoryComparison,
     trend,
     topExpenses,
     tagBreakdown: computeTagBreakdownLocal(vault.entries, cycle.startIso, cycle.endExclusiveIso),

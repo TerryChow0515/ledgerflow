@@ -1491,8 +1491,31 @@ export const jsonRestorePayloadSchema = z.object({
         startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
         maturityDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
         costBasisCents: z.number().int().min(0).nullable().optional(),
+        foreignBalanceCents: z.number().int().nullable().optional(),
+        fxCostRateToHkd: z.number().positive().max(1000).nullable().optional(),
       }),
     )
+    .optional(),
+  installmentPlans: z
+    .array(
+      z.object({
+        id: z.string().uuid(),
+        title: z.string().trim().min(1).max(100),
+        totalAmountCents: z.number().int().positive(),
+        totalInstallments: z.number().int().min(2).max(120),
+        paidInstallments: z.number().int().min(0).max(120),
+        billingDay: z.number().int().min(1).max(31),
+        accountId: z.string().uuid(),
+        expenseAccountId: z.string().uuid().nullable().optional(),
+        startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        lastPostedCycle: z.string().max(16).nullable().optional(),
+        isActive: z.boolean().default(true),
+        note: z.string().max(240).nullable().optional(),
+        createdAt: z.string(),
+        updatedAt: z.string(),
+      }),
+    )
+    .max(200)
     .optional(),
 });
 

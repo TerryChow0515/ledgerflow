@@ -6,6 +6,7 @@ import {
   normalizeMerchantName,
 } from '@ledgerflow/shared';
 import { computeTimeDepositMetrics } from './asset-portfolio';
+import { computeInstallmentPlanProgress } from './installment-plans';
 import { toEpochMs, type LedgerVaultData } from './local-engine/vault-store';
 
 export interface CashflowForecastEvent {
@@ -105,6 +106,25 @@ export function compute30DayCashflowForecast(
         kind: 'recurring_bill',
         title: `固定帳單：${rule.title}`,
         deltaCents: -rule.amountCents,
+      });
+    }
+  }
+
+  // 1b. 未來 30 日信用卡分期扣帳（尚有餘期且本週期未入帳）
+  for (const plan of vault.installmentPlans ?? []) {
+    if (!plan.isActive) continue;
+    const prog = computeInstallmentPlanProgress(plan);
+    if (prog.isCompleted || prog.nextInstallmentCents <= 0) continue;
+    const countdown = getNextMonthlyDayCountdown(plan.billingDay, now);
+    const alreadyPostedThisCycle = plan.lastPostedCycle === cycle.cycleKey;
+    if (alreadyPostedThisCycle && countdown.nextDateKey <= cycle.endHkDate) continue;
+    if (dateSet.has(countdown.nextDateKey)) {
+      const nextIdx = plan.paidInstallments + 1;
+      eventsByDate.get(countdown.nextDateKey)!.push({
+        id: `inst_${plan.id}_${countdown.nextDateKey}`,
+        kind: 'recurring_bill',
+        title: `分期：${plan.title} (${nextIdx}/${plan.totalInstallments})`,
+        deltaCents: -prog.nextInstallmentCents,
       });
     }
   }

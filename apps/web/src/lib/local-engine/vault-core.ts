@@ -51,6 +51,7 @@ import {
   type UpdateTransactionInput,
 } from '@ledgerflow/shared';
 import { deleteReceiptFromGoogleDrive } from '../google-drive';
+import { getInstallmentAmountCents } from '../installment-plans';
 import { computeLocalDashboardSummary } from './vault-analytics';
 import {
   buildEnvelopeDtos,
@@ -72,6 +73,7 @@ import {
   toEpochMs,
   type AssetPortfolioMeta,
   type CreditCardRewardConfig,
+  type InstallmentPlanRecord,
   type LedgerVaultData,
   type StoredAaReceivable,
   type StoredSinkingFund,
@@ -2218,5 +2220,167 @@ export async function localSettleMaturedTimeDeposit(params: {
     recomputeAllAccountBalances(vault);
     await saveVault(vault);
     return { principalCents, interestCents };
+  });
+}
+
+// --- v3.9: 信用卡免息分期付款管家 ---
+
+export async function localListInstallmentPlans(): Promise<InstallmentPlanRecord[]> {
+  const vault = await loadVault();
+  return [...(vault.installmentPlans ?? [])].sort((a, b) => {
+    if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
+    return a.billingDay - b.billingDay;
+  });
+}
+
+export async function localCreateInstallmentPlan(input: {
+  title: string;
+  totalAmountCents: number;
+  totalInstallments: number;
+  paidInstallments?: number;
+  billingDay: number;
+  accountId: string;
+  expenseAccountId?: string | null;
+  startDate?: string;
+  note?: string | null;
+}): Promise<InstallmentPlanRecord> {
+  return runVaultTransaction(async () => {
+    const vault = await loadVault();
+    const title = input.title.trim();
+    if (!title || title.length > 100) {
+      throw new LocalEngineError('分期名稱必須為 1 至 100 字元', 400);
+    }
+    const totalAmountCents = Math.round(input.totalAmountCents);
+    if (!Number.isInteger(totalAmountCents) || totalAmountCents <= 0) {
+      throw new LocalEngineError('分期總金額必須大於 HK$0.00', 400);
+    }
+    const totalInstallments = Math.trunc(input.totalInstallments);
+    if (totalInstallments < 2 || totalInstallments > 120) {
+      throw new LocalEngineError('分期總期數須介乎 2 至 120 期', 400);
+    }
+    const paidInstallments = Math.max(
+      0,
+      Math.min(totalInstallments, Math.trunc(input.paidInstallments ?? 0)),
+    );
+    const billingDay = Math.trunc(input.billingDay);
+    if (billingDay < 1 || billingDay > 31) {
+      throw new LocalEngineError('每月扣帳日須介乎 1 至 31 日', 400);
+    }
+    const acc = vault.accounts.find(
+      (a) => a.id === input.accountId && (a.kind === 'liability' || a.kind === 'asset'),
+    );
+    if (!acc) {
+      throw new LocalEngineError('找不到指定的信用卡／付款帳戶', 404);
+    }
+    const expenseAccountId =
+      input.expenseAccountId &&
+      vault.accounts.some((a) => a.id === input.expenseAccountId && a.kind === 'expense')
+        ? input.expenseAccountId
+        : null;
+
+    const nowIso = new Date().toISOString();
+    const hkToday = getHkDateParts().dateKey;
+    const startDate =
+      input.startDate && /^\d{4}-\d{2}-\d{2}$/.test(input.startDate) ? input.startDate : hkToday;
+
+    const plan: InstallmentPlanRecord = {
+      id: nextUuid(),
+      title,
+      totalAmountCents,
+      totalInstallments,
+      paidInstallments,
+      billingDay,
+      accountId: acc.id,
+      expenseAccountId,
+      startDate,
+      lastPostedCycle: null,
+      isActive: paidInstallments < totalInstallments,
+      note: input.note?.trim() ? input.note.trim().slice(0, 240) : null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    if (!vault.installmentPlans) vault.installmentPlans = [];
+    vault.installmentPlans.push(plan);
+    await saveVault(vault);
+    return plan;
+  });
+}
+
+export async function localDeleteInstallmentPlan(planId: string): Promise<{ deleted: boolean }> {
+  return runVaultTransaction(async () => {
+    const vault = await loadVault();
+    const before = (vault.installmentPlans ?? []).length;
+    vault.installmentPlans = (vault.installmentPlans ?? []).filter((p) => p.id !== planId);
+    if (vault.installmentPlans.length === before) {
+      throw new LocalEngineError('找不到指定的分期計劃', 404);
+    }
+    await saveVault(vault);
+    return { deleted: true };
+  });
+}
+
+/**
+ * 一鍵扣減一期分期入帳（單一事務原子執行）：
+ * 建立該期精確金額的支出分錄、推進已付期數，並於最後一期自動標記已供完。
+ */
+export async function localPostNextInstallment(planId: string): Promise<{
+  plan: InstallmentPlanRecord;
+  entry: JournalEntryDto;
+  installmentNumber: number;
+  amountCents: number;
+}> {
+  return runVaultTransaction(async () => {
+    const vault = await loadVault();
+    const plan = (vault.installmentPlans ?? []).find((p) => p.id === planId);
+    if (!plan) throw new LocalEngineError('找不到指定的分期計劃', 404);
+    if (plan.paidInstallments >= plan.totalInstallments) {
+      throw new LocalEngineError('此分期計劃已全數供完', 400);
+    }
+
+    const acc = vault.accounts.find((a) => a.id === plan.accountId && a.isActive);
+    if (!acc) {
+      throw new LocalEngineError('綁定的信用卡／付款帳戶已不存在或已封存', 400);
+    }
+
+    const nextNumber = plan.paidInstallments + 1;
+    const amountCents = getInstallmentAmountCents(
+      plan.totalAmountCents,
+      plan.totalInstallments,
+      nextNumber,
+    );
+    const uncat = vault.accounts.find((a) => a.kind === 'expense' && a.name === SYSTEM_UNCAT_NAME);
+    const expenseAccountId =
+      plan.expenseAccountId &&
+      vault.accounts.some((a) => a.id === plan.expenseAccountId && a.kind === 'expense')
+        ? plan.expenseAccountId
+        : (uncat?.id ?? vault.accounts.find((a) => a.kind === 'expense')?.id);
+
+    const now = new Date();
+    const cycleKey = getHkBillingCycle(vault.budgetSettings.paydayOfMonth, now).cycleKey;
+    const entry = insertManualIntoVault(
+      vault,
+      {
+        txKind: 'expense',
+        merchantName: `${plan.title} (第 ${nextNumber}/${plan.totalInstallments} 期)`,
+        amountCents,
+        accountId: acc.id,
+        expenseAccountId,
+        occurredAt: now.toISOString(),
+        isRecurring: true,
+        excludeFromBudget: false,
+        note: plan.note ?? `分期付款自動扣帳 (${nextNumber}/${plan.totalInstallments})`,
+      },
+      { skipRecompute: true },
+    );
+
+    plan.paidInstallments = nextNumber;
+    plan.lastPostedCycle = cycleKey;
+    plan.isActive = nextNumber < plan.totalInstallments;
+    plan.updatedAt = now.toISOString();
+
+    recomputeAllAccountBalances(vault);
+    await saveVault(vault);
+    return { plan: { ...plan }, entry, installmentNumber: nextNumber, amountCents };
   });
 }

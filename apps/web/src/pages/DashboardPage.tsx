@@ -1,11 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CalendarClock,
+  CalendarRange,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  CreditCard,
   Layers,
   PiggyBank,
   Plus,
@@ -20,6 +22,7 @@ import {
   formatHkd,
   getHkDateKey,
   getHkDateParts,
+  getNextMonthlyDayCountdown,
   resolveCategoryIcon,
   type AccountDto,
   type AiTransactionDraftItemDto,
@@ -29,6 +32,9 @@ import {
 } from '@ledgerflow/shared';
 import { AaReceivablesSection } from '../components/AaReceivablesSection';
 import { SinkingFundsSection } from '../components/SinkingFundsSection';
+import { computeInstallmentsPortfolioSummary } from '../lib/installment-plans';
+import { localListInstallmentPlans } from '../lib/local-engine/vault-core';
+import type { InstallmentPlanRecord } from '../lib/local-engine/vault-store';
 import { displayHkd } from '../lib/privacy';
 
 type PlanningDrawerKey = 'envelopes' | 'sinkingFunds' | 'aa' | 'bills';
@@ -86,6 +92,33 @@ export function DashboardPage({
   const [showAllEnvelopes, setShowAllEnvelopes] = useState(false);
   const [showAllAlerts, setShowAllAlerts] = useState(false);
   const [instantBusyId, setInstantBusyId] = useState<string | null>(null);
+  const [installmentPlans, setInstallmentPlans] = useState<InstallmentPlanRecord[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    void localListInstallmentPlans().then((list) => {
+      if (active) setInstallmentPlans(list);
+    });
+    return () => {
+      active = false;
+    };
+  }, [recentEntries]);
+
+  const upcomingCardMilestone = useMemo(() => {
+    const cards = paymentAccounts
+      .filter((a) => a.kind === 'liability' && a.isActive && a.balanceCents > 0 && a.paymentDueDay)
+      .map((card) => ({
+        card,
+        countdown: getNextMonthlyDayCountdown(card.paymentDueDay!),
+      }))
+      .sort((a, b) => a.countdown.daysUntil - b.countdown.daysUntil);
+    return cards[0] ?? null;
+  }, [paymentAccounts]);
+
+  const installmentsSummary = useMemo(
+    () => computeInstallmentsPortfolioSummary(installmentPlans),
+    [installmentPlans],
+  );
 
   const iconByCategoryId = useMemo(() => {
     const map = new Map<string, string>();
@@ -545,6 +578,53 @@ export function DashboardPage({
             <Plus className="h-3.5 w-3.5" />
             <span>自訂</span>
           </button>
+        </section>
+      )}
+
+      {/* v4.0: 本月理財倒數與分期摘要條（僅於有到期卡數或進行中分期時顯示） */}
+      {(upcomingCardMilestone || installmentsSummary.activeCount > 0) && (
+        <section className="no-scrollbar -mx-1 flex items-center gap-2 overflow-x-auto px-1">
+          {upcomingCardMilestone && (
+            <button
+              type="button"
+              onClick={() => {
+                if (onRepayCreditCard) {
+                  onRepayCreditCard(
+                    upcomingCardMilestone.card.id,
+                    upcomingCardMilestone.card.balanceCents,
+                  );
+                } else {
+                  onGoToLedger();
+                }
+              }}
+              className="ios-card flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold text-[#1D1D1F] transition active:scale-[0.98] dark:text-white"
+            >
+              <CreditCard className="h-3.5 w-3.5 text-[#FF3B30] dark:text-[#FF453A]" />
+              <span>{upcomingCardMilestone.card.name}</span>
+              <span className="tabular-nums text-[#FF3B30] dark:text-[#FF453A]">
+                {upcomingCardMilestone.countdown.daysUntil === 0
+                  ? '今日到期'
+                  : `${upcomingCardMilestone.countdown.daysUntil}日還款`}
+              </span>
+            </button>
+          )}
+          {installmentsSummary.activeCount > 0 && (
+            <button
+              type="button"
+              onClick={onGoToLedger}
+              className="ios-card flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold text-[#1D1D1F] transition active:scale-[0.98] dark:text-white"
+            >
+              <CalendarRange className="h-3.5 w-3.5 text-[#5856D6] dark:text-[#A5A4FF]" />
+              <span>{installmentsSummary.activeCount} 項免息分期</span>
+              <span className="tabular-nums text-[#5856D6] dark:text-[#A5A4FF]">
+                {displayHkd(installmentsSummary.totalMonthlyCommitmentCents, hideAmounts, {
+                  showPrefix: false,
+                  hideZeroCents: true,
+                })}
+                /月
+              </span>
+            </button>
+          )}
         </section>
       )}
 

@@ -9,6 +9,10 @@ import {
   recommendBestCardForExpense,
 } from '../src/lib/hk-card-rewards';
 import {
+  calculateHkSalariesTax,
+  extractTaxYearVaultSnapshot,
+} from '../src/lib/hk-tax-estimator';
+import {
   computeInstallmentPlanProgress,
   computeInstallmentsPortfolioSummary,
   getInstallmentAmountCents,
@@ -41,6 +45,7 @@ import {
 } from '../src/lib/local-engine/vault-core';
 import { computeSharedSettlement } from '../src/lib/shared-settlement';
 import { computeSubscriptionRadar } from '../src/lib/subscription-radar';
+import { inspectVaultIntegritySync } from '../src/lib/vault-health';
 import {
   computeLocalAnalytics,
   computeLocalDashboardSummary,
@@ -1144,5 +1149,89 @@ describe('v3.0 Local-First Double-Entry Vault Engine', () => {
       deltaCents: 5_000,
       deltaPercent: 50,
     });
+  });
+
+  it('v4.0 features: HK Salaries Tax progressive vs two-tier standard rate, auto vault tax scan, and double-entry vault health integrity check', async () => {
+    // 1. 香港薪俸稅累進稅率精準驗證：年薪 HK$360,000、單身 ($132,000)、MPF ($18,000)、無退稅
+    // 應課稅入息 = 360,000 - 18,000 - 132,000 = 210,000
+    // 累進稅：50k*2% (1,000) + 50k*6% (3,000) + 50k*10% (5,000) + 50k*14% (7,000) + 10k*17% (1,700) = HK$17,700
+    const midTax = calculateHkSalariesTax({
+      annualIncomeCents: 36_000_000,
+      maritalStatus: 'single',
+      dependentParentsCount: 0,
+      childrenCount: 0,
+      mpfMandatoryCents: 1_800_000,
+      vhisCents: 0,
+      tvcQdapCents: 0,
+      rentOrMortgageCents: 0,
+      donationsCents: 0,
+      taxReductionCapCents: 150_000, // $1,500 退稅
+    });
+    expect(midTax.usedMethod).toBe('progressive');
+    expect(midTax.netChargeableIncomeCents).toBe(21_000_000);
+    expect(midTax.grossTaxCents).toBe(1_770_000);
+    expect(midTax.finalTaxCents).toBe(1_620_000); // $16,200
+    expect(midTax.marginalRatePct).toBe(17);
+    expect(midTax.potentialExtraTaxSavingCents).toBeGreaterThan(0);
+
+    // 2. 高收入自動切換兩級標準稅率（年薪 HK$6,000,000、無扣除）
+    // 標準稅率：5,000,000*15% (750,000) + 1,000,000*16% (160,000) = HK$910,000
+    const highTax = calculateHkSalariesTax({
+      annualIncomeCents: 600_000_000,
+      maritalStatus: 'single',
+      dependentParentsCount: 0,
+      childrenCount: 0,
+      mpfMandatoryCents: 0,
+      vhisCents: 0,
+      tvcQdapCents: 0,
+      rentOrMortgageCents: 0,
+      donationsCents: 0,
+      taxReductionCapCents: 0,
+    });
+    expect(highTax.usedMethod).toBe('standard');
+    expect(highTax.standardTaxCents).toBe(91_000_000);
+    expect(highTax.finalTaxCents).toBe(91_000_000);
+    expect(highTax.marginalRatePct).toBe(16);
+
+    // 3. 帳本課稅年度自動掃描（2026/27：2026-04-01 至 2027-03-31）＋ 數據健康體檢
+    const led0 = await fetchLocalLedger();
+    const bank = led0.assetAccounts.find((a) => a.name === '銀行戶口')!;
+    const food = led0.expenseAccounts.find((a) => a.name === '餐飲')!;
+    const rev = led0.revenueAccounts[0]!;
+    await localCreateManualTransaction({
+      txKind: 'income',
+      merchantName: '公司出糧',
+      amountCents: 4_500_000,
+      accountId: bank.id,
+      revenueAccountId: rev.id,
+      occurredAt: '2026-05-07T09:00:00+08:00',
+      originalCurrency: 'HKD',
+      fxRate: 1,
+      excludeFromBudget: false,
+      isRecurring: false,
+    });
+    await localCreateManualTransaction({
+      txKind: 'expense',
+      merchantName: 'Bowtie 自願醫保 VHIS',
+      amountCents: 420_000,
+      accountId: bank.id,
+      expenseAccountId: food.id,
+      occurredAt: '2026-06-01T10:00:00+08:00',
+      originalCurrency: 'HKD',
+      fxRate: 1,
+      excludeFromBudget: false,
+      isRecurring: false,
+      tags: ['自願醫保'],
+    });
+
+    const vault = await loadVault();
+    const scan = extractTaxYearVaultSnapshot(vault, 2026);
+    expect(scan.detectedIncomeCents).toBe(4_500_000);
+    expect(scan.detectedVhisCents).toBe(420_000);
+
+    const health = inspectVaultIntegritySync(vault, 0);
+    expect(health.status).toBe('healthy');
+    expect(health.unbalancedEntriesCount).toBe(0);
+    expect(health.balanceDriftAccountsCount).toBe(0);
   });
 });

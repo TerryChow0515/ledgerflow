@@ -20,6 +20,7 @@ import {
   type SettingsResponseDto,
 } from '@ledgerflow/shared';
 import { api, type RefreshScope } from '../../lib/api';
+import { VaultHealthCard } from './VaultHealthCard';
 import {
   getDailyReminderEnabled,
   requestNotificationPermissionIfNeeded,
@@ -653,6 +654,15 @@ export function SettingsGeneralTab({
       </section>
       )}
 
+      {/* v4.0: 帳本數據健康體檢 */}
+      {showBackup && (
+        <VaultHealthCard
+          showToast={showToast}
+          setError={setError}
+          onRepaired={() => onUpdated('all')}
+        />
+      )}
+
       {/* 架構與私隱說明 */}
       {showBackup && (
       <section className="ios-card space-y-2.5 p-4">
@@ -664,7 +674,7 @@ export function SettingsGeneralTab({
         </div>
         <div className="space-y-2 text-[12px] leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
           <p>
-            智帳通 v3.9 採用純本機優先（Local-First）PWA 架構，無須任何第三方資料庫或後端伺服器：
+            智帳通 v4.0 採用純本機優先（Local-First）PWA 架構，無須任何第三方資料庫或後端伺服器：
           </p>
           <ul className="list-disc space-y-1 pl-4">
             <li>

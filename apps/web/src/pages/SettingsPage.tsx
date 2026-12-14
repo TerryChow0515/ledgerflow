@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   BookMarked,
+  Calculator,
   CalendarClock,
   CalendarRange,
   ChevronLeft,
@@ -42,6 +43,7 @@ import { SettingsCardRewardsPanel } from '../components/settings/SettingsCardRew
 import { SettingsCategoriesTab } from '../components/settings/SettingsCategoriesTab';
 import { SettingsCloudSyncSection } from '../components/settings/SettingsCloudSyncSection';
 import { SettingsGeneralTab } from '../components/settings/SettingsGeneralTab';
+import { SettingsHkTaxPanel } from '../components/settings/SettingsHkTaxPanel';
 import { SettingsInstallmentsPanel } from '../components/settings/SettingsInstallmentsPanel';
 import {
   SettingsLedgersPanel,
@@ -61,6 +63,7 @@ export type SettingsSubView =
   | 'backup'
   | 'card_rewards'
   | 'installments'
+  | 'hk_tax'
   | 'settlement'
   | 'recurring'
   | 'rules'
@@ -95,6 +98,7 @@ const SUBVIEW_TITLES: Record<Exclude<SettingsSubView, 'hub'>, string> = {
   backup: '匯入、匯出與資料備份',
   card_rewards: '香港信用卡回贈管家',
   installments: '信用卡免息分期管家',
+  hk_tax: '香港薪俸稅與扣稅估算',
   settlement: '情侶／家庭月結對數單',
   recurring: '固定開支與訂閱',
   rules: '商戶自動歸類規則',
@@ -235,6 +239,14 @@ export function SettingsPage({
       icon: CalendarRange,
       iconBg: 'bg-[#5856D6]/14 text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]',
       onClick: () => setSubView('installments'),
+    },
+    {
+      key: 'hk_tax',
+      title: '薪俸稅估算',
+      subtitle: '扣稅三寶 · 稅季預留',
+      icon: Calculator,
+      iconBg: 'bg-[#FF9500]/14 text-[#C93400] dark:bg-[#FF9F0A]/22 dark:text-[#FF9F0A]',
+      onClick: () => setSubView('hk_tax'),
     },
     {
       key: 'settlement',
@@ -474,7 +486,7 @@ export function SettingsPage({
 
           {/* 版本與公開私隱／條款連結（符合 Google OAuth 驗證規範） */}
           <div className="space-y-1 pb-2 text-center text-[11px] text-[#8E8E93]">
-            <p>智帳通 LedgerFlow v3.9 · 零伺服器本機優先版</p>
+            <p>智帳通 LedgerFlow v4.0 · 零伺服器本機優先版</p>
             <p className="flex items-center justify-center gap-3">
               <a
                 href={`${import.meta.env.BASE_URL}privacy.html`}
@@ -542,6 +554,15 @@ export function SettingsPage({
           showToast={showToast}
           setError={setError}
           onChanged={() => onUpdated('transactions')}
+        />
+      )}
+
+      {subView === 'hk_tax' && (
+        <SettingsHkTaxPanel
+          hideAmounts={hideAmounts}
+          showToast={showToast}
+          setError={setError}
+          onFundCreated={() => onUpdated('sinking_funds')}
         />
       )}
 

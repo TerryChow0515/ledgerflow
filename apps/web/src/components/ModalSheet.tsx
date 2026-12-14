@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 interface ModalSheetProps {
   open: boolean;
@@ -50,7 +51,7 @@ export function ModalSheet({
 
   if (!open) return null;
 
-  return (
+  const modalContent = (
     <div
       role="dialog"
       aria-modal="true"
@@ -61,7 +62,7 @@ export function ModalSheet({
           onClose();
         }
       }}
-      className={`fixed inset-0 z-50 flex justify-center bg-black/45 backdrop-blur-xs animate-fade-in ${
+      className={`fixed inset-0 z-[80] flex justify-center bg-black/45 backdrop-blur-xs animate-fade-in ${
         align === 'center' ? 'items-center p-4' : 'items-end sm:items-center'
       }`}
     >
@@ -78,4 +79,6 @@ export function ModalSheet({
       {overlayChildren}
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }

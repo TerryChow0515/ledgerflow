@@ -96,7 +96,7 @@ export function AiMonthlyReportCard({
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <h3 className="truncate text-[14px] font-bold text-[#1D1D1F] dark:text-white">
-                AI 財務月報一鍵總結
+                AI 財務月報
               </h3>
               {report && (
                 <span

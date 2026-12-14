@@ -36,12 +36,15 @@ export function SettingsShortcutWizardPanel({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
 
-  const origin =
+  const basePath = import.meta.env.BASE_URL?.startsWith('/')
+    ? import.meta.env.BASE_URL
+    : '/';
+  const appBaseUrl =
     typeof window !== 'undefined' && window.location.origin.startsWith('http')
-      ? window.location.origin
-      : 'https://ledgerflow-hk.pages.dev';
+      ? `${window.location.origin}${basePath}`
+      : 'https://terrychow0515.github.io/ledgerflow/';
 
-  const shortcutTemplateUrl = `${origin}/?auto=1&token=${token}&merchant=商戶名稱&amount=交易金額&card=卡片名稱`;
+  const shortcutTemplateUrl = `${appBaseUrl}?auto=1&token=${token}&merchant=商戶名稱&amount=交易金額&card=卡片名稱`;
 
   async function handleCopy() {
     try {
@@ -193,7 +196,7 @@ export function SettingsShortcutWizardPanel({
           <p className="text-[11px] font-semibold text-[#8E8E93]">直開頁面捷徑</p>
           <div className="grid grid-cols-1 gap-1.5">
             {LOCK_SCREEN_ACTIONS.map((item) => {
-              const url = `${origin}/${item.query}`;
+              const url = `${appBaseUrl}${item.query}`;
               const isCopied = copiedKey === item.id;
               return (
                 <div
@@ -233,7 +236,7 @@ export function SettingsShortcutWizardPanel({
                   .filter((t) => t.amountCents && t.amountCents > 0)
                   .slice(0, 6)
                   .map((tpl) => {
-                    const url = `${origin}/?auto=1&token=${token}&preset=${encodeURIComponent(tpl.id)}`;
+                    const url = `${appBaseUrl}?auto=1&token=${token}&preset=${encodeURIComponent(tpl.id)}`;
                     const key = `tpl_${tpl.id}`;
                     const isCopied = copiedKey === key;
                     return (
@@ -265,7 +268,7 @@ export function SettingsShortcutWizardPanel({
                     );
                   })
               : DEFAULT_PRESET_SHORTCUTS.map((p) => {
-                  const url = `${origin}/?auto=1&token=${token}&merchant=${encodeURIComponent(p.merchant)}&amount=${p.amount}&category=${encodeURIComponent(p.category)}`;
+                  const url = `${appBaseUrl}?auto=1&token=${token}&merchant=${encodeURIComponent(p.merchant)}&amount=${p.amount}&category=${encodeURIComponent(p.category)}`;
                   const isCopied = copiedKey === p.id;
                   return (
                     <div

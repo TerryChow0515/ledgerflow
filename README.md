@@ -41,12 +41,12 @@ npm run build
 
 ---
 
-## 部署方式（純靜態網站，可放任何靜態空間）
+## 部署方式（GitHub Pages 自動部署，零 Cloudflare / 零 Neon）
 
-建置完成後的 `apps/web/dist` 為 100% 純靜態檔案，可部署至任何免費靜態託管平台（Cloudflare Pages、GitHub Pages、Vercel、Netlify 等）：
+每次推送至 `main` 分支時，GitHub Actions（`.github/workflows/deploy-pages.yml`）會自動建置並部署至：
+- **線上網址**：`https://terrychow0515.github.io/ledgerflow/`
 
-- **Build Command**: `npm run build`
-- **Output Directory**: `apps/web/dist`
+如需於其他根路徑網域部署，直接執行 `npm run build` 並上傳 `apps/web/dist` 即可。
 
 ### iOS 原生 App（`.ipa`）
 GitHub Actions（`.github/workflows/build-ios-ipa.yml`）會於每次推送至 `main` 時自動編譯未簽署 `.ipa`，可供 SideStore / AltStore / iloader 側載安裝，享完整原生 Face ID 與離線體驗。

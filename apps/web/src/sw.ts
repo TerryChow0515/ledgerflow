@@ -27,7 +27,11 @@ self.addEventListener('fetch', (event) => {
         } finally {
           self.clearTimeout(timer);
         }
-        const cached = await matchPrecache('/index.html');
+        const scopeIndexPath = new URL('index.html', self.registration.scope).pathname;
+        const cached =
+          (await matchPrecache(scopeIndexPath)) ??
+          (await matchPrecache('index.html')) ??
+          (await matchPrecache('/index.html'));
         if (cached) return cached;
         return new Response('離線載入失敗，請恢復連線後重試', { status: 503 });
       })(),
@@ -56,7 +60,7 @@ self.addEventListener('push', (event) => {
   const title = payload.title || '智帳通 LedgerFlow 提醒';
   const body = payload.body || '你有新的帳務待辦事項需要檢視。';
   const tag = payload.tag || 'ledgerflow-push';
-  const url = payload.url || '/';
+  const url = payload.url || self.registration.scope || '/';
 
   const showTask = (async () => {
     try {
@@ -70,10 +74,11 @@ self.addEventListener('push', (event) => {
       // ignore unsupported badge API
     }
 
+    const iconUrl = new URL('icon-192.png', self.registration.scope).href;
     await self.registration.showNotification(title, {
       body,
-      icon: '/icon-192.png',
-      badge: '/icon-192.png',
+      icon: iconUrl,
+      badge: iconUrl,
       tag,
       data: { url },
     });
@@ -85,7 +90,7 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const rawData = event.notification.data as { url?: string } | undefined;
-  const targetUrl = rawData?.url || '/';
+  const targetUrl = rawData?.url || self.registration.scope || '/';
 
   const focusOrOpen = (async () => {
     const windowClients = await self.clients.matchAll({

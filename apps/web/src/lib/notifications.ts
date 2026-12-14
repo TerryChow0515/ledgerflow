@@ -117,7 +117,7 @@ export function notifyPendingSummaryOnce(summary: DashboardSummaryDto): void {
   const title = '智帳通 LedgerFlow 每日提醒';
   const options: NotificationOptions = {
     body: `今日尚有：${parts.join('、')}`,
-    icon: '/icon-192.png',
+    icon: `${import.meta.env.BASE_URL}icon-192.png`,
     tag: `ledgerflow-daily-${todayKey}`,
   };
 

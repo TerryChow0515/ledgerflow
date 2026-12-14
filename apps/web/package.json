@@ -8,7 +8,6 @@
     "build": "tsc --noEmit -p tsconfig.json && vite build",
     "build:native": "tsc --noEmit -p tsconfig.json && vite build --mode native",
     "cap:sync": "npm run build:native && npx cap sync ios",
-    "deploy": "wrangler pages deploy dist --project-name ledgerflow-hk --branch main",
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json"

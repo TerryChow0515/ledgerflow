@@ -465,7 +465,7 @@ export function SettingsPage({
             <p>智帳通 LedgerFlow v3.7 · 零伺服器本機優先版</p>
             <p className="flex items-center justify-center gap-3">
               <a
-                href="/privacy.html"
+                href={`${import.meta.env.BASE_URL}privacy.html`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="underline underline-offset-2"
@@ -474,7 +474,7 @@ export function SettingsPage({
               </a>
               <span>·</span>
               <a
-                href="/terms.html"
+                href={`${import.meta.env.BASE_URL}terms.html`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="underline underline-offset-2"

@@ -7,7 +7,7 @@
 打開 智帳通 App → **設定** → **自動記帳（Apple Pay 捷徑）**，一鍵複製含本機專屬 `token` 的範本網址：
 
 ```text
-https://ledgerflow-hk.pages.dev/?auto=1&token=<你的本機權杖>&merchant=商戶名稱&amount=交易金額&card=卡片名稱
+https://terrychow0515.github.io/ledgerflow/?auto=1&token=<你的本機權杖>&merchant=商戶名稱&amount=交易金額&card=卡片名稱
 ```
 
 - 若外部連結缺少或權杖不符，智帳通不會自動寫入，只會開啟記帳確認視窗保障帳本安全。

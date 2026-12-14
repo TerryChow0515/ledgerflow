@@ -5,10 +5,13 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(({ mode }) => {
   const isNativeBuild = mode === 'native';
+  const rawBase = process.env.VITE_BASE_PATH?.trim() || '/';
+  const normalizedWebBase = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+  const resolvedBase = isNativeBuild ? './' : normalizedWebBase;
 
   return {
-    // 原生 Capacitor App 內嵌靜態檔，使用相對路徑確保 capacitor://localhost 正常載入
-    base: isNativeBuild ? './' : '/',
+    // 原生 Capacitor App 使用相對路徑；GitHub Pages 透過 VITE_BASE_PATH=/ledgerflow/ 自動適配子路徑
+    base: resolvedBase,
     plugins: [
       react(),
       tailwindcss(),
@@ -26,8 +29,8 @@ export default defineConfig(({ mode }) => {
           background_color: '#F2F2F7',
           display: 'standalone',
           orientation: 'portrait',
-          scope: '/',
-          start_url: '/',
+          scope: normalizedWebBase,
+          start_url: normalizedWebBase,
           lang: 'zh-HK',
           icons: [
             {
@@ -60,7 +63,7 @@ export default defineConfig(({ mode }) => {
               name: '一秒記帳',
               short_name: '記帳',
               description: '立即打開計算機快速記帳',
-              url: '/?action=quick-entry',
+              url: `${normalizedWebBase}?action=quick-entry`,
               icons: [
                 {
                   src: 'icon-192.png',
@@ -73,7 +76,7 @@ export default defineConfig(({ mode }) => {
               name: 'AI 財務助手',
               short_name: 'AI 助手',
               description: '開啟粵語 AI 財務助手',
-              url: '/?action=ai-assistant',
+              url: `${normalizedWebBase}?action=ai-assistant`,
               icons: [
                 {
                   src: 'icon-192.png',

@@ -518,6 +518,31 @@ async function driveFetch(url: string, init: RequestInit = {}): Promise<Response
   return res;
 }
 
+async function parseDriveErrorMessage(res: Response, fallback: string): Promise<string> {
+  try {
+    const body = (await res.json()) as {
+      error?: {
+        message?: string;
+        errors?: Array<{ reason?: string; message?: string }>;
+      };
+    };
+    const reason = body.error?.errors?.[0]?.reason ?? '';
+    const msg = body.error?.message ?? '';
+    if (reason === 'accessNotConfigured' || msg.includes('has not been used in project') || msg.includes('disabled')) {
+      return 'Google Drive API 尚未在 Google Cloud 專案啟用（HTTP 403）：請到 Google Cloud「API 和服務 → 資料庫」搜尋並啟用「Google Drive API」，約 1 分鐘後再試。';
+    }
+    if (reason === 'insufficientPermissions' || msg.includes('Insufficient Permission')) {
+      return '缺少 Google Drive 隱藏空間權限（HTTP 403）：請先登出 Google 再重新登入，並於授權畫面勾選允許「存取 Google 雲端硬碟專屬設定資料」。';
+    }
+    if (msg) {
+      return `${fallback} (HTTP ${res.status}：${msg.slice(0, 120)})`;
+    }
+  } catch {
+    // ignore non-JSON error body
+  }
+  return `${fallback} (HTTP ${res.status})`;
+}
+
 async function findDriveFileByName(name: string): Promise<{ id: string; modifiedTime?: string } | null> {
   const q = encodeURIComponent(`name='${name.replace(/'/g, "\\'")}' and trashed=false`);
   // SYNC-04: 依修改時間倒序，防止重複檔名導致不同裝置讀到舊檔
@@ -525,7 +550,7 @@ async function findDriveFileByName(name: string): Promise<{ id: string; modified
     `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&orderBy=modifiedTime%20desc&fields=files(id,name,modifiedTime)&q=${q}`,
   );
   if (!res.ok) {
-    throw new Error(`無法查詢 Google Drive 檔案 (HTTP ${res.status})`);
+    throw new Error(await parseDriveErrorMessage(res, '無法查詢 Google Drive 檔案'));
   }
   const json = (await res.json()) as { files?: Array<{ id: string; modifiedTime?: string }> };
   return json.files?.[0] ?? null;

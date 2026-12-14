@@ -20,6 +20,7 @@ import { FxPortfolioSection } from '../components/analytics/FxPortfolioSection';
 import { FxSummarySection } from '../components/analytics/FxSummarySection';
 import { PdfExportCard } from '../components/analytics/PdfExportCard';
 import { TagStatsSection } from '../components/analytics/TagStatsSection';
+import { TopMerchantsCard } from '../components/analytics/TopMerchantsCard';
 import { displayHkd } from '../lib/privacy';
 
 interface AnalyticsPageProps {
@@ -29,6 +30,7 @@ interface AnalyticsPageProps {
   hideAmounts: boolean;
   onChangeCycleOffset: (nextOffset: number) => void;
   onEditEntry: (entry: JournalEntryDto) => void;
+  onSelectMerchant?: (merchantName: string) => void;
   refreshNonce?: number;
 }
 
@@ -62,6 +64,7 @@ export function AnalyticsPage({
   hideAmounts,
   onChangeCycleOffset,
   onEditEntry,
+  onSelectMerchant,
   refreshNonce = 0,
 }: AnalyticsPageProps) {
   const [viewMode, setViewMode] = useState<'cycle' | 'forecast' | 'annual' | 'details'>('cycle');
@@ -688,7 +691,14 @@ export function AnalyticsPage({
         </div>
       </section>
 
-      {/* 5. Top 5 最大單筆消費（iOS Inset Grouped List） */}
+      {/* 5. v4.1: 本期商戶消費排行（點擊直達帳本搜尋） */}
+      <TopMerchantsCard
+        merchants={analytics.topMerchants}
+        hideAmounts={hideAmounts}
+        onSelectMerchant={onSelectMerchant}
+      />
+
+      {/* 6. Top 5 最大單筆消費（iOS Inset Grouped List） */}
       <section>
         <div className="mb-2 flex items-center justify-between px-1.5">
           <h2 className="text-[13px] font-semibold text-[#6E6E73] dark:text-[#8E8E93]">

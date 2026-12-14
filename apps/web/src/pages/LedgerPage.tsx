@@ -10,6 +10,7 @@ import {
   type TransactionKind,
 } from '@ledgerflow/shared';
 import { AaReceivablesSection } from '../components/AaReceivablesSection';
+import { AssetAllocationBar } from '../components/ledger/AssetAllocationBar';
 import { LedgerAccountsSection } from '../components/ledger/LedgerAccountsSection';
 import { LedgerDialogs, type BatchActionDialog } from '../components/ledger/LedgerDialogs';
 import { LedgerEntryList } from '../components/ledger/LedgerEntryList';
@@ -31,6 +32,8 @@ interface LedgerPageProps {
   onOpenCsvImport?: () => void;
   onRepayCreditCard?: (accountId: string, amountCents: number) => void;
   onShowUndoBanner?: (message: string, onUndo: () => Promise<void>) => void;
+  initialSearchQuery?: string;
+  onInitialSearchConsumed?: () => void;
   onChanged: (scope?: RefreshScope) => void;
 }
 
@@ -66,6 +69,8 @@ export function LedgerPage({
   onOpenCsvImport,
   onRepayCreditCard,
   onShowUndoBanner,
+  initialSearchQuery,
+  onInitialSearchConsumed,
   onChanged,
 }: LedgerPageProps) {
   const [viewMode, setViewMode] = useState<'list' | 'accounts' | 'heatmap'>('list');
@@ -120,6 +125,16 @@ export function LedgerPage({
   const [batchAccountId, setBatchAccountId] = useState('');
   const [batchExcludeBudget, setBatchExcludeBudget] = useState(true);
   const [batchSubmitting, setBatchSubmitting] = useState(false);
+
+  // v4.1: 接收外部（如報表商戶排行）跳轉過來的搜尋關鍵字
+  useEffect(() => {
+    if (!initialSearchQuery) return;
+    setViewMode('list');
+    setSearchInput(initialSearchQuery);
+    setDebouncedQ(initialSearchQuery.trim());
+    setPageOffset(0);
+    onInitialSearchConsumed?.();
+  }, [initialSearchQuery, onInitialSearchConsumed]);
 
   // Debounce search query
   useEffect(() => {
@@ -705,6 +720,12 @@ export function LedgerPage({
                 </p>
               </div>
             </div>
+
+            <AssetAllocationBar
+              assetAccounts={ledger.assetAccounts}
+              creditDebtCents={ledger.creditDebtCents}
+              hideAmounts={hideAmounts}
+            />
           </section>
 
           <LedgerAccountsSection

@@ -10,6 +10,7 @@ import {
   type AnalyticsCategoryComparisonDto,
   type AnalyticsCategorySliceDto,
   type AnalyticsResponseDto,
+  type AnalyticsTopMerchantDto,
   type AnalyticsTrendPointDto,
   type AnnualCategoryRankDto,
   type AnnualCyclePointDto,
@@ -724,6 +725,34 @@ export async function computeLocalAnalytics(
 
   const topExpenses = cycleExpenses.sort((a, b) => b.amountCents - a.amountCents).slice(0, 5);
 
+  // v4.1: 高頻與高消費商戶排行榜（按正規化商戶名稱彙總）
+  const merchantBuckets = new Map<string, { merchantName: string; totalCents: number; txCount: number }>();
+  for (const e of cycleExpenses) {
+    const cleanName = e.merchantName.trim() || '一般消費';
+    const key = normalizeMerchantName(cleanName) || cleanName.toLowerCase();
+    const cur = merchantBuckets.get(key) ?? {
+      merchantName: cleanName,
+      totalCents: 0,
+      txCount: 0,
+    };
+    cur.totalCents += e.amountCents;
+    cur.txCount += 1;
+    merchantBuckets.set(key, cur);
+  }
+  const totalMerchSpend = Array.from(merchantBuckets.values()).reduce(
+    (s, m) => s + m.totalCents,
+    0,
+  );
+  const topMerchants: AnalyticsTopMerchantDto[] = Array.from(merchantBuckets.values())
+    .sort((a, b) => b.totalCents - a.totalCents || b.txCount - a.txCount)
+    .slice(0, 6)
+    .map((m) => ({
+      merchantName: m.merchantName,
+      totalCents: m.totalCents,
+      txCount: m.txCount,
+      sharePct: totalMerchSpend > 0 ? Math.round((m.totalCents / totalMerchSpend) * 100) : 0,
+    }));
+
   return {
     cycleOffset,
     cycleKey: cycle.cycleKey,
@@ -738,6 +767,7 @@ export async function computeLocalAnalytics(
     expenseDeltaPercent,
     categoryBreakdown,
     categoryComparison,
+    topMerchants,
     trend,
     topExpenses,
     tagBreakdown: computeTagBreakdownLocal(vault.entries, cycle.startIso, cycle.endExclusiveIso),

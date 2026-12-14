@@ -15,7 +15,7 @@ interface TagInputProps {
   disabled?: boolean;
 }
 
-const STARTER_SUGGESTIONS = ['旅行', '專案', '聚餐', '報銷'];
+const STARTER_SUGGESTIONS = ['家用', '旅行', '聚餐', '報銷', '自願醫保', '年金', '租金', '捐款'];
 
 export function TagInput({
   tags,

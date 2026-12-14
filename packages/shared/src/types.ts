@@ -307,6 +307,13 @@ export interface AnalyticsCategoryComparisonDto {
   deltaPercent: number | null;
 }
 
+export interface AnalyticsTopMerchantDto {
+  merchantName: string;
+  totalCents: number;
+  txCount: number;
+  sharePct: number;
+}
+
 export interface AnalyticsResponseDto {
   cycleOffset: number;
   cycleKey: string;
@@ -321,6 +328,7 @@ export interface AnalyticsResponseDto {
   expenseDeltaPercent: number | null;
   categoryBreakdown: AnalyticsCategorySliceDto[];
   categoryComparison?: AnalyticsCategoryComparisonDto[];
+  topMerchants?: AnalyticsTopMerchantDto[];
   trend: AnalyticsTrendPointDto[];
   topExpenses: JournalEntryDto[];
   tagBreakdown?: TagBreakdownDto[];

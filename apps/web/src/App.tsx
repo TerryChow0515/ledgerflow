@@ -157,6 +157,7 @@ export function App() {
   const [settingsSubViewReq, setSettingsSubViewReq] = useState<SettingsSubView | undefined>(
     undefined,
   );
+  const [ledgerSearchReq, setLedgerSearchReq] = useState<string | undefined>(undefined);
   const [shortcutToast, setShortcutToast] = useState<string | null>(null);
   const [undoBanner, setUndoBanner] = useState<{
     message: string;
@@ -954,6 +955,10 @@ export function App() {
                 refreshNonce={analyticsRefreshNonce}
                 onChangeCycleOffset={handleChangeAnalyticsOffset}
                 onEditEntry={handleOpenEditEntry}
+                onSelectMerchant={(merchantName) => {
+                  setLedgerSearchReq(merchantName);
+                  setActiveTab('ledger');
+                }}
               />
             )}
 
@@ -983,6 +988,8 @@ export function App() {
                 onOpenCsvImport={() => setCsvImportOpen(true)}
                 onRepayCreditCard={handleRepayCreditCard}
                 onShowUndoBanner={showUndoBanner}
+                initialSearchQuery={ledgerSearchReq}
+                onInitialSearchConsumed={() => setLedgerSearchReq(undefined)}
                 onChanged={(scope = 'transactions') => void refreshCore(scope)}
               />
             )}

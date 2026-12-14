@@ -1233,5 +1233,34 @@ describe('v3.0 Local-First Double-Entry Vault Engine', () => {
     expect(health.status).toBe('healthy');
     expect(health.unbalancedEntriesCount).toBe(0);
     expect(health.balanceDriftAccountsCount).toBe(0);
+
+    // 4. v4.1 高頻商戶消費排行榜彙總（合併同名商戶並計算佔比）
+    await localCreateManualTransaction({
+      txKind: 'expense',
+      merchantName: '譚仔三哥',
+      amountCents: 6_800,
+      accountId: bank.id,
+      expenseAccountId: food.id,
+      occurredAt: '2026-06-10T13:00:00+08:00',
+      originalCurrency: 'HKD',
+      fxRate: 1,
+      excludeFromBudget: false,
+      isRecurring: false,
+    });
+    await localCreateManualTransaction({
+      txKind: 'expense',
+      merchantName: '譚仔三哥',
+      amountCents: 7_200,
+      accountId: bank.id,
+      expenseAccountId: food.id,
+      occurredAt: '2026-06-12T13:00:00+08:00',
+      originalCurrency: 'HKD',
+      fxRate: 1,
+      excludeFromBudget: false,
+      isRecurring: false,
+    });
+    const anaV41 = await computeLocalAnalytics(0, new Date('2026-06-15T12:00:00+08:00'));
+    const tamjai = anaV41.topMerchants?.find((m) => m.merchantName === '譚仔三哥');
+    expect(tamjai).toMatchObject({ totalCents: 14_000, txCount: 2, sharePct: 100 });
   });
 });

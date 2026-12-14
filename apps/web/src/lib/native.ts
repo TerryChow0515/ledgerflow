@@ -29,6 +29,51 @@ export function getNativePlatform(): NativePlatform {
   return 'web';
 }
 
+/**
+ * 敏感字串（如 AI API Key）的原生安全儲存：iOS 使用 Keychain、Android 使用 Keystore 加密，
+ * 不會進入 UserDefaults / localStorage。僅在原生 App 可用。
+ */
+const NATIVE_SECRET_SERVER_PREFIX = 'hk.ledgerflow.app.secret.';
+
+export const nativeSecrets = {
+  isAvailable(): boolean {
+    return isNativeApp();
+  },
+
+  async get(name: string): Promise<string | null> {
+    if (!isNativeApp()) return null;
+    try {
+      const res = await NativeBiometric.getCredentials({ server: `${NATIVE_SECRET_SERVER_PREFIX}${name}` });
+      return res.password || null;
+    } catch {
+      return null;
+    }
+  },
+
+  async set(name: string, value: string): Promise<boolean> {
+    if (!isNativeApp()) return false;
+    try {
+      await NativeBiometric.setCredentials({
+        username: name,
+        password: value,
+        server: `${NATIVE_SECRET_SERVER_PREFIX}${name}`,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
+  async remove(name: string): Promise<void> {
+    if (!isNativeApp()) return;
+    try {
+      await NativeBiometric.deleteCredentials({ server: `${NATIVE_SECRET_SERVER_PREFIX}${name}` });
+    } catch {
+      // 不存在時忽略
+    }
+  },
+};
+
 export const nativePrefs = {
   async get(key: string): Promise<string | null> {
     if (isNativeApp()) {

@@ -10,6 +10,7 @@ import {
 } from '../src/lib/hk-card-rewards';
 import {
   localBatchTransactions,
+  localBatchUpdateMarketValues,
   localCreateAccount,
   localCreateManualTransaction,
   localCreateSinkingFund,
@@ -53,6 +54,8 @@ import {
   switchActiveLedger,
 } from '../src/lib/local-engine/vault-store';
 import { parseHkBankStatementLines } from '../src/lib/pdf-statement';
+import { buildCardRewardsExport, parseCardRewardsExport, planCardRewardsImport } from '../src/lib/card-rewards-io';
+import { buildMonthlyPdfReportData } from '../src/lib/monthly-pdf-report';
 import {
   processShortcutAutoEntryUrl,
   resolveShortcutAutoEntryUrl,
@@ -871,5 +874,142 @@ describe('v3.0 Local-First Double-Entry Vault Engine', () => {
     expect(byForeign.totalCount).toBe(1);
     expect(byForeign.entries[0]?.merchantName).toBe('Donki 東京');
     expect(byForeign.filteredSummary?.expenseCents).toBe(51_000);
+  });
+
+  it('v3.8 features: atomic batch market value update, card reward JSON round-trip with name matching, and monthly PDF report data', async () => {
+    const led0 = await fetchLocalLedger();
+    const bank = led0.assetAccounts.find((a) => a.name === '銀行戶口')!;
+    const food = led0.expenseAccounts.find((a) => a.name === '餐飲')!;
+    const rev = led0.revenueAccounts[0]!;
+
+    await localCreateManualTransaction({
+      txKind: 'income',
+      merchantName: '月薪',
+      amountCents: 3_000_000,
+      accountId: bank.id,
+      revenueAccountId: rev.id,
+      originalCurrency: 'HKD',
+      fxRate: 1,
+      excludeFromBudget: false,
+      isRecurring: false,
+    });
+    await localCreateManualTransaction({
+      txKind: 'expense',
+      merchantName: '大餐',
+      amountCents: 120_000,
+      accountId: bank.id,
+      expenseAccountId: food.id,
+      originalCurrency: 'HKD',
+      fxRate: 1,
+      excludeFromBudget: false,
+      isRecurring: false,
+    });
+
+    // 1. 批量更新市值：兩個戶口一次過寫入調整分錄，流動資產不受影響
+    const etf = await localCreateAccount({
+      name: '美股 ETF',
+      kind: 'asset',
+      subType: 'investment',
+      currency: 'HKD',
+      icon: '📈',
+      initialBalanceCents: 1_000_000,
+    });
+    const mpf = await localCreateAccount({
+      name: '強積金',
+      kind: 'asset',
+      subType: 'mpf',
+      currency: 'HKD',
+      icon: '🏦',
+      initialBalanceCents: 2_000_000,
+    });
+    const before = await computeLocalDashboardSummary();
+    const batch = await localBatchUpdateMarketValues([
+      { accountId: etf.account.id, marketValueCents: 1_150_000 },
+      { accountId: mpf.account.id, marketValueCents: 1_900_000 },
+    ]);
+    expect(batch).toEqual({ updatedCount: 2, unchangedCount: 0, totalDiffCents: 50_000 });
+    const after = await computeLocalDashboardSummary();
+    expect(after.safeToSpend.nonLiquidAssetsCents).toBe(
+      (before.safeToSpend.nonLiquidAssetsCents ?? 0) + 50_000,
+    );
+    expect(after.safeToSpend.liquidAssetsCents).toBe(before.safeToSpend.liquidAssetsCents);
+
+    // 任何一項驗證失敗則全部不套用（銀行戶口不是投資戶口）
+    await expect(
+      localBatchUpdateMarketValues([
+        { accountId: etf.account.id, marketValueCents: 5_000_000 },
+        { accountId: bank.id, marketValueCents: 1 },
+      ]),
+    ).rejects.toThrow();
+    const unchanged = (await loadVault()).accounts.find((a) => a.id === etf.account.id)!;
+    expect(unchanged.balanceCents).toBe(1_150_000);
+    await expect(
+      localBatchUpdateMarketValues([{ accountId: etf.account.id, marketValueCents: -1 }]),
+    ).rejects.toThrow();
+    expect(await localBatchUpdateMarketValues([{ accountId: etf.account.id, marketValueCents: 1_150_000 }])).toEqual({
+      updatedCount: 0,
+      unchangedCount: 1,
+      totalDiffCents: 0,
+    });
+
+    // 2. 信用卡回贈規則 JSON：同帳本以 ID 配對，改卡名／換帳本以名稱配對，未知卡略過
+    const card = await localCreateAccount({
+      name: 'HSBC Red 信用卡',
+      kind: 'liability',
+      subType: 'credit_card',
+      currency: 'HKD',
+      icon: '💳',
+      initialBalanceCents: 0,
+      paymentDueDay: 20,
+    });
+    await localSetCardRewardRule(card.account.id, {
+      baseRateBps: 40,
+      categoryRatesBps: { [food.id]: 400 },
+      monthlyRewardCapCents: 4_000,
+      note: '測試',
+    });
+    const vault = await loadVault();
+    const exported = JSON.parse(JSON.stringify(buildCardRewardsExport(vault))) as unknown;
+    const parsed = parseCardRewardsExport(exported);
+    expect(parsed.cards).toHaveLength(1);
+    expect(parsed.cards[0]!.categoryRatesBps).toEqual({ 餐飲: 400 });
+
+    const planSame = planCardRewardsImport(vault, parsed);
+    expect(planSame.items[0]).toMatchObject({ matchedAccountId: card.account.id, matchedBy: 'id' });
+    expect(planSame.items[0]!.config.categoryRatesBps).toEqual({ [food.id]: 400 });
+
+    const otherLedger = {
+      ...vault,
+      accounts: vault.accounts.map((a) => (a.id === card.account.id ? { ...a, id: 'other-card-id' } : a)),
+    };
+    const planByName = planCardRewardsImport(otherLedger, parsed);
+    expect(planByName.items[0]).toMatchObject({ matchedAccountId: 'other-card-id', matchedBy: 'name' });
+
+    const planMissing = planCardRewardsImport(
+      { ...vault, accounts: vault.accounts.filter((a) => a.id !== card.account.id) },
+      parsed,
+    );
+    expect(planMissing).toMatchObject({ applicableCount: 0, skippedCount: 1 });
+
+    expect(() => parseCardRewardsExport({ format: 'other', version: 1, cards: [] })).toThrow();
+    expect(() =>
+      parseCardRewardsExport({
+        format: 'ledgerflow-card-rewards',
+        version: 1,
+        cards: [{ cardName: 'X', baseRateBps: 999_999, categoryRatesBps: {} }],
+      }),
+    ).toThrow();
+
+    // 3. 月度 PDF 報告資料
+    const report = await buildMonthlyPdfReportData(0);
+    expect(report.incomeCents).toBe(3_000_000);
+    expect(report.expenseCents).toBe(120_000);
+    expect(report.netCents).toBe(2_880_000);
+    expect(report.savingsRatePct).toBe(96);
+    expect(report.trend).toHaveLength(6);
+    expect(report.categories[0]).toMatchObject({ expenseAccountName: '餐飲', spentCents: 120_000 });
+    expect(report.holdings.map((h) => h.name).sort()).toEqual(['強積金', '美股 ETF']);
+    expect(report.largeTransactions[0]).toMatchObject({ merchant: '大餐', amountCents: 120_000 });
+    expect(report.netWorth.nonLiquidCents).toBe(3_050_000);
   });
 });

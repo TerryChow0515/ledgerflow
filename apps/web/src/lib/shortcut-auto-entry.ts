@@ -32,7 +32,7 @@ function generateRandomToken(): string {
       .map((b) => b.toString(16).padStart(2, '0'))
       .join('');
   }
-  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+  throw new Error('此環境不支援安全隨機數，無法產生捷徑權杖');
 }
 
 /**

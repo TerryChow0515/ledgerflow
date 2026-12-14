@@ -19,9 +19,28 @@ import {
   type LedgerBookMeta,
   type LedgerVaultData,
 } from './local-engine/vault-store';
+import {
+  E2EE_MIN_PASSPHRASE_LENGTH,
+  clearStoredE2eeKey,
+  createE2eeCloudMeta,
+  decryptReceiptBytes,
+  decryptText,
+  encryptReceiptBytes,
+  encryptText,
+  isE2eeEnvelope,
+  isEncryptedReceiptBytes,
+  loadStoredE2eeKey,
+  parseE2eeCloudMeta,
+  storeE2eeKey,
+  unlockWithPassphrase,
+  type E2eeCloudMeta,
+} from './drive-e2ee';
+import { isLocalDataUnlocked } from './local-crypto';
 
 const GOOGLE_SCOPES = 'openid email profile https://www.googleapis.com/auth/drive.appdata';
 const LEDGERS_MANIFEST_FILENAME = 'ledgerflow-ledgers-manifest-v3.json';
+const E2EE_META_FILENAME = 'ledgerflow-e2ee-meta-v1.json';
+const E2EE_LOCKED = 'E2EE_LOCKED';
 const RECEIPT_DRIVE_PREFIX = 'lf_rcpt__';
 
 const PROFILE_STORAGE_KEY = 'ledgerflow-google-profile-v3';
@@ -44,7 +63,10 @@ export type DriveSyncStatus =
   | 'synced'
   | 'offline'
   | 'needs_reauth'
+  | 'needs_passphrase'
   | 'error';
+
+export type DriveE2eeState = 'off' | 'locked' | 'unlocked';
 
 export interface DriveSyncSnapshot {
   status: DriveSyncStatus;
@@ -52,6 +74,7 @@ export interface DriveSyncSnapshot {
   lastSyncedAt: string | null;
   lastError: string | null;
   hasUnsyncedChanges: boolean;
+  e2ee: DriveE2eeState;
 }
 
 interface PerLedgerSyncMeta {
@@ -96,6 +119,10 @@ let syncInFlight: Promise<DriveSyncSnapshot> | null = null;
 let debounceTimer: number | null = null;
 let gsiScriptPromise: Promise<void> | null = null;
 let initialized = false;
+let e2eeKey: CryptoKey | null = null;
+let e2eeKeySalt: string | null = null;
+let e2eeCloudMeta: E2eeCloudMeta | null = null;
+let e2eeStateChecked = false;
 
 const listeners = new Set<(snap: DriveSyncSnapshot) => void>();
 const cloudPullListeners = new Set<() => void>();
@@ -166,6 +193,11 @@ export async function setGuestModeChosen(chosen: boolean): Promise<void> {
   }
 }
 
+function getE2eeState(): DriveE2eeState {
+  if (e2eeCloudMeta) return e2eeKey ? 'unlocked' : 'locked';
+  return e2eeKey ? 'unlocked' : 'off';
+}
+
 export function getDriveSyncSnapshot(): DriveSyncSnapshot {
   const meta = getActiveLedgerMetaRecord();
   return {
@@ -174,6 +206,7 @@ export function getDriveSyncSnapshot(): DriveSyncSnapshot {
     lastSyncedAt: meta.lastSyncedAt,
     lastError,
     hasUnsyncedChanges,
+    e2ee: getE2eeState(),
   };
 }
 
@@ -337,6 +370,39 @@ async function fetchGoogleProfile(token: string): Promise<GoogleUserProfile> {
   };
 }
 
+/** 重新授權後核對 Google 帳戶 sub，避免換帳號後把帳本同步到另一個 Google 帳戶 */
+async function assertTokenBelongsToCachedUser(token: string): Promise<void> {
+  if (!cachedUser) return;
+  const profile = await fetchGoogleProfile(token);
+  if (profile.sub !== cachedUser.sub) {
+    accessToken = null;
+    tokenExpiresAtMs = 0;
+    throw new Error(`授權的 Google 帳戶（${profile.email}）與目前登入帳戶不同，請先登出再用新帳戶登入`);
+  }
+}
+
+function isPlausibleCloudVault(value: unknown): value is LedgerVaultData {
+  if (!value || typeof value !== 'object') return false;
+  const v = value as Record<string, unknown>;
+  const arrayKeys = [
+    'accounts',
+    'envelopes',
+    'merchantRules',
+    'recurringRules',
+    'quickTemplates',
+    'sinkingFunds',
+    'sinkingFundEvents',
+    'aaReceivables',
+    'entries',
+  ];
+  if (!arrayKeys.every((k) => Array.isArray(v[k]))) return false;
+  if (typeof v.revision !== 'number' || !Number.isFinite(v.revision)) return false;
+  if (typeof v.updatedAt !== 'string') return false;
+  if (!v.budgetSettings || typeof v.budgetSettings !== 'object') return false;
+  if (!v.dedupeKeys || typeof v.dedupeKeys !== 'object' || Array.isArray(v.dedupeKeys)) return false;
+  return true;
+}
+
 async function persistSyncMetaMap(): Promise<void> {
   await nativePrefs.set(SYNC_META_MAP_KEY, JSON.stringify(syncMetaByLedger));
 }
@@ -377,6 +443,12 @@ export async function initGoogleDriveSync(): Promise<DriveSyncSnapshot> {
     } catch {
       // ignore
     }
+  }
+
+  const storedE2ee = await loadStoredE2eeKey();
+  if (storedE2ee) {
+    e2eeKey = storedE2ee.key;
+    e2eeKeySalt = storedE2ee.salt;
   }
 
   // 依據持久化的 per-ledger lastSyncedRevision 計算重整後是否仍有未同步異動（SYNC-02）
@@ -444,6 +516,10 @@ export async function initGoogleDriveSync(): Promise<DriveSyncSnapshot> {
       emitStatus();
       return;
     }
+    if (currentStatus === 'needs_passphrase') {
+      emitStatus();
+      return;
+    }
     if (debounceTimer !== null) window.clearTimeout(debounceTimer);
     debounceTimer = window.setTimeout(() => {
       debounceTimer = null;
@@ -491,6 +567,10 @@ export async function signOutGoogleDrive(): Promise<void> {
   accessToken = null;
   tokenExpiresAtMs = 0;
   cachedUser = null;
+  e2eeKey = null;
+  e2eeKeySalt = null;
+  e2eeCloudMeta = null;
+  e2eeStateChecked = false;
   syncMetaByLedger = {};
   lastError = null;
   hasUnsyncedChanges = false;
@@ -499,6 +579,7 @@ export async function signOutGoogleDrive(): Promise<void> {
     nativePrefs.remove(PROFILE_STORAGE_KEY),
     nativePrefs.remove(SYNC_META_MAP_KEY),
     nativePrefs.remove(LEGACY_SYNC_META_KEY),
+    clearStoredE2eeKey(),
   ]);
   emitStatus();
 }
@@ -574,11 +655,267 @@ export async function deleteReceiptFromGoogleDrive(receiptKey: string): Promise<
   await deleteDriveFileByName(driveName);
 }
 
+function driveMediaUrl(fileId: string): string {
+  return `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`;
+}
+
+async function fetchE2eeCloudMeta(): Promise<{ id: string; meta: E2eeCloudMeta } | null> {
+  const file = await findDriveFileByName(E2EE_META_FILENAME);
+  if (!file) return null;
+  const res = await driveFetch(driveMediaUrl(file.id));
+  if (!res.ok) throw new Error(await parseDriveErrorMessage(res, '無法讀取雲端加密設定'));
+  const meta = parseE2eeCloudMeta(await res.json().catch(() => null));
+  if (!meta) throw new Error('雲端加密設定檔損毀或格式不符，已停止同步以保護資料');
+  return { id: file.id, meta };
+}
+
+/** 每次同步前以雲端 meta 為準，校正本機加密狀態；已啟用但本機無金鑰時拋出 E2EE_LOCKED */
+async function refreshE2eeState(): Promise<void> {
+  const found = await fetchE2eeCloudMeta();
+  e2eeStateChecked = true;
+  e2eeCloudMeta = found?.meta ?? null;
+  if (!found) {
+    if (e2eeKey) {
+      e2eeKey = null;
+      e2eeKeySalt = null;
+      await clearStoredE2eeKey();
+    }
+    return;
+  }
+  if (e2eeKey && e2eeKeySalt !== found.meta.salt) {
+    e2eeKey = null;
+    e2eeKeySalt = null;
+    await clearStoredE2eeKey();
+  }
+  if (!e2eeKey) throw new Error(E2EE_LOCKED);
+}
+
+async function encodeJsonForDrive(filename: string, jsonText: string): Promise<string> {
+  if (!e2eeCloudMeta || filename === E2EE_META_FILENAME) return jsonText;
+  if (!e2eeKey) throw new Error(E2EE_LOCKED);
+  return JSON.stringify(await encryptText(e2eeKey, jsonText, filename));
+}
+
+/** 解析雲端 JSON；密文需以同步密碼金鑰解密，啟用強制加密後拒絕明文以防降級 */
+async function decodeJsonFromDrive<T>(filename: string, rawText: string): Promise<T | null> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    return null;
+  }
+  if (isE2eeEnvelope(parsed)) {
+    if (!e2eeKey) throw new Error(E2EE_LOCKED);
+    try {
+      return JSON.parse(await decryptText(e2eeKey, parsed, filename)) as T;
+    } catch {
+      throw new Error('雲端檔案解密失敗：同步密碼不符或檔案已被竄改，已停止同步以保護資料');
+    }
+  }
+  if (e2eeCloudMeta?.enforced) {
+    throw new Error('雲端檔案未加密，已拒絕讀取（可能被竄改）');
+  }
+  return parsed as T;
+}
+
+async function ensureTokenForE2ee(): Promise<void> {
+  if (!cachedUser) throw new Error('請先登入 Google 才能設定同步加密');
+  if (hasValidToken()) return;
+  let token: string;
+  try {
+    token = await requestGoogleAccessToken('');
+  } catch {
+    token = await requestGoogleAccessToken('select_account');
+  }
+  await assertTokenBelongsToCachedUser(token);
+}
+
+async function listAllDriveFiles(): Promise<Array<{ id: string; name: string; mimeType?: string }>> {
+  const files: Array<{ id: string; name: string; mimeType?: string }> = [];
+  let pageToken: string | undefined;
+  do {
+    const res = await driveFetch(
+      'https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&pageSize=1000&fields=nextPageToken,files(id,name,mimeType)' +
+        (pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''),
+    );
+    if (!res.ok) throw new Error(await parseDriveErrorMessage(res, '無法列出 Google Drive 檔案'));
+    const json = (await res.json()) as {
+      nextPageToken?: string;
+      files?: Array<{ id: string; name: string; mimeType?: string }>;
+    };
+    files.push(...(json.files ?? []));
+    pageToken = json.nextPageToken;
+  } while (pageToken);
+  return files;
+}
+
+async function patchDriveFileContent(fileId: string, body: string | Uint8Array, contentType: string): Promise<void> {
+  const res = await driveFetch(
+    `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(fileId)}?uploadType=media`,
+    { method: 'PATCH', headers: { 'Content-Type': contentType }, body: body as BodyInit },
+  );
+  if (!res.ok) throw new Error(`更新 Google Drive 檔案失敗 (HTTP ${res.status})`);
+}
+
+/** 將雲端既有檔案整批加密（encrypt）或還原為明文（decrypt）；回傳失敗檔案數 */
+async function migrateDriveFiles(mode: 'encrypt' | 'decrypt'): Promise<number> {
+  if (!e2eeKey) throw new Error(E2EE_LOCKED);
+  const key = e2eeKey;
+  const files = await listAllDriveFiles();
+  let failed = 0;
+  for (const f of files) {
+    if (f.name === E2EE_META_FILENAME) continue;
+    try {
+      const res = await driveFetch(driveMediaUrl(f.id));
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      if (f.name.startsWith(RECEIPT_DRIVE_PREFIX)) {
+        const encrypted = isEncryptedReceiptBytes(bytes);
+        if (mode === 'encrypt' && !encrypted) {
+          const sealed = await encryptReceiptBytes(key, bytes, f.mimeType || 'image/jpeg', f.name);
+          await patchDriveFileContent(f.id, sealed, 'application/octet-stream');
+        } else if (mode === 'decrypt' && encrypted) {
+          const { data, contentType } = await decryptReceiptBytes(key, bytes, f.name);
+          await patchDriveFileContent(f.id, data, contentType);
+        }
+        continue;
+      }
+      const text = new TextDecoder().decode(bytes);
+      const encrypted = isE2eeEnvelope(JSON.parse(text));
+      if (mode === 'encrypt' && !encrypted) {
+        const sealed = await encryptText(key, text, f.name);
+        await patchDriveFileContent(f.id, JSON.stringify(sealed), 'application/json; charset=UTF-8');
+      } else if (mode === 'decrypt' && encrypted) {
+        const plain = await decryptText(key, JSON.parse(text), f.name);
+        await patchDriveFileContent(f.id, plain, 'application/json; charset=UTF-8');
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message === 'GOOGLE_TOKEN_EXPIRED') throw err;
+      failed += 1;
+    }
+  }
+  return failed;
+}
+
+async function waitForSyncIdle(): Promise<void> {
+  if (debounceTimer !== null) {
+    window.clearTimeout(debounceTimer);
+    debounceTimer = null;
+  }
+  if (syncInFlight) await syncInFlight.catch(() => undefined);
+}
+
+export interface DriveE2eeResult {
+  /** 無法完成加密／還原的雲端檔案數（0 代表全部成功） */
+  failedFiles: number;
+}
+
+export async function enableDriveE2ee(passphrase: string): Promise<DriveE2eeResult> {
+  if (passphrase.length < E2EE_MIN_PASSPHRASE_LENGTH) {
+    throw new Error(`同步密碼至少需要 ${E2EE_MIN_PASSPHRASE_LENGTH} 個字元`);
+  }
+  await waitForSyncIdle();
+  await ensureTokenForE2ee();
+  if (await fetchE2eeCloudMeta()) {
+    throw new Error('雲端已啟用同步加密，請改用「解鎖」並輸入原有同步密碼');
+  }
+
+  const { meta, key } = await createE2eeCloudMeta(passphrase);
+  const metaFileId = await uploadJsonFileToDrive(E2EE_META_FILENAME, JSON.stringify(meta), null);
+  e2eeKey = key;
+  e2eeKeySalt = meta.salt;
+  e2eeCloudMeta = meta;
+  e2eeStateChecked = true;
+  await storeE2eeKey(key, meta.salt);
+
+  const failedFiles = await migrateDriveFiles('encrypt');
+  if (failedFiles === 0) {
+    const enforcedMeta = { ...meta, enforced: true };
+    await uploadJsonFileToDrive(E2EE_META_FILENAME, JSON.stringify(enforcedMeta), metaFileId);
+    e2eeCloudMeta = enforcedMeta;
+  }
+  emitStatus();
+  await syncWithGoogleDrive();
+  return { failedFiles };
+}
+
+export async function unlockDriveE2ee(passphrase: string): Promise<void> {
+  await waitForSyncIdle();
+  await ensureTokenForE2ee();
+  const found = await fetchE2eeCloudMeta();
+  if (!found) throw new Error('雲端尚未啟用同步加密');
+  const key = await unlockWithPassphrase(passphrase, found.meta);
+  if (!key) throw new Error('同步密碼不正確');
+  e2eeKey = key;
+  e2eeKeySalt = found.meta.salt;
+  e2eeCloudMeta = found.meta;
+  e2eeStateChecked = true;
+  await storeE2eeKey(key, found.meta.salt);
+  if (currentStatus === 'needs_passphrase') currentStatus = 'needs_reauth';
+  emitStatus();
+  await syncWithGoogleDrive();
+}
+
+export async function disableDriveE2ee(): Promise<void> {
+  await waitForSyncIdle();
+  await ensureTokenForE2ee();
+  if (!e2eeKey || !e2eeCloudMeta) throw new Error('請先解鎖同步加密');
+  const failedFiles = await migrateDriveFiles('decrypt');
+  if (failedFiles > 0) {
+    throw new Error(`有 ${failedFiles} 個雲端檔案無法還原為明文，已保留加密狀態，請稍後重試`);
+  }
+  const metaFile = await findDriveFileByName(E2EE_META_FILENAME);
+  if (metaFile) {
+    const delRes = await driveFetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(metaFile.id)}`,
+      { method: 'DELETE' },
+    );
+    if (!delRes.ok && delRes.status !== 404) {
+      throw new Error(await parseDriveErrorMessage(delRes, '移除雲端加密設定失敗'));
+    }
+  }
+  e2eeKey = null;
+  e2eeKeySalt = null;
+  e2eeCloudMeta = null;
+  await clearStoredE2eeKey();
+  emitStatus();
+  await syncWithGoogleDrive();
+}
+
+/** 忘記同步密碼時使用：清空雲端所有 LedgerFlow 檔案，之後以本機資料重新上傳（其他裝置尚未同步的資料會遺失） */
+export async function resetDriveCloudData(): Promise<void> {
+  await waitForSyncIdle();
+  await ensureTokenForE2ee();
+  const files = await listAllDriveFiles();
+  for (const f of files) {
+    const res = await driveFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(f.id)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok && res.status !== 404) {
+      throw new Error(await parseDriveErrorMessage(res, '清空雲端資料失敗'));
+    }
+  }
+  e2eeKey = null;
+  e2eeKeySalt = null;
+  e2eeCloudMeta = null;
+  await clearStoredE2eeKey();
+  for (const rec of await listAllLocalReceipts()) {
+    if (rec.driveFileId) await putLocalReceipt({ ...rec, driveFileId: null });
+  }
+  syncMetaByLedger = {};
+  await persistSyncMetaMap();
+  if (currentStatus === 'needs_passphrase') currentStatus = 'needs_reauth';
+  hasUnsyncedChanges = true;
+  emitStatus();
+  await syncWithGoogleDrive();
+}
+
 async function uploadJsonFileToDrive(
   filename: string,
-  jsonText: string,
+  plainJsonText: string,
   existingFileId: string | null,
 ): Promise<string> {
+  const jsonText = await encodeJsonForDrive(filename, plainJsonText);
   if (existingFileId) {
     const res = await driveFetch(
       `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(existingFileId)}?uploadType=media`,
@@ -630,11 +967,12 @@ async function syncLedgersManifestToDrive(): Promise<void> {
     const cloudManifestFile = await findDriveFileByName(LEDGERS_MANIFEST_FILENAME);
     let cloudLedgers: LedgerBookMeta[] = [];
     if (cloudManifestFile) {
-      const res = await driveFetch(
-        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(cloudManifestFile.id)}?alt=media`,
-      );
+      const res = await driveFetch(driveMediaUrl(cloudManifestFile.id));
       if (res.ok) {
-        const parsed = (await res.json().catch(() => null)) as { ledgers?: LedgerBookMeta[] } | null;
+        const parsed = await decodeJsonFromDrive<{ ledgers?: LedgerBookMeta[] }>(
+          LEDGERS_MANIFEST_FILENAME,
+          await res.text(),
+        );
         if (Array.isArray(parsed?.ledgers)) cloudLedgers = parsed.ledgers;
       }
     }
@@ -726,18 +1064,25 @@ async function syncPendingReceiptsToDrive(): Promise<void> {
         await putLocalReceipt({ ...rec, driveFileId: existing.id });
         continue;
       }
+      const blobBuf = new Uint8Array(await rec.blob.arrayBuffer());
+      if (e2eeCloudMeta && !e2eeKey) throw new Error(E2EE_LOCKED);
+      const sealed =
+        e2eeCloudMeta && e2eeKey
+          ? await encryptReceiptBytes(e2eeKey, blobBuf, rec.contentType, driveName)
+          : null;
+      const uploadBytes = sealed ?? blobBuf;
+      const uploadType = sealed ? 'application/octet-stream' : rec.contentType;
       const boundary = `lf_rcpt_${Date.now()}`;
       const metaPart = new TextEncoder().encode(
         `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n` +
-          `${JSON.stringify({ name: driveName, parents: ['appDataFolder'], mimeType: rec.contentType })}\r\n` +
-          `--${boundary}\r\nContent-Type: ${rec.contentType}\r\n\r\n`,
+          `${JSON.stringify({ name: driveName, parents: ['appDataFolder'], mimeType: uploadType })}\r\n` +
+          `--${boundary}\r\nContent-Type: ${uploadType}\r\n\r\n`,
       );
       const endPart = new TextEncoder().encode(`\r\n--${boundary}--`);
-      const blobBuf = new Uint8Array(await rec.blob.arrayBuffer());
-      const combined = new Uint8Array(metaPart.byteLength + blobBuf.byteLength + endPart.byteLength);
+      const combined = new Uint8Array(metaPart.byteLength + uploadBytes.byteLength + endPart.byteLength);
       combined.set(metaPart, 0);
-      combined.set(blobBuf, metaPart.byteLength);
-      combined.set(endPart, metaPart.byteLength + blobBuf.byteLength);
+      combined.set(uploadBytes, metaPart.byteLength);
+      combined.set(endPart, metaPart.byteLength + uploadBytes.byteLength);
 
       const res = await driveFetch(
         'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',
@@ -763,14 +1108,24 @@ export async function downloadReceiptFromGoogleDrive(receiptKey: string): Promis
   if (!hasValidToken()) return null;
 
   try {
+    if (!e2eeStateChecked) {
+      await refreshE2eeState().catch(() => undefined);
+    }
     const driveName = `${RECEIPT_DRIVE_PREFIX}${receiptKey.replace(/\//g, '__')}`;
     const found = await findDriveFileByName(driveName);
     if (!found) return null;
-    const res = await driveFetch(
-      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(found.id)}?alt=media`,
-    );
+    const res = await driveFetch(driveMediaUrl(found.id));
     if (!res.ok) return null;
-    const blob = await res.blob();
+    let blob: Blob;
+    const raw = new Uint8Array(await res.arrayBuffer());
+    if (isEncryptedReceiptBytes(raw)) {
+      if (!e2eeKey) return null;
+      const { data, contentType } = await decryptReceiptBytes(e2eeKey, raw, driveName);
+      blob = new Blob([data as BlobPart], { type: contentType });
+    } else {
+      if (e2eeCloudMeta?.enforced) return null;
+      blob = new Blob([raw as BlobPart], { type: res.headers.get('Content-Type') || 'image/jpeg' });
+    }
     await putLocalReceipt({
       receiptKey,
       blob,
@@ -798,6 +1153,11 @@ export async function syncWithGoogleDrive(options?: {
       return getDriveSyncSnapshot();
     }
 
+    // 本機資料已加密且尚未解鎖時無法讀寫帳本，待解鎖後再同步
+    if (!isLocalDataUnlocked()) {
+      return getDriveSyncSnapshot();
+    }
+
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       currentStatus = 'offline';
       emitStatus();
@@ -806,11 +1166,13 @@ export async function syncWithGoogleDrive(options?: {
 
     if (!hasValidToken()) {
       if (options?.interactive) {
+        let token: string;
         try {
-          await requestGoogleAccessToken('');
+          token = await requestGoogleAccessToken('');
         } catch {
-          await requestGoogleAccessToken('select_account');
+          token = await requestGoogleAccessToken('select_account');
         }
+        await assertTokenBelongsToCachedUser(token);
       } else {
         currentStatus = 'needs_reauth';
         emitStatus();
@@ -826,6 +1188,7 @@ export async function syncWithGoogleDrive(options?: {
     const targetFilename = getActiveDriveVaultFilename();
 
     try {
+      await refreshE2eeState();
       const localVault = await loadVault();
       const meta = getActiveLedgerMetaRecord();
       const localHasChanges = localVault.revision > meta.lastSyncedRevision;
@@ -833,12 +1196,10 @@ export async function syncWithGoogleDrive(options?: {
       const driveFileId = cloudFile?.id ?? meta.driveFileId;
 
       if (cloudFile) {
-        const dlRes = await driveFetch(
-          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(cloudFile.id)}?alt=media`,
-        );
+        const dlRes = await driveFetch(driveMediaUrl(cloudFile.id));
         if (dlRes.ok) {
-          const cloudVault = (await dlRes.json().catch(() => null)) as LedgerVaultData | null;
-          if (cloudVault && Array.isArray(cloudVault.accounts)) {
+          const cloudVault = await decodeJsonFromDrive<LedgerVaultData>(targetFilename, await dlRes.text());
+          if (isPlausibleCloudVault(cloudVault)) {
             const localIsFreshStarter =
               localVault.entries.length === 0 && (localVault.revision ?? 0) <= 1;
             const cloudHasNewerChanges =
@@ -920,6 +1281,9 @@ export async function syncWithGoogleDrive(options?: {
       if (msg === 'GOOGLE_TOKEN_EXPIRED') {
         currentStatus = 'needs_reauth';
         lastError = 'Google 登入授權已過期，請點「重新授權同步」';
+      } else if (msg === E2EE_LOCKED) {
+        currentStatus = 'needs_passphrase';
+        lastError = '雲端帳本已啟用端對端加密，請輸入同步密碼解鎖';
       } else {
         currentStatus = 'error';
         lastError = msg;

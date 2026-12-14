@@ -83,7 +83,7 @@ export function GoogleSignInScreen({
           </div>
           <h1 className="text-[28px] font-bold tracking-tight">智帳通 LedgerFlow</h1>
           <p className="mx-auto max-w-[300px] text-[13px] leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
-            登入你的 Google 帳戶，複式帳本與收據自動加密同步至你的私人 Google Drive，無須設定任何伺服器或資料庫。
+            登入你的 Google 帳戶，複式帳本與收據自動同步至你的私人 Google Drive（HTTPS 傳輸，受你的 Google 帳戶保護；可於設定啟用端對端加密），無須設定任何伺服器或資料庫。
           </p>
         </div>
 

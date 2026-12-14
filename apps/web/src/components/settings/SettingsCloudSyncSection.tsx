@@ -29,17 +29,27 @@ import {
   type ByokAiProvider,
 } from '../../lib/byok-ai';
 import {
+  disableDriveE2ee,
+  enableDriveE2ee,
   getDriveSyncSnapshot,
   getGoogleClientId,
+  resetDriveCloudData,
   saveGoogleClientIdOverride,
   signInWithGoogleAndSync,
   signOutGoogleDrive,
   subscribeDriveSync,
   syncWithGoogleDrive,
+  unlockDriveE2ee,
   type DriveSyncSnapshot,
 } from '../../lib/google-drive';
 import {
+  disableLocalEncryption,
+  enableLocalEncryption,
+  isLocalEncryptionEnabled,
+} from '../../lib/local-data-encryption';
+import {
   checkNativeBiometricAvailability,
+  isNativeApp,
   triggerHaptic,
   verifyNativeBiometric,
 } from '../../lib/native';
@@ -64,6 +74,9 @@ export function SettingsCloudSyncSection({
   const [clientIdDraft, setClientIdDraft] = useState(() => getGoogleClientId());
   const [showClientIdConfig, setShowClientIdConfig] = useState(() => !getGoogleClientId());
   const [driveBusy, setDriveBusy] = useState(false);
+  const [e2eePass, setE2eePass] = useState('');
+  const [e2eePassConfirm, setE2eePassConfirm] = useState('');
+  const [e2eeConfirmAction, setE2eeConfirmAction] = useState<'disable' | 'reset' | null>(null);
 
   // 2. 個人 BYOK AI 金鑰設定
   const savedAi = readByokAiSettingsSync();
@@ -86,6 +99,10 @@ export function SettingsCloudSyncSection({
   const [preferBio, setPreferBio] = useState(true);
   const [showPinSetup, setShowPinSetup] = useState(false);
   const [showDisableConfirm, setShowDisableConfirm] = useState(false);
+  const [localEncOn, setLocalEncOn] = useState(() => isLocalEncryptionEnabled());
+  const [encPinInput, setEncPinInput] = useState('');
+  const [encBusy, setEncBusy] = useState(false);
+  const [encConfirmMode, setEncConfirmMode] = useState<'enable' | 'disable' | null>(null);
   const [disablePinInput, setDisablePinInput] = useState('');
   const [disableBusy, setDisableBusy] = useState(false);
 
@@ -137,7 +154,7 @@ export function SettingsCloudSyncSection({
     setDriveBusy(true);
     try {
       const snap = await syncWithGoogleDrive({ interactive: true, preferCloud });
-      if (snap.status === 'error') {
+      if (snap.status === 'error' || snap.status === 'needs_passphrase') {
         setError(snap.lastError || '同步失敗');
       } else {
         if (preferCloud) onCloudPulled?.();
@@ -154,6 +171,46 @@ export function SettingsCloudSyncSection({
   async function handleSignOutGoogle() {
     await signOutGoogleDrive();
     showToast('已登出 Google（本機帳本資料仍安全保留於此裝置）');
+  }
+
+  async function runE2eeAction(task: () => Promise<string>) {
+    setError(null);
+    setDriveBusy(true);
+    try {
+      const message = await task();
+      setE2eePass('');
+      setE2eePassConfirm('');
+      setE2eeConfirmAction(null);
+      onCloudPulled?.();
+      triggerHaptic('success');
+      showToast(message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '同步加密操作失敗');
+    } finally {
+      setDriveBusy(false);
+    }
+  }
+
+  function handleEnableE2ee(e: React.FormEvent) {
+    e.preventDefault();
+    if (e2eePass !== e2eePassConfirm) {
+      setError('兩次輸入的同步密碼不一致');
+      return;
+    }
+    void runE2eeAction(async () => {
+      const { failedFiles } = await enableDriveE2ee(e2eePass);
+      return failedFiles > 0
+        ? `已啟用加密，但有 ${failedFiles} 個舊雲端檔案未能加密，請再按「立即同步上雲」重試`
+        : '已啟用端對端加密，雲端帳本與收據已全部加密';
+    });
+  }
+
+  function handleUnlockE2ee(e: React.FormEvent) {
+    e.preventDefault();
+    void runE2eeAction(async () => {
+      await unlockDriveE2ee(e2eePass);
+      return '已解鎖並同步加密帳本';
+    });
   }
 
   async function handleSaveAiSettings(e: React.FormEvent) {
@@ -243,7 +300,8 @@ export function SettingsCloudSyncSection({
   async function handleRequestDisableLock() {
     setError(null);
     if (!lockCfg?.enabled) return;
-    if (biometricLabel && lockCfg.preferBiometric) {
+    // 本機資料已加密時必須輸入密碼才能先解密還原，不可只靠 Face ID 關閉
+    if (biometricLabel && lockCfg.preferBiometric && !localEncOn) {
       const bioOk = await verifyNativeBiometric('驗證身份以關閉智帳通安全密碼鎖');
       if (bioOk) {
         await disableAppLock();
@@ -271,6 +329,15 @@ export function SettingsCloudSyncSection({
         setDisablePinInput('');
         return;
       }
+      if (localEncOn) {
+        try {
+          await disableLocalEncryption(disablePinInput);
+          setLocalEncOn(false);
+        } catch (err) {
+          setError(err instanceof Error ? `未能還原加密資料，已保留密碼鎖：${err.message}` : '未能還原加密資料，已保留密碼鎖');
+          return;
+        }
+      }
       await disableAppLock();
       setLockCfg(null);
       setShowDisableConfirm(false);
@@ -279,6 +346,38 @@ export function SettingsCloudSyncSection({
       showToast('已關閉 App 安全密碼鎖');
     } finally {
       setDisableBusy(false);
+    }
+  }
+
+  async function handleConfirmLocalEncryption(e: React.FormEvent) {
+    e.preventDefault();
+    if (!lockCfg?.enabled || !encConfirmMode) return;
+    setError(null);
+    setEncBusy(true);
+    try {
+      if (!(await verifyAppLockPin(encPinInput, lockCfg))) {
+        setError('目前密碼不正確');
+        setEncPinInput('');
+        return;
+      }
+      if (encConfirmMode === 'enable') {
+        await enableLocalEncryption(encPinInput, {
+          rememberForBiometric: Boolean(biometricLabel && lockCfg.preferBiometric),
+        });
+        setLocalEncOn(true);
+        showToast('已加密本機帳本與收據');
+      } else {
+        await disableLocalEncryption(encPinInput);
+        setLocalEncOn(false);
+        showToast('已停用本機資料加密');
+      }
+      triggerHaptic('success');
+      setEncConfirmMode(null);
+      setEncPinInput('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '本機資料加密操作失敗');
+    } finally {
+      setEncBusy(false);
     }
   }
 
@@ -292,6 +391,8 @@ export function SettingsCloudSyncSection({
         return '離線中 · 本機已儲存，連線後自動同步';
       case 'needs_reauth':
         return '已記憶帳戶 · 點擊「立即同步」更新授權';
+      case 'needs_passphrase':
+        return '雲端帳本已加密 · 請輸入同步密碼解鎖';
       case 'error':
         return driveSnap.lastError || '同步發生錯誤';
       default:
@@ -398,6 +499,143 @@ export function SettingsCloudSyncSection({
                 從雲端拉取覆蓋
               </button>
             </div>
+
+            <div className="space-y-2 rounded-2xl bg-[#F2F2F7]/85 p-3 dark:bg-[#2C2C2E]">
+              <div className="flex items-center gap-1.5">
+                <ShieldCheck
+                  className={`h-4 w-4 ${
+                    driveSnap.e2ee === 'unlocked'
+                      ? 'text-[#34C759] dark:text-[#30D158]'
+                      : driveSnap.e2ee === 'locked'
+                        ? 'text-[#FF9500] dark:text-[#FF9F0A]'
+                        : 'text-[#8E8E93]'
+                  }`}
+                />
+                <p className="text-[12px] font-semibold text-[#1D1D1F] dark:text-white">
+                  端對端加密（AES-256-GCM）
+                  {driveSnap.e2ee === 'unlocked' ? ' · 已啟用' : driveSnap.e2ee === 'locked' ? ' · 待解鎖' : ' · 未啟用'}
+                </p>
+              </div>
+
+              {driveSnap.e2ee === 'off' && (
+                <form onSubmit={handleEnableE2ee} className="space-y-2">
+                  <p className="text-[11px] leading-relaxed text-[#8E8E93]">
+                    以同步密碼在本機加密帳本與收據後才上傳，Google 與任何人都無法讀取內容。
+                    <strong className="font-semibold text-[#FF3B30] dark:text-[#FF453A]">
+                      同步密碼無法找回
+                    </strong>
+                    ，忘記只能清空雲端後以本機資料重新上傳；新裝置需輸入同一密碼才能同步。
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="password"
+                      autoComplete="new-password"
+                      value={e2eePass}
+                      onChange={(e) => setE2eePass(e.target.value)}
+                      placeholder="同步密碼（8 字元或以上）"
+                      className="rounded-xl border border-black/[0.08] bg-white px-3 py-2 text-[12px] text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#1C1C1E] dark:text-white"
+                    />
+                    <input
+                      type="password"
+                      autoComplete="new-password"
+                      value={e2eePassConfirm}
+                      onChange={(e) => setE2eePassConfirm(e.target.value)}
+                      placeholder="再輸入一次"
+                      className="rounded-xl border border-black/[0.08] bg-white px-3 py-2 text-[12px] text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#1C1C1E] dark:text-white"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={driveBusy || e2eePass.length < 8}
+                    className="lf-accent-bg w-full rounded-[12px] py-2 text-[12px] font-semibold transition active:opacity-80 disabled:opacity-50"
+                  >
+                    {driveBusy ? '加密處理中...' : '啟用端對端加密'}
+                  </button>
+                </form>
+              )}
+
+              {driveSnap.e2ee === 'locked' && (
+                <form onSubmit={handleUnlockE2ee} className="space-y-2">
+                  <input
+                    type="password"
+                    autoComplete="current-password"
+                    value={e2eePass}
+                    onChange={(e) => setE2eePass(e.target.value)}
+                    placeholder="輸入同步密碼"
+                    className="w-full rounded-xl border border-black/[0.08] bg-white px-3 py-2 text-[12px] text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#1C1C1E] dark:text-white"
+                  />
+                  <button
+                    type="submit"
+                    disabled={driveBusy || !e2eePass}
+                    className="lf-accent-bg w-full rounded-[12px] py-2 text-[12px] font-semibold transition active:opacity-80 disabled:opacity-50"
+                  >
+                    {driveBusy ? '解鎖中...' : '解鎖並同步'}
+                  </button>
+                </form>
+              )}
+
+              {driveSnap.e2ee !== 'off' && (
+                <div className="space-y-1.5">
+                  {e2eeConfirmAction === null ? (
+                    <div className="flex flex-wrap gap-2">
+                      {driveSnap.e2ee === 'unlocked' && (
+                        <button
+                          type="button"
+                          disabled={driveBusy}
+                          onClick={() => setE2eeConfirmAction('disable')}
+                          className="rounded-full bg-[#767680]/14 px-3 py-1 text-[11px] font-semibold text-[#6E6E73] disabled:opacity-50 dark:bg-[#767680]/28 dark:text-[#AEAEB2]"
+                        >
+                          停用加密
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={driveBusy}
+                        onClick={() => setE2eeConfirmAction('reset')}
+                        className="rounded-full bg-[#FF3B30]/12 px-3 py-1 text-[11px] font-semibold text-[#FF3B30] disabled:opacity-50 dark:bg-[#FF453A]/18 dark:text-[#FF453A]"
+                      >
+                        忘記密碼？清空雲端重設
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5 rounded-xl bg-[#FF3B30]/8 p-2.5 dark:bg-[#FF453A]/14">
+                      <p className="text-[11px] leading-relaxed text-[#FF3B30] dark:text-[#FF453A]">
+                        {e2eeConfirmAction === 'disable'
+                          ? '停用後雲端帳本與收據會還原為未加密狀態，確定？'
+                          : '會刪除 Google Drive 上所有 LedgerFlow 雲端檔案，並以此裝置資料重新上傳（其他裝置未同步的資料會遺失），確定？'}
+                      </p>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          disabled={driveBusy}
+                          onClick={() =>
+                            void runE2eeAction(async () => {
+                              if (e2eeConfirmAction === 'disable') {
+                                await disableDriveE2ee();
+                                return '已停用端對端加密';
+                              }
+                              await resetDriveCloudData();
+                              return '已清空雲端並以本機資料重新同步，可重新啟用加密';
+                            })
+                          }
+                          className="rounded-full bg-[#FF3B30] px-3 py-1 text-[11px] font-semibold text-white disabled:opacity-50 dark:bg-[#FF453A]"
+                        >
+                          {driveBusy ? '處理中...' : '確定'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={driveBusy}
+                          onClick={() => setE2eeConfirmAction(null)}
+                          className="rounded-full bg-[#767680]/14 px-3 py-1 text-[11px] font-semibold text-[#6E6E73] dark:bg-[#767680]/28 dark:text-[#AEAEB2]"
+                        >
+                          取消
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         ) : (
           <div className="space-y-2.5 border-t border-black/[0.06] pt-3 dark:border-white/[0.08]">
@@ -500,7 +738,9 @@ export function SettingsCloudSyncSection({
           <div className="space-y-2">
             <div>
               <label className="mb-1 block text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
-                API Key（只儲存於你的裝置瀏覽器）
+                {isNativeApp()
+                  ? 'API Key（存於系統鑰匙圈 Keychain，不會同步或匯出）'
+                  : 'API Key（以明文存於本機瀏覽器，不會同步或匯出；請勿在公用裝置使用）'}
               </label>
               <input
                 type="password"
@@ -659,11 +899,71 @@ export function SettingsCloudSyncSection({
           </form>
         )}
 
+        {lockCfg?.enabled && (
+          <div className="space-y-2 rounded-2xl bg-[#F2F2F7]/85 p-3 dark:bg-[#2C2C2E]">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[12px] font-semibold text-[#1D1D1F] dark:text-white">
+                  加密本機帳本與收據（AES-256-GCM）
+                  {localEncOn ? ' · 已啟用' : ' · 未啟用'}
+                </p>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-[#8E8E93]">
+                  {localEncOn
+                    ? '裝置儲存空間內的帳本與收據已加密，沒有安全密碼無法讀取。'
+                    : '以安全密碼加密裝置內的帳本與收據，防止他人從裝置檔案或備份直接讀取。'}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={encBusy}
+                onClick={() => {
+                  setEncPinInput('');
+                  setEncConfirmMode((m) => (m ? null : localEncOn ? 'disable' : 'enable'));
+                }}
+                className="lf-accent-soft shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold disabled:opacity-50"
+              >
+                {encConfirmMode ? '取消' : localEncOn ? '停用' : '啟用'}
+              </button>
+            </div>
+
+            {encConfirmMode && (
+              <form onSubmit={(e) => void handleConfirmLocalEncryption(e)} className="space-y-2">
+                {encConfirmMode === 'enable' && (
+                  <p className="text-[11px] leading-relaxed text-[#FF3B30] dark:text-[#FF453A]">
+                    安全密碼無法找回，忘記密碼會令裝置內資料永久無法讀取（只能靠 Google Drive 同步或 JSON 備份還原）。密碼只有 4–6 位數字，強度有限，建議同時設定裝置鎖屏密碼並定期匯出備份。
+                  </p>
+                )}
+                <div className="flex items-center gap-2">
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={encPinInput}
+                    onChange={(e) => setEncPinInput(e.target.value.replace(/\D/g, ''))}
+                    placeholder="輸入目前安全密碼確認"
+                    className="min-w-0 flex-1 rounded-xl border border-black/[0.08] bg-white px-3 py-1.5 text-[13px] text-[#1D1D1F] outline-none dark:border-white/[0.1] dark:bg-[#1C1C1E] dark:text-white"
+                  />
+                  <button
+                    type="submit"
+                    disabled={encBusy || encPinInput.length < 4}
+                    className="lf-accent-bg shrink-0 rounded-xl px-3 py-1.5 text-[12px] font-semibold disabled:opacity-45"
+                  >
+                    {encBusy ? '處理中...' : encConfirmMode === 'enable' ? '確認加密' : '確認停用'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        )}
+
         {showPinSetup && !lockCfg?.enabled && (
           <form
             onSubmit={(e) => void handleSavePin(e)}
             className="space-y-2.5 rounded-2xl bg-[#F2F2F7]/85 p-3 animate-fade-in dark:bg-[#2C2C2E]"
           >
+            <p className="text-[11px] text-[#8E8E93]">
+              安全密碼只用於擋住畫面；啟用後可另外開啟「加密本機帳本與收據」。如裝置遺失，請同時設定裝置鎖屏密碼。
+            </p>
             <div className="grid grid-cols-2 gap-2">
               <input
                 type="password"

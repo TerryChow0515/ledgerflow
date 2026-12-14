@@ -10,6 +10,7 @@ import {
   Plus,
   Scale,
   Sparkles,
+  TrendingUp,
 } from 'lucide-react';
 import {
   centsToDecimalString,
@@ -28,6 +29,7 @@ import { localSettleMaturedTimeDeposit } from '../../lib/local-engine/vault-core
 import { loadVault, type LedgerVaultData } from '../../lib/local-engine/vault-store';
 import { triggerHaptic } from '../../lib/native';
 import { displayHkd } from '../../lib/privacy';
+import { BatchMarketValueModal } from './BatchMarketValueModal';
 
 interface LedgerAccountsSectionProps {
   activePaymentAccounts: AccountDto[];
@@ -44,7 +46,7 @@ interface LedgerAccountsSectionProps {
   onRepayCreditCard?: (accountId: string, amountCents: number) => void;
   onReorderAccount: (index: number, direction: -1 | 1) => void;
   onArchiveAccount: (account: AccountDto, archive: boolean) => void;
-  onPortfolioChanged?: () => void;
+  onPortfolioChanged?: (message?: string) => void;
 }
 
 export function LedgerAccountsSection({
@@ -71,6 +73,15 @@ export function LedgerAccountsSection({
   const [settleTargetBankId, setSettleTargetBankId] = useState('');
   const [settleInterestText, setSettleInterestText] = useState('0');
   const [settleBusy, setSettleBusy] = useState(false);
+  const [batchOpen, setBatchOpen] = useState(false);
+
+  const holdingAccounts = useMemo(
+    () =>
+      activePaymentAccounts.filter(
+        (a) => a.kind === 'asset' && (a.subType === 'investment' || a.subType === 'mpf'),
+      ),
+    [activePaymentAccounts],
+  );
 
   useEffect(() => {
     let active = true;
@@ -93,7 +104,7 @@ export function LedgerAccountsSection({
         note: `依即時 ${currency} 匯率重估港幣市值`,
       });
       triggerHaptic('success');
-      onPortfolioChanged?.();
+      onPortfolioChanged?.(`已依即時 ${currency} 匯率重估港幣市值`);
     } finally {
       setRevaluingId(null);
     }
@@ -171,6 +182,28 @@ export function LedgerAccountsSection({
           </button>
         </div>
       </div>
+
+      {holdingAccounts.length > 0 && !manageAccountsMode && (
+        <button
+          type="button"
+          onClick={() => setBatchOpen(true)}
+          className="lf-accent-soft mb-3 inline-flex w-full items-center justify-center gap-1.5 rounded-[12px] py-2 text-[12px] font-semibold transition active:opacity-80"
+        >
+          <TrendingUp className="h-3.5 w-3.5" />
+          批量更新市值（{holdingAccounts.length} 個股票／ETF／強積金戶口）
+        </button>
+      )}
+
+      <BatchMarketValueModal
+        open={batchOpen}
+        accounts={holdingAccounts}
+        assetMeta={vaultSnap?.assetMeta}
+        onClose={() => setBatchOpen(false)}
+        onSuccess={() => {
+          triggerHaptic('success');
+          onPortfolioChanged?.('已批量更新股票／ETF／強積金市值');
+        }}
+      />
 
       <div className="divide-y divide-black/[0.06] dark:divide-white/[0.08]">
         {activePaymentAccounts.map((acc, idx) => {

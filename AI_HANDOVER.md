@@ -1,12 +1,12 @@
 # 智帳通 LedgerFlow — 全新 AI 接管指南（Handover Guide）
 
-> **給接手的 AI 助手**：請在修改任何程式碼前先完整閱讀本文件。本專案已演進至 **v3.7**，為 **100% 零後端、零 Neon、零 Cloudflare** 的本機優先（Local-First）複式記帳 PWA 與 Capacitor iOS App。請以**簡潔香港繁體中文**與用戶溝通。
+> **給接手的 AI 助手**：請在修改任何程式碼前先完整閱讀本文件。本專案已演進至 **v3.8**，為 **100% 零後端、零 Neon、零 Cloudflare** 的本機優先（Local-First）複式記帳 PWA 與 Capacitor iOS App。請以**簡潔香港繁體中文**與用戶溝通。
 
 ---
 
 ## 1. 專案基本資料與現況
 
-- **專案名稱**：智帳通 LedgerFlow（當前版本：**v3.7**，iOS `MARKETING_VERSION = 3.7` / `CURRENT_PROJECT_VERSION = 7`）
+- **專案名稱**：智帳通 LedgerFlow（當前版本：**v3.8**，iOS `MARKETING_VERSION = 3.8` / `CURRENT_PROJECT_VERSION = 8`）
 - **唯一正式本機路徑**：`C:\Users\User\Desktop\ledgerflow`
 - **GitHub 倉庫**：`https://github.com/TerryChow0515/ledgerflow`（分支：`main`，Public）
 - **線上正式網址（GitHub Pages）**：`https://terrychow0515.github.io/ledgerflow/`
@@ -14,7 +14,7 @@
 - **架構定位**：
   - **零後端伺服器／零集中式資料庫**：已徹底移除早期 `apps/api`、Neon Postgres、Cloudflare Workers / Access / Pages。
   - **資料儲存**：全部帳本、交易、帳戶、預算、固定帳單、儲蓄池、收據圖片以純整數「港仙（cents）」儲存在用戶本機 **IndexedDB**（`apps/web/src/lib/local-engine/`），免登入即可使用。
-  - **跨裝置同步**：用戶可選登入個人 **Google 帳號**，透過 Google Identity Services（GIS）與 Google Drive API 將資料加密同步至用戶個人 Google Drive 隱藏應用程式空間（`appDataFolder`），並內建實體級無損衝突合併。
+  - **跨裝置同步**：用戶可選登入個人 **Google 帳號**，透過 Google Identity Services（GIS）與 Google Drive API 將資料同步至用戶個人 Google Drive 隱藏應用程式空間（`appDataFolder`；以 HTTPS 傳輸並受 Google 帳戶保護；可選啟用端對端加密（AES-256-GCM + 同步密碼，密碼無法找回），未啟用時內容對 Google 帳戶持有人可讀），並內建實體級無損衝突合併。
   - **AI 功能（BYOK）**：用戶自備個人 Gemini / OpenRouter / OpenAI 相容 API Key（存於本機），由瀏覽器直連 AI 服務商；未填 Key 時，粵語語音記帳、PDF 銀行月結單解析與 AI 財務月報均提供 100% 離線本機版本。
 
 ---
@@ -44,16 +44,18 @@ Monorepo 僅保留兩個 Workspace（見根目錄 `package.json`）：`packages/
   - `vault-data.ts`：即時匯率（`open.er-api.com`＋6 小時快取＋離線回退）、CSV/JSON 匯出與原子還原、孤立收據清理
 - **核心業務模組（`apps/web/src/lib/`）**：
   - `api.ts`：前端統一呼叫門面（全走本機引擎＋收據 ObjectURL 清理）
-  - `google-drive.ts`：Google OAuth 登入、`appDataFolder` 多帳本同步、`mergeDivergentVaults()` 無損合併、403 友善錯誤解析
-  - `hk-card-rewards.ts`：7 張香港主流信用卡回贈預設、整數 bps 計算、月度上限追蹤與記帳智能薦卡
-  - `asset-portfolio.ts`：定期存款 Actual/365 利息計算與到期預警、股票/MPF 未實現盈虧
+  - `google-drive.ts`：Google OAuth 登入、`appDataFolder` 多帳本同步、`mergeDivergentVaults()` 無損合併、403 友善錯誤解析、可選端對端加密流程（啟用／解鎖／停用／清空重設）
+  - `drive-e2ee.ts`：同步加密核心（PBKDF2-SHA256 600k → AES-256-GCM，檔名作 AAD；金鑰以不可匯出 CryptoKey 存 IndexedDB；雲端 `ledgerflow-e2ee-meta-v1.json` 只存 salt 與密碼驗證密文）
+  - `hk-card-rewards.ts` / `card-rewards-io.ts`：7 張香港主流信用卡回贈預設、整數 bps 計算、月度上限追蹤、記帳智能薦卡與自訂規則 JSON 匯出／匯入（卡名與分類名配對）
+  - `asset-portfolio.ts` / `BatchMarketValueModal.tsx`：定期存款 Actual/365 利息計算與到期預警、股票/MPF 未實現盈虧及批量更新市值（支援一鍵百分比調整）
   - `fx-portfolio.ts`：多幣別外幣戶口即時港幣估值與未實現匯兌損益（含按匯率更新帳面）
   - `cashflow-forecast.ts`：未來 30 日流動資金預測曲線與 0–100 財務健康評分
   - `shared-settlement.ts`：情侶／家庭月結對數分攤計算與 WhatsApp 分享文字
-  - `ai-monthly-report.ts`：AI 財務月報生成器（有 BYOK Key 呼叫 AI，無 Key 自動執行離線粵語體檢）
-  - `byok-ai.ts`：個人 AI 金鑰（Gemini / OpenRouter / 自訂 HTTPS OpenAI 相容端點）對話、收據 OCR 與 PDF 解析
+  - `ai-monthly-report.ts` / `monthly-pdf-report.ts` / `pdf-writer.ts`：AI 財務月報生成器（有 BYOK Key 呼叫 AI，無 Key 自動執行離線粵語體檢）與本機純前端月度財務總結 PDF 匯出（支援隱藏金額版本）
+  - `byok-ai.ts`：個人 AI 金鑰（Gemini / OpenRouter / 自訂 HTTPS OpenAI 相容端點）對話、收據 OCR 與 PDF 解析；原生 App 的 API Key 存於 Keychain（`native.ts` 的 `nativeSecrets`），設定 JSON 只留 `keychain: true`，舊版明文金鑰啟動時自動搬入 Keychain
   - `shortcut-auto-entry.ts`：零伺服器 iOS 捷徑入帳（本機安全 `token` 防注入，支援 `&preset=` 與 `&category=`）
-  - `app-lock.ts`：PBKDF2-HMAC-SHA256（100k 次迭代）PIN 鎖、錯誤退避鎖定、背景自動上鎖與原生 Face ID
+  - `app-lock.ts`：PBKDF2-HMAC-SHA256（新密碼 600k 次迭代，舊版自動升級）PIN 鎖、錯誤退避鎖定、背景自動上鎖與原生 Face ID
+  - `local-crypto.ts` / `local-data-encryption.ts`：可選的本機靜態加密（隨機 DEK 以 PIN 衍生金鑰 PBKDF2 600k → AES-256-GCM 包裹；DEK 只存記憶體；加密 IndexedDB 帳本、localStorage 備援副本與收據；啟動時 `hydrateLocalCryptConfig()` 必須最先執行，鎖定時 `loadVault()` 拋 `LOCAL_DATA_LOCKED`、絕不以空帳本覆寫；原生 Face ID 解鎖時由 Keychain 取回 PIN）。注意：任何新增的直接讀寫 `vault`／`receipts` IndexedDB store 的程式碼都必須經 `vault-store.ts` 的編解碼函式
   - `pdf-statement.ts` / `voice.ts`：100% 離線 PDF 月結單解析與本機粵語語音記帳
   - `native.ts` / `theme.ts` / `notifications.ts` / `privacy.ts`：Capacitor 原生橋接、主題配色、通知與私隱遮罩
 - **重要共用 UI 元件**：

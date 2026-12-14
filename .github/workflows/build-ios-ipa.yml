@@ -10,6 +10,9 @@ on:
       - 'packages/shared/**'
       - '.github/workflows/build-ios-ipa.yml'
 
+permissions:
+  contents: read
+
 jobs:
   build-ios-ipa:
     name: Build Unsigned iOS IPA (SideStore / AltStore / Sideloadly)

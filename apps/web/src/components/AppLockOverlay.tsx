@@ -6,6 +6,7 @@ import {
   verifyAppLockPin,
   type AppLockConfig,
 } from '../lib/app-lock';
+import { unlockLocalData, unlockLocalDataWithBiometricSecret } from '../lib/local-data-encryption';
 import {
   checkNativeBiometricAvailability,
   triggerHaptic,
@@ -47,11 +48,19 @@ export function AppLockOverlay({ config, onUnlocked }: AppLockOverlayProps) {
     setCheckingBio(true);
     setError(null);
     const ok = await verifyNativeBiometric('解鎖智帳通 LedgerFlow 帳本');
-    setCheckingBio(false);
     if (ok) {
-      clearFailedPinAttempts();
-      onUnlocked();
+      // 本機資料已加密時，Face ID 通過後需從 Keychain 取回密碼才能解開資料金鑰
+      const dataOk = await unlockLocalDataWithBiometricSecret();
+      setCheckingBio(false);
+      if (dataOk) {
+        clearFailedPinAttempts();
+        onUnlocked();
+      } else {
+        setError('帳本資料已加密，請輸入安全密碼解鎖');
+      }
+      return;
     }
+    setCheckingBio(false);
   }
 
   useEffect(() => {
@@ -85,6 +94,12 @@ export function AppLockOverlay({ config, onUnlocked }: AppLockOverlayProps) {
     try {
       const ok = await verifyAppLockPin(pin, config);
       if (ok) {
+        if (!(await unlockLocalData(pin))) {
+          triggerHaptic('warning');
+          setPin('');
+          setError('無法解開加密的帳本資料，請確認密碼');
+          return;
+        }
         triggerHaptic('success');
         onUnlocked();
         return;

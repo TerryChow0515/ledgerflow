@@ -7,6 +7,12 @@ import {
   type AccountDto,
 } from '@ledgerflow/shared';
 import {
+  buildCardRewardsExport,
+  parseCardRewardsExport,
+  planCardRewardsImport,
+  type CardRewardsImportPlan,
+} from '../../lib/card-rewards-io';
+import {
   buildRewardConfigFromPreset,
   calculateCardMonthlyRewards,
   formatBpsAsPercent,
@@ -39,6 +45,73 @@ export function SettingsCardRewardsPanel({
   const [catRateTexts, setCatRateTexts] = useState<Record<string, string>>({});
   const [noteText, setNoteText] = useState('');
   const [saving, setSaving] = useState(false);
+  const [importPlan, setImportPlan] = useState<CardRewardsImportPlan | null>(null);
+  const [importBusy, setImportBusy] = useState(false);
+
+  function handleExportRules() {
+    if (!vault) return;
+    setError(null);
+    const file = buildCardRewardsExport(vault);
+    if (file.cards.length === 0) {
+      setError('未有任何自訂回贈規則可匯出（自動套用的範本不會匯出）');
+      return;
+    }
+    const blob = new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `LedgerFlow_信用卡回贈規則_${file.exportedAt.slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(`已匯出 ${file.cards.length} 張信用卡的回贈規則`);
+  }
+
+  async function handlePickImportFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const input = e.target;
+    const picked = input.files?.[0];
+    input.value = '';
+    if (!picked || !vault) return;
+    setError(null);
+    setImportPlan(null);
+    try {
+      if (picked.size > 2_000_000) throw new Error('檔案過大，不是有效的回贈規則檔案');
+      const parsed = parseCardRewardsExport(JSON.parse(await picked.text()) as unknown);
+      setImportPlan(planCardRewardsImport(vault, parsed));
+    } catch (err) {
+      setError(
+        err instanceof SyntaxError
+          ? '回贈規則檔案無效：不是有效的 JSON'
+          : err instanceof Error
+            ? err.message
+            : '讀取檔案失敗',
+      );
+    }
+  }
+
+  async function handleConfirmImport() {
+    if (!importPlan || importBusy) return;
+    setImportBusy(true);
+    setError(null);
+    try {
+      let applied = 0;
+      for (const item of importPlan.items) {
+        if (!item.matchedAccountId) continue;
+        await localSetCardRewardRule(item.matchedAccountId, item.config);
+        applied += 1;
+      }
+      await reload();
+      setImportPlan(null);
+      triggerHaptic('success');
+      showToast(`已匯入 ${applied} 張信用卡的回贈規則`);
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '匯入回贈規則失敗');
+    } finally {
+      setImportBusy(false);
+    }
+  }
 
   async function reload() {
     setVault(await loadVault());
@@ -207,6 +280,83 @@ export function SettingsCardRewardsPanel({
         <p className="text-[11px] leading-relaxed text-[#8E8E93]">
           設定各張香港信用卡的分類回贈率與每月上限後，每次按「+ 記一筆」會自動比較剩餘額度並推薦最高回贈卡！
         </p>
+      </section>
+
+      {/* 回贈規則匯入匯出 */}
+      <section className="ios-card space-y-3 p-4">
+        <div>
+          <h3 className="text-[15px] font-semibold text-[#1D1D1F] dark:text-white">匯出／匯入回贈規則</h3>
+          <p className="mt-0.5 text-[11px] leading-relaxed text-[#8E8E93]">
+            把自訂回贈規則存成 JSON，換機或分享給家人時可一鍵匯入；信用卡以卡名配對、分類以名稱配對。
+          </p>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={handleExportRules}
+            disabled={!vault}
+            className="rounded-[12px] bg-[#767680]/14 py-2.5 text-[12px] font-semibold text-[#1D1D1F] transition active:opacity-75 disabled:opacity-50 dark:bg-[#767680]/28 dark:text-white"
+          >
+            匯出 JSON
+          </button>
+          <label className="lf-accent-bg inline-flex cursor-pointer items-center justify-center rounded-[12px] py-2.5 text-[12px] font-semibold transition active:opacity-80">
+            選擇檔案匯入
+            <input
+              type="file"
+              accept="application/json,.json"
+              className="sr-only"
+              onChange={(e) => void handlePickImportFile(e)}
+            />
+          </label>
+        </div>
+
+        {importPlan && (
+          <div className="space-y-2 rounded-2xl bg-[#F2F2F7]/85 p-3 animate-fade-in dark:bg-[#2C2C2E]">
+            <p className="text-[12px] font-semibold text-[#1D1D1F] dark:text-white">
+              可套用 {importPlan.applicableCount} 張，略過 {importPlan.skippedCount} 張
+            </p>
+            <ul className="space-y-1.5">
+              {importPlan.items.map((item, idx) => (
+                <li key={`${item.cardName}-${idx}`} className="text-[11px] leading-relaxed text-[#6E6E73] dark:text-[#AEAEB2]">
+                  <span className="font-semibold text-[#1D1D1F] dark:text-white">{item.cardName}</span>
+                  {item.matchedAccountId ? (
+                    <>
+                      {' '}
+                      · 基本 {formatBpsAsPercent(item.config.baseRateBps)} · {item.matchedCategoryCount} 個分類
+                      {item.droppedCategories.length > 0 && (
+                        <span className="text-[#C93400] dark:text-[#FF9F0A]">
+                          {' '}
+                          （找不到分類：{item.droppedCategories.join('、')}）
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span className="text-[#C93400] dark:text-[#FF9F0A]"> · 此帳本找不到同名信用卡，將略過</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <p className="text-[11px] text-[#8E8E93]">套用後會覆蓋對應信用卡現有的回贈規則。</p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={importBusy || importPlan.applicableCount === 0}
+                onClick={() => void handleConfirmImport()}
+                className="lf-accent-bg rounded-full px-4 py-1.5 text-[12px] font-semibold disabled:opacity-45"
+              >
+                {importBusy ? '匯入中...' : '確認匯入'}
+              </button>
+              <button
+                type="button"
+                disabled={importBusy}
+                onClick={() => setImportPlan(null)}
+                className="rounded-full bg-[#767680]/14 px-4 py-1.5 text-[12px] font-semibold text-[#6E6E73] dark:bg-[#767680]/28 dark:text-[#AEAEB2]"
+              >
+                取消
+              </button>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* 信用卡清單與規則設定 */}

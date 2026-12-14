@@ -6,7 +6,7 @@
 
 - **前端 PWA & 原生 iOS (`apps/web`)**：React + TypeScript + Vite + Tailwind CSS + Workbox PWA + Capacitor iOS（支援原生 Face ID 安全鎖、離線 PDF 月結單解析與本機粵語語音記帳）。
 - **本機複式帳本引擎 (`apps/web/src/lib/local-engine`)**：所有交易、帳戶、預算、固定帳單、儲蓄池與收據原圖均以純整數「港仙」儲存於本機 IndexedDB，免登入即可即時使用。
-- **個人雲端同步 (`Google Drive appDataFolder`)**：用戶登入自己 Google 帳號後，帳本與收據直接加密同步至用戶個人 Google Drive 隱藏應用程式空間，支援無損實體級衝突合併，開發者無須維護任何後端資料庫。
+- **個人雲端同步 (`Google Drive appDataFolder`)**：用戶登入自己 Google 帳號後，帳本與收據透過 HTTPS 同步至用戶個人 Google Drive 隱藏應用程式空間（受 Google 帳戶保護；可選啟用端對端加密 AES-256-GCM，同步密碼無法找回），支援無損實體級衝突合併，開發者無須維護任何後端資料庫。
 - **共用核心 (`packages/shared`)**：純整數金額運算、`Asia/Hong_Kong` 出糧週期演算法、多幣別匯率工具、商戶正規化與 Zod 驗證 Schema。
 
 ---

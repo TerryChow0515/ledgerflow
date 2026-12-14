@@ -11,6 +11,14 @@ import {
   type SinkingFundDto,
   type SinkingFundEventDto,
 } from '@ledgerflow/shared';
+import {
+  isLocalEncodingActive,
+  isLocalEnvelope,
+  openLocalBlob,
+  openLocalValue,
+  sealLocalBlob,
+  sealLocalValue,
+} from '../local-crypto';
 
 export interface StoredEnvelope {
   id: string;
@@ -121,6 +129,8 @@ export interface StoredReceiptRecord {
   size: number;
   createdAt: string;
   driveFileId?: string | null;
+  /** 本機加密後為 true：blob 為密文，contentType／size 仍為原圖資訊 */
+  encrypted?: boolean;
 }
 
 export const SYSTEM_UNCAT_NAME = '待分類';
@@ -585,7 +595,7 @@ function openVaultIdb(): Promise<IDBDatabase> {
   return sharedIdbPromise;
 }
 
-function readFallbackLocalStorageVault(ledgerId: string): LedgerVaultData | null {
+function readFallbackLocalStorageRaw(ledgerId: string): unknown {
   if (typeof window === 'undefined') return null;
   try {
     const raw =
@@ -594,35 +604,48 @@ function readFallbackLocalStorageVault(ledgerId: string): LedgerVaultData | null
         ? window.localStorage.getItem('ledgerflow-vault-v3-fallback')
         : null);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as LedgerVaultData;
-    if (parsed && Array.isArray(parsed.accounts)) return parsed;
+    return JSON.parse(raw) as unknown;
   } catch {
     // ignore
   }
   return null;
 }
 
+/** 解碼儲存內容：密文需已解鎖，解碼失敗一律拋錯（絕不回傳 null，避免以空帳本覆寫無法解密的資料） */
+async function decodeStoredVault(ledgerId: string, stored: unknown): Promise<LedgerVaultData | null> {
+  if (isLocalEnvelope(stored)) {
+    return openLocalValue<LedgerVaultData>(stored, `vault:${ledgerId}`);
+  }
+  if (stored && typeof stored === 'object' && Array.isArray((stored as LedgerVaultData).accounts)) {
+    return stored as LedgerVaultData;
+  }
+  return null;
+}
+
+async function encodeVaultForStorage(ledgerId: string, vault: LedgerVaultData): Promise<unknown> {
+  return isLocalEncodingActive() ? sealLocalValue(vault, `vault:${ledgerId}`) : vault;
+}
+
 async function readVaultFromStorage(ledgerId: string): Promise<LedgerVaultData | null> {
-  let idbVault: LedgerVaultData | null = null;
+  let idbRaw: unknown = null;
   try {
     const db = await openVaultIdb();
-    const result = await new Promise<LedgerVaultData | undefined>((resolve, reject) => {
+    idbRaw = await new Promise<unknown>((resolve, reject) => {
       const tx = db.transaction(STORE_VAULT, 'readonly');
       const req = tx.objectStore(STORE_VAULT).get(ledgerId);
-      req.onsuccess = () => resolve(req.result as LedgerVaultData | undefined);
+      req.onsuccess = () => resolve(req.result as unknown);
       req.onerror = () => reject(req.error);
     });
-    if (result && Array.isArray(result.accounts)) {
-      idbVault = result;
-    }
   } catch {
     if (memoryVaultByLedger.has(ledgerId)) {
       return memoryVaultByLedger.get(ledgerId) ?? null;
     }
   }
 
+  const idbVault = await decodeStoredVault(ledgerId, idbRaw);
+
   // DE-09: 若 IDB 為空或版本落後於 localStorage 備援，自動復原較新版本，避免以空帳本覆寫資料
-  const lsVault = readFallbackLocalStorageVault(ledgerId);
+  const lsVault = await decodeStoredVault(ledgerId, readFallbackLocalStorageRaw(ledgerId));
   if (idbVault && lsVault) {
     const lsNewer =
       (lsVault.revision ?? 0) > (idbVault.revision ?? 0) ||
@@ -633,12 +656,13 @@ async function readVaultFromStorage(ledgerId: string): Promise<LedgerVaultData |
 }
 
 async function writeVaultToStorage(ledgerId: string, vault: LedgerVaultData): Promise<void> {
+  const stored = await encodeVaultForStorage(ledgerId, vault);
   memoryVaultByLedger.set(ledgerId, vault);
   try {
     const db = await openVaultIdb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_VAULT, 'readwrite');
-      tx.objectStore(STORE_VAULT).put(vault, ledgerId);
+      tx.objectStore(STORE_VAULT).put(stored, ledgerId);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
@@ -646,7 +670,7 @@ async function writeVaultToStorage(ledgerId: string, vault: LedgerVaultData): Pr
   } catch (idbErr) {
     if (typeof window !== 'undefined') {
       try {
-        window.localStorage.setItem(`${FALLBACK_LS_PREFIX}${ledgerId}`, JSON.stringify(vault));
+        window.localStorage.setItem(`${FALLBACK_LS_PREFIX}${ledgerId}`, JSON.stringify(stored));
         return;
       } catch (lsErr) {
         const isQuota =
@@ -840,11 +864,26 @@ export function ensureEnvelopesForMonth(vault: LedgerVaultData, monthKey: string
 
 // --- Local Receipt Blob Store (IndexedDB) ---
 
+async function encodeReceiptForStorage(record: StoredReceiptRecord): Promise<StoredReceiptRecord> {
+  const { encrypted: _drop, ...plain } = record;
+  if (!isLocalEncodingActive()) return plain;
+  const blob = await sealLocalBlob(record.blob, record.contentType, `receipt:${record.receiptKey}`);
+  return { ...plain, blob, encrypted: true };
+}
+
+async function decodeReceiptFromStorage(rec: StoredReceiptRecord): Promise<StoredReceiptRecord> {
+  if (!rec.encrypted) return rec;
+  const blob = await openLocalBlob(rec.blob, `receipt:${rec.receiptKey}`);
+  const { encrypted: _drop, ...plain } = rec;
+  return { ...plain, blob };
+}
+
 export async function putLocalReceipt(record: StoredReceiptRecord): Promise<void> {
+  const stored = await encodeReceiptForStorage(record);
   const db = await openVaultIdb();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_RECEIPTS, 'readwrite');
-    tx.objectStore(STORE_RECEIPTS).put(record);
+    tx.objectStore(STORE_RECEIPTS).put(stored);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
@@ -859,24 +898,79 @@ export async function getLocalReceipt(receiptKey: string): Promise<StoredReceipt
       req.onsuccess = () => resolve(req.result as StoredReceiptRecord | undefined);
       req.onerror = () => reject(req.error);
     });
-    return rec ?? null;
+    return rec ? await decodeReceiptFromStorage(rec) : null;
   } catch {
     return null;
   }
 }
 
+async function listRawLocalReceipts(): Promise<StoredReceiptRecord[]> {
+  const db = await openVaultIdb();
+  return new Promise<StoredReceiptRecord[]>((resolve, reject) => {
+    const tx = db.transaction(STORE_RECEIPTS, 'readonly');
+    const req = tx.objectStore(STORE_RECEIPTS).getAll();
+    req.onsuccess = () => resolve((req.result as StoredReceiptRecord[]) ?? []);
+    req.onerror = () => reject(req.error);
+  });
+}
+
 export async function listAllLocalReceipts(): Promise<StoredReceiptRecord[]> {
   try {
-    const db = await openVaultIdb();
-    return await new Promise<StoredReceiptRecord[]>((resolve, reject) => {
-      const tx = db.transaction(STORE_RECEIPTS, 'readonly');
-      const req = tx.objectStore(STORE_RECEIPTS).getAll();
-      req.onsuccess = () => resolve((req.result as StoredReceiptRecord[]) ?? []);
-      req.onerror = () => reject(req.error);
-    });
+    const out: StoredReceiptRecord[] = [];
+    for (const raw of await listRawLocalReceipts()) {
+      try {
+        out.push(await decodeReceiptFromStorage(raw));
+      } catch {
+        // 無法解密的收據略過，不影響其他收據
+      }
+    }
+    return out;
   } catch {
     return [];
   }
+}
+
+/**
+ * 依目前的加密狀態重寫所有帳本與收據（啟用／停用本機加密時使用，可重複執行）。
+ * 回傳無法轉換的收據數，呼叫端據此決定是否可標記為完成。
+ */
+export function rewriteAllLocalData(): Promise<{ failedReceipts: number }> {
+  return runVaultTransaction(async () => {
+    for (const book of listLedgers()) {
+      const vault = await readVaultFromStorage(book.id);
+      if (!vault) continue;
+      await writeVaultToStorage(book.id, vault);
+      if (typeof window !== 'undefined') {
+        try {
+          const key = `${FALLBACK_LS_PREFIX}${book.id}`;
+          if (window.localStorage.getItem(key) !== null) {
+            window.localStorage.setItem(key, JSON.stringify(await encodeVaultForStorage(book.id, vault)));
+          }
+        } catch {
+          // 備援副本更新失敗不影響主儲存
+        }
+      }
+    }
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.removeItem('ledgerflow-vault-v3-fallback');
+      } catch {
+        // ignore
+      }
+    }
+
+    const wantEncrypted = isLocalEncodingActive();
+    let failedReceipts = 0;
+    for (const raw of await listRawLocalReceipts()) {
+      if (Boolean(raw.encrypted) === wantEncrypted) continue;
+      try {
+        await putLocalReceipt(await decodeReceiptFromStorage(raw));
+      } catch {
+        failedReceipts += 1;
+      }
+    }
+    return { failedReceipts };
+  });
 }
 
 export async function deleteLocalReceipt(receiptKey: string): Promise<boolean> {

@@ -17,6 +17,7 @@ import { AiMonthlyReportCard } from '../components/analytics/AiMonthlyReportCard
 import { CashflowForecastView } from '../components/analytics/CashflowForecastView';
 import { FxPortfolioSection } from '../components/analytics/FxPortfolioSection';
 import { FxSummarySection } from '../components/analytics/FxSummarySection';
+import { PdfExportCard } from '../components/analytics/PdfExportCard';
 import { TagStatsSection } from '../components/analytics/TagStatsSection';
 import { displayHkd } from '../lib/privacy';
 
@@ -308,6 +309,13 @@ export function AnalyticsPage({
         cycleLabel={analytics.cycleLabel}
         cycleOffset={cycleOffset}
         hideAmounts={hideAmounts}
+      />
+
+      <PdfExportCard
+        key={analytics.cycleKey}
+        cycleLabel={analytics.cycleLabel}
+        cycleOffset={cycleOffset}
+        defaultHideAmounts={hideAmounts}
       />
 
       {/* 2. 三欄收支摘要卡 */}

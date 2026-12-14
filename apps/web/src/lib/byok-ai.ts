@@ -6,7 +6,7 @@ import {
   type AiAssistantResponseDto,
   type ReceiptOcrDraftDto,
 } from '@ledgerflow/shared';
-import { nativePrefs } from './native';
+import { nativePrefs, nativeSecrets } from './native';
 import { computeLocalAnalytics, computeLocalDashboardSummary } from './local-engine/vault-analytics';
 import { getLocalReceipt, loadVault, SYSTEM_UNCAT_NAME, toEpochMs } from './local-engine/vault-store';
 
@@ -20,6 +20,15 @@ export interface ByokAiSettings {
 }
 
 const BYOK_AI_STORAGE_KEY = 'ledgerflow-byok-ai-v3';
+const BYOK_KEYCHAIN_NAME = 'byok-api-key';
+
+/** 原生 App 的 API Key 存於系統 Keychain，這裡只保留啟動後載入的記憶體副本 */
+let keychainApiKey: string | null = null;
+
+interface StoredByokAiSettings extends Partial<ByokAiSettings> {
+  /** 為 true 代表 apiKey 存於 Keychain，儲存的 JSON 不含金鑰 */
+  keychain?: boolean;
+}
 
 export const BYOK_PROVIDER_PRESETS: Record<
   ByokAiProvider,
@@ -50,14 +59,15 @@ export function readByokAiSettingsSync(): ByokAiSettings | null {
   try {
     const raw = window.localStorage.getItem(BYOK_AI_STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<ByokAiSettings>;
-    if (!parsed.apiKey?.trim()) return null;
+    const parsed = JSON.parse(raw) as StoredByokAiSettings;
+    const apiKey = (parsed.keychain ? keychainApiKey : parsed.apiKey)?.trim();
+    if (!apiKey) return null;
     const provider: ByokAiProvider =
       parsed.provider === 'openrouter' || parsed.provider === 'custom' ? parsed.provider : 'gemini';
     const preset = BYOK_PROVIDER_PRESETS[provider];
     return {
       provider,
-      apiKey: parsed.apiKey.trim(),
+      apiKey,
       model: parsed.model?.trim() || preset.defaultModel,
       baseUrl: parsed.baseUrl?.trim() || preset.defaultBaseUrl,
     };
@@ -68,9 +78,36 @@ export function readByokAiSettingsSync(): ByokAiSettings | null {
 
 export async function hydrateByokAiSettings(): Promise<ByokAiSettings | null> {
   const raw = await nativePrefs.get(BYOK_AI_STORAGE_KEY);
-  if (!raw) return readByokAiSettingsSync();
+  if (!raw) {
+    // 重新安裝 App 後 Keychain 可能殘留舊金鑰，沒有設定檔時一併清除
+    keychainApiKey = null;
+    await nativeSecrets.remove(BYOK_KEYCHAIN_NAME);
+    return readByokAiSettingsSync();
+  }
+
+  let toStore = raw;
+  if (nativeSecrets.isAvailable()) {
+    try {
+      const parsed = JSON.parse(raw) as StoredByokAiSettings;
+      if (parsed.keychain) {
+        keychainApiKey = await nativeSecrets.get(BYOK_KEYCHAIN_NAME);
+      } else if (parsed.apiKey?.trim()) {
+        // 舊版明文金鑰一次性搬入 Keychain；搬移失敗則保留原狀以免遺失
+        const apiKey = parsed.apiKey.trim();
+        if (await nativeSecrets.set(BYOK_KEYCHAIN_NAME, apiKey)) {
+          keychainApiKey = apiKey;
+          const { apiKey: _plain, ...rest } = parsed;
+          toStore = JSON.stringify({ ...rest, keychain: true });
+          await nativePrefs.set(BYOK_AI_STORAGE_KEY, toStore);
+        }
+      }
+    } catch {
+      // 設定檔損毀時沿用原內容
+    }
+  }
+
   try {
-    window.localStorage.setItem(BYOK_AI_STORAGE_KEY, raw);
+    window.localStorage.setItem(BYOK_AI_STORAGE_KEY, toStore);
   } catch {
     // ignore
   }
@@ -96,13 +133,28 @@ export function validateByokAiBaseUrl(baseUrl: string): string {
 
 export async function saveByokAiSettings(settings: ByokAiSettings | null): Promise<void> {
   if (!settings || !settings.apiKey.trim()) {
+    keychainApiKey = null;
+    await nativeSecrets.remove(BYOK_KEYCHAIN_NAME);
     await nativePrefs.remove(BYOK_AI_STORAGE_KEY);
     return;
   }
   const safeBaseUrl = validateByokAiBaseUrl(settings.baseUrl);
+  const apiKey = settings.apiKey.trim();
+  if (nativeSecrets.isAvailable()) {
+    if (!(await nativeSecrets.set(BYOK_KEYCHAIN_NAME, apiKey))) {
+      throw new Error('無法將 API Key 安全存入系統鑰匙圈，請稍後重試');
+    }
+    keychainApiKey = apiKey;
+    const { apiKey: _omit, ...rest } = settings;
+    await nativePrefs.set(
+      BYOK_AI_STORAGE_KEY,
+      JSON.stringify({ ...rest, baseUrl: safeBaseUrl, keychain: true }),
+    );
+    return;
+  }
   await nativePrefs.set(
     BYOK_AI_STORAGE_KEY,
-    JSON.stringify({ ...settings, baseUrl: safeBaseUrl }),
+    JSON.stringify({ ...settings, apiKey, baseUrl: safeBaseUrl }),
   );
 }
 

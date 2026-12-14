@@ -55,9 +55,6 @@
 
 ---
 
-## 同時享受：Safari 主畫面 PWA 真背景推播（Web Push + Worker Cron）
+## 通知說明
 
-即使暫未安裝 `.ipa`，只要你將 `https://ledgerflow-hk.pages.dev` 透過 Safari「分享 → 加入主畫面」，打開主畫面圖示後前往：
-**設定 → 外觀預算 → 背景推播通知（Web Push + Cron）→ 立即啟用背景推播**
-
-Cloudflare Worker 每日香港時間 **09:00 AM** 會自動檢查到期固定開支、信用卡還款日、待確認收件匣與 AA 待收款，並直接透過加密 Web Push 推送到你的 iPhone 鎖定畫面（完全不需要保持網頁開啟）。
+LedgerFlow 已是零後端架構，**不再提供**雲端背景推播（Web Push / Cloudflare Worker）。到期提醒由 App 開啟時於本機計算，並可使用原生本機通知。

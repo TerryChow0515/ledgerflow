@@ -7,7 +7,7 @@ const config: CapacitorConfig = {
   server: {
     iosScheme: 'capacitor',
     androidScheme: 'https',
-    allowNavigation: ['terrychow0515.github.io', 'accounts.google.com', 'www.googleapis.com'],
+    allowNavigation: ['accounts.google.com', 'www.googleapis.com'],
   },
   ios: {
     contentInset: 'automatic',

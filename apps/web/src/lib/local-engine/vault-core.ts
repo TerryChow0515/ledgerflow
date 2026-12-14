@@ -1147,7 +1147,6 @@ export async function localReconcileAccount(
       : diffCents > 0
         ? 'debit'
         : 'credit';
-  const counterSideForDiff = accSideForDiff === 'debit' ? 'credit' : 'debit';
 
   if (parsed.data.mode === 'expense' && parsed.data.expenseAccountId) {
     const expAcc = vault.accounts.find((a) => a.id === parsed.data.expenseAccountId);
@@ -1201,17 +1200,48 @@ export async function localReconcileAccount(
     return { reconciled: true, diffCents, account: acc, entry };
   }
 
+  const entry = createEquityAdjustmentEntry(
+    vault,
+    acc,
+    diffCents,
+    parsed.data.note ?? '手動校準帳戶餘額',
+    `餘額校準 (${acc.name})`,
+  );
+  vault.entries.unshift(entry);
+  recomputeAllAccountBalances(vault);
+  await saveVault(vault);
+  return { reconciled: true, diffCents, account: acc, entry };
+}
+
+function createEquityAdjustmentEntry(
+  vault: LedgerVaultData,
+  acc: AccountDto,
+  diffCents: number,
+  note: string,
+  merchantName: string,
+): JournalEntryDto {
+  const accSideForDiff =
+    acc.kind === 'liability'
+      ? diffCents > 0
+        ? 'credit'
+        : 'debit'
+      : diffCents > 0
+        ? 'debit'
+        : 'credit';
+  const counterSideForDiff = accSideForDiff === 'debit' ? 'credit' : 'debit';
+  const nowIso = new Date().toISOString();
+  const entryId = nextUuid();
   const eq = getSystemAccount(vault, 'equity', SYSTEM_EQUITY_NAME);
-  const entry: JournalEntryDto = {
+  return {
     id: entryId,
     txKind: 'adjustment',
-    merchantName: `餘額校準 (${acc.name})`,
+    merchantName,
     amountCents: Math.abs(diffCents),
     originalCurrency: 'HKD',
     originalAmountCents: null,
     fxRate: 1,
     receiptKey: null,
-    note: parsed.data.note ?? '手動校準帳戶餘額',
+    note,
     source: 'reconcile',
     status: 'reconciled',
     isRecurring: false,
@@ -1244,10 +1274,59 @@ export async function localReconcileAccount(
       },
     ],
   };
-  vault.entries.unshift(entry);
-  recomputeAllAccountBalances(vault);
-  await saveVault(vault);
-  return { reconciled: true, diffCents, account: acc, entry };
+}
+
+export interface MarketValueUpdateInput {
+  accountId: string;
+  /** 新市值（港幣分） */
+  marketValueCents: number;
+}
+
+/**
+ * v3.8: 批量更新股票／ETF／強積金市值：每個有變動的戶口寫入一筆「餘額校準」調整分錄（對沖權益帳），
+ * 不計入收支預算；所有變動於同一次寫入原子完成，任何一項驗證失敗則全部不套用。
+ */
+export async function localBatchUpdateMarketValues(
+  updates: MarketValueUpdateInput[],
+  note = '批量更新市值',
+): Promise<{ updatedCount: number; unchangedCount: number; totalDiffCents: number }> {
+  if (!Array.isArray(updates) || updates.length === 0 || updates.length > 200) {
+    throw new LocalEngineError('請提供 1 至 200 個要更新的戶口', 400);
+  }
+  return runVaultTransaction(async () => {
+    const vault = await loadVault();
+    const seen = new Set<string>();
+    const planned: Array<{ acc: AccountDto; diffCents: number }> = [];
+    for (const u of updates) {
+      if (seen.has(u.accountId)) throw new LocalEngineError('同一戶口不可重複更新', 400);
+      seen.add(u.accountId);
+      if (!Number.isSafeInteger(u.marketValueCents) || u.marketValueCents < 0 || u.marketValueCents > 10_000_000_000_000) {
+        throw new LocalEngineError('市值必須為 0 或以上的有效金額', 400);
+      }
+      const acc = vault.accounts.find((a) => a.id === u.accountId);
+      if (!acc) throw new LocalEngineError('找不到指定的帳戶', 404);
+      if (acc.kind !== 'asset' || (acc.subType !== 'investment' && acc.subType !== 'mpf')) {
+        throw new LocalEngineError(`「${acc.name}」不是股票／ETF／強積金戶口，不能批量更新市值`, 400);
+      }
+      planned.push({ acc, diffCents: u.marketValueCents - acc.balanceCents });
+    }
+
+    let totalDiffCents = 0;
+    let updatedCount = 0;
+    for (const { acc, diffCents } of planned) {
+      if (diffCents === 0) continue;
+      vault.entries.unshift(
+        createEquityAdjustmentEntry(vault, acc, diffCents, note, `市值更新 (${acc.name})`),
+      );
+      totalDiffCents += diffCents;
+      updatedCount += 1;
+    }
+    if (updatedCount > 0) {
+      recomputeAllAccountBalances(vault);
+      await saveVault(vault);
+    }
+    return { updatedCount, unchangedCount: planned.length - updatedCount, totalDiffCents };
+  });
 }
 
 // --- Settings ---

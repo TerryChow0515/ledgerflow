@@ -97,10 +97,12 @@
           <strong>外幣即時匯率（Exchange Rates）：</strong> 當你使用外幣換算功能時，瀏覽器會直接向 <code>https://open.er-api.com</code> 查詢公開參考匯率（僅傳送一般 HTTP 查詢，不包含任何個人或帳本資料），並於本機快取 6 小時。
         </li>
         <li>
-          <strong>選填個人 AI 金鑰（BYOK）：</strong> 若你自願於設定頁填入個人 Google Gemini、OpenRouter 或自訂 HTTPS API Key，該金鑰僅儲存於你的裝置瀏覽器本地儲存空間；AI 請求會由你的瀏覽器直接經 HTTPS 傳送至你所選擇的 AI 服務商，不經開發者伺服器轉發。
+          <strong>選填個人 AI 金鑰（BYOK）：</strong> 若你自願於設定頁填入個人 Google Gemini、OpenRouter 或自訂 HTTPS API Key，該金鑰僅儲存於你的裝置：iOS 原生 App 存於系統鑰匙圈（Keychain），網頁版存於瀏覽器本地儲存空間；AI 請求會由你的瀏覽器直接經 HTTPS 傳送至你所選擇的 AI 服務商，不經開發者伺服器轉發。
         </li>
         <li>
-          <strong>Google Drive 傳輸與儲存安全：</strong> 所有同步至 Google Drive <code>appDataFolder</code> 的帳本與收據均透過 HTTPS 加密傳輸，並受你個人 Google 帳戶的安全機制保護。
+          <strong>Google Drive 傳輸與儲存安全：</strong> 所有同步至 Google Drive <code>appDataFolder</code> 的帳本與收據均透過 HTTPS 加密傳輸，並受你個人 Google 帳戶的安全機制保護。你亦可於設定頁啟用「端對端加密」：帳本與收據會先以你的同步密碼（PBKDF2-SHA256 衍生金鑰、AES-256-GCM）在本機加密才上傳，同步密碼不會離開你的裝置，開發者與 Google 均無法解密；        </li>
+        <li>
+          <strong>本機資料加密（選填）：</strong> 啟用 App 安全密碼鎖後，你可另外開啟「加密本機帳本與收據」：裝置內的帳本與收據會以隨機資料金鑰（AES-256-GCM）加密，該金鑰由你的安全密碼（PBKDF2-SHA256）包裹，解鎖後只存在記憶體。安全密碼無法找回，忘記密碼會令裝置內資料無法讀取。
         </li>
       </ul>
 

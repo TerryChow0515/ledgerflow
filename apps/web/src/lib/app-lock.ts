@@ -2,14 +2,15 @@ import { nativePrefs } from './native';
 
 const APP_LOCK_KEY = 'ledgerflow-app-lock-v1';
 const APP_LOCK_FAIL_KEY = 'ledgerflow-app-lock-fail-v1';
-const PBKDF2_ITERATIONS = 100_000;
+const PBKDF2_ITERATIONS_V2 = 100_000;
+const PBKDF2_ITERATIONS_V3 = 600_000;
 
 export interface AppLockConfig {
   enabled: boolean;
   pinHash: string;
   pinSalt: string;
-  /** 'pbkdf2-v2' 使用 PBKDF2-HMAC-SHA256 (100,000 次迭代)；舊版未填則為 'sha256-v1' */
-  kdf?: 'sha256-v1' | 'pbkdf2-v2';
+  /** 'pbkdf2-v3' 為 PBKDF2-HMAC-SHA256 (600,000 次迭代)；'pbkdf2-v2' 為 100,000 次；舊版未填則為 'sha256-v1' */
+  kdf?: 'sha256-v1' | 'pbkdf2-v2' | 'pbkdf2-v3';
   preferBiometric: boolean;
   autoLockAfterSec: number;
 }
@@ -40,7 +41,7 @@ async function legacySha256Hex(input: string): Promise<string> {
   return bytesToHex(new Uint8Array(digest));
 }
 
-async function derivePbkdf2Hex(pin: string, saltHex: string): Promise<string> {
+async function derivePbkdf2Hex(pin: string, saltHex: string, iterations: number): Promise<string> {
   const encoder = new TextEncoder();
   const keyMaterial = await crypto.subtle.importKey(
     'raw',
@@ -54,7 +55,7 @@ async function derivePbkdf2Hex(pin: string, saltHex: string): Promise<string> {
       name: 'PBKDF2',
       hash: 'SHA-256',
       salt: encoder.encode(saltHex),
-      iterations: PBKDF2_ITERATIONS,
+      iterations,
     },
     keyMaterial,
     256,
@@ -66,6 +67,10 @@ function randomSalt(): string {
   const arr = new Uint8Array(16);
   crypto.getRandomValues(arr);
   return bytesToHex(arr);
+}
+
+function normalizeKdf(value: unknown): NonNullable<AppLockConfig['kdf']> {
+  return value === 'pbkdf2-v3' || value === 'pbkdf2-v2' ? value : 'sha256-v1';
 }
 
 export function readAppLockRateLimitState(): AppLockRateLimitState {
@@ -125,7 +130,7 @@ export function readAppLockSync(): AppLockConfig | null {
         enabled: true,
         pinHash: parsed.pinHash,
         pinSalt: parsed.pinSalt,
-        kdf: parsed.kdf === 'pbkdf2-v2' ? 'pbkdf2-v2' : 'sha256-v1',
+        kdf: normalizeKdf(parsed.kdf),
         preferBiometric: parsed.preferBiometric !== false,
         autoLockAfterSec:
           typeof parsed.autoLockAfterSec === 'number' ? parsed.autoLockAfterSec : 60,
@@ -147,7 +152,7 @@ export async function hydrateAppLock(): Promise<AppLockConfig | null> {
         enabled: true,
         pinHash: parsed.pinHash,
         pinSalt: parsed.pinSalt,
-        kdf: parsed.kdf === 'pbkdf2-v2' ? 'pbkdf2-v2' : 'sha256-v1',
+        kdf: normalizeKdf(parsed.kdf),
         preferBiometric: parsed.preferBiometric !== false,
         autoLockAfterSec:
           typeof parsed.autoLockAfterSec === 'number' ? parsed.autoLockAfterSec : 60,
@@ -173,12 +178,12 @@ export async function enableAppLockPin(
     throw new Error('請設定 4 至 6 位數字密碼');
   }
   const salt = randomSalt();
-  const hash = await derivePbkdf2Hex(pin, salt);
+  const hash = await derivePbkdf2Hex(pin, salt, PBKDF2_ITERATIONS_V3);
   const cfg: AppLockConfig = {
     enabled: true,
     pinHash: hash,
     pinSalt: salt,
-    kdf: 'pbkdf2-v2',
+    kdf: 'pbkdf2-v3',
     preferBiometric,
     autoLockAfterSec: 60,
   };
@@ -200,21 +205,24 @@ export async function verifyAppLockPin(pin: string, cfg: AppLockConfig): Promise
   }
 
   let ok = false;
-  if (cfg.kdf === 'pbkdf2-v2') {
-    const candidate = await derivePbkdf2Hex(pin, cfg.pinSalt);
+  if (cfg.kdf === 'pbkdf2-v3') {
+    const candidate = await derivePbkdf2Hex(pin, cfg.pinSalt, PBKDF2_ITERATIONS_V3);
     ok = constantTimeHexEqual(candidate, cfg.pinHash);
   } else {
-    const candidate = await legacySha256Hex(`${cfg.pinSalt}:${pin}`);
+    const candidate =
+      cfg.kdf === 'pbkdf2-v2'
+        ? await derivePbkdf2Hex(pin, cfg.pinSalt, PBKDF2_ITERATIONS_V2)
+        : await legacySha256Hex(`${cfg.pinSalt}:${pin}`);
     ok = constantTimeHexEqual(candidate, cfg.pinHash);
-    // 舊版 SHA-256 驗證通過後自動無縫升級至 PBKDF2-v2
+    // 舊版（SHA-256 / 100k PBKDF2）驗證通過後自動無縫升級至 600k PBKDF2
     if (ok) {
       const upgradedSalt = randomSalt();
-      const upgradedHash = await derivePbkdf2Hex(pin, upgradedSalt);
+      const upgradedHash = await derivePbkdf2Hex(pin, upgradedSalt, PBKDF2_ITERATIONS_V3);
       const nextCfg: AppLockConfig = {
         ...cfg,
         pinSalt: upgradedSalt,
         pinHash: upgradedHash,
-        kdf: 'pbkdf2-v2',
+        kdf: 'pbkdf2-v3',
       };
       void nativePrefs.set(APP_LOCK_KEY, JSON.stringify(nextCfg)).catch(() => {});
     }

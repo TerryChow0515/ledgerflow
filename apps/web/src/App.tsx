@@ -34,6 +34,7 @@ import { GoogleSignInScreen } from './components/GoogleSignInScreen';
 import { api, type RefreshScope } from './lib/api';
 import { hydrateAppLock, readAppLockSync, type AppLockConfig } from './lib/app-lock';
 import { hydrateByokAiSettings } from './lib/byok-ai';
+import { hydrateLocalCryptConfig } from './lib/local-data-encryption';
 import {
   getDriveSyncSnapshot,
   initGoogleDriveSync,
@@ -376,21 +377,25 @@ export function App() {
       void refreshCore('all');
     });
 
-    void Promise.all([
-      initGoogleDriveSync(),
-      hydrateByokAiSettings(),
-      hydrateAppLock(),
-      hydrateThemePrefs(),
-    ]).then(([snap, _ai, lock]) => {
-      if (!active) return;
-      setDriveSnap(snap);
-      setGuestDismissed(isGuestModeChosen());
-      if (lock?.enabled) {
-        setAppLockCfg(lock);
-        setIsAppLocked(true);
-      }
-      setBootReady(true);
-    });
+    void hydrateLocalCryptConfig()
+      .then(() =>
+        Promise.all([
+          initGoogleDriveSync(),
+          hydrateByokAiSettings(),
+          hydrateAppLock(),
+          hydrateThemePrefs(),
+        ]),
+      )
+      .then(([snap, _ai, lock]) => {
+        if (!active) return;
+        setDriveSnap(snap);
+        setGuestDismissed(isGuestModeChosen());
+        if (lock?.enabled) {
+          setAppLockCfg(lock);
+          setIsAppLocked(true);
+        }
+        setBootReady(true);
+      });
 
     return () => {
       active = false;
@@ -400,11 +405,11 @@ export function App() {
   }, [refreshCore]);
 
   useEffect(() => {
-    if (!bootReady) return;
+    if (!bootReady || isAppLocked) return;
     void refreshCore('all');
     void loadTemplates();
     void materializeRecurringIfNeeded(true);
-  }, [bootReady, loadTemplates, materializeRecurringIfNeeded, refreshCore]);
+  }, [bootReady, isAppLocked, loadTemplates, materializeRecurringIfNeeded, refreshCore]);
 
   // 監聽背景切換（逾 60 秒自動上鎖 + 返回前景同步）、網路恢復與原生 Deep Link
   useEffect(() => {

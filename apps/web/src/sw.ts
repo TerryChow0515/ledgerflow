@@ -90,7 +90,14 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const rawData = event.notification.data as { url?: string } | undefined;
-  const targetUrl = rawData?.url || self.registration.scope || '/';
+  const scope = self.registration.scope || '/';
+  let targetUrl = scope;
+  try {
+    const candidate = new URL(rawData?.url || scope, scope);
+    if (candidate.origin === new URL(scope).origin) targetUrl = candidate.href;
+  } catch {
+    // keep scope
+  }
 
   const focusOrOpen = (async () => {
     const windowClients = await self.clients.matchAll({

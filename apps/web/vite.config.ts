@@ -3,6 +3,33 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+// 僅於正式建置注入 CSP（開發模式 HMR 需要 inline script，故不套用）；connect-src 需容許用戶自訂 https AI 端點
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com",
+  "style-src 'self' 'unsafe-inline' https://accounts.google.com",
+  "img-src 'self' data: blob: https:",
+  "font-src 'self' data:",
+  "connect-src 'self' https: http://localhost:* http://127.0.0.1:*",
+  "worker-src 'self' blob:",
+  'frame-src https://accounts.google.com',
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ');
+
+const injectCsp = () => ({
+  name: 'ledgerflow-inject-csp',
+  apply: 'build' as const,
+  transformIndexHtml: () => [
+    {
+      tag: 'meta',
+      attrs: { 'http-equiv': 'Content-Security-Policy', content: CONTENT_SECURITY_POLICY },
+      injectTo: 'head-prepend' as const,
+    },
+  ],
+});
+
 export default defineConfig(({ mode }) => {
   const isNativeBuild = mode === 'native';
   const rawBase = process.env.VITE_BASE_PATH?.trim() || '/';
@@ -15,6 +42,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       tailwindcss(),
+      injectCsp(),
       VitePWA({
         disable: isNativeBuild,
         strategies: 'injectManifest',

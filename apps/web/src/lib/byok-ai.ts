@@ -16,6 +16,7 @@ import {
   type LocalEnvelope,
 } from './local-crypto';
 import { nativePrefs, nativeSecrets } from './native';
+import { redactPiiText, redactStatementLinesForAi } from './pii-redact';
 import { computeLocalAnalytics, computeLocalDashboardSummary } from './local-engine/vault-analytics';
 import { getLocalReceipt, loadVault, SYSTEM_UNCAT_NAME, toEpochMs } from './local-engine/vault-store';
 
@@ -517,7 +518,7 @@ export async function askByokAiAssistant(
     .map((e) => ({
       date: e.occurredAt.slice(0, 10),
       kind: e.txKind,
-      merchant: e.merchantName,
+      merchant: redactPiiText(e.merchantName).text,
       amountHkd: (e.amountCents / 100).toFixed(2),
       category: e.lines.find((l) => l.accountKind === 'expense')?.accountName ?? null,
       account:
@@ -806,8 +807,10 @@ export async function parseBankStatementWithByokAi(
     .filter((a) => a.kind === 'expense' && a.isActive)
     .map((a) => ({ id: a.id, name: a.name }));
 
+  // 送出至外部 AI 前先於本機自動去敏（移除姓名／地址頁首、遮蔽卡號／戶口／HKID／電話／電郵）
+  const { sanitizedLines } = redactStatementLinesForAi(lines);
   // 限制文字長度避免超出 context
-  const trimmedText = lines.slice(0, 320).join('\n').slice(0, 18000);
+  const trimmedText = sanitizedLines.slice(0, 320).join('\n').slice(0, 18000);
 
   const systemPrompt = `你是香港銀行及信用卡月結單解析專家。請從以下月結單文字中抽出所有真實交易明細（忽略上期結欠 Previous Balance、總計 Total、最低還款額 Minimum Payment、頁碼、廣告條款），只輸出一個合法 JSON 物件：
 {

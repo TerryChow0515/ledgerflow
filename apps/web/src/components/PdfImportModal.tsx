@@ -464,10 +464,13 @@ export function PdfImportModal({
                 type="button"
                 disabled={aiParsing}
                 onClick={() => void handleByokAiParse()}
+                title="送出至個人 AI 前會於本機自動遮蔽姓名、戶口／卡號、身份證、電話與地址"
                 className="lf-accent-bg flex w-full items-center justify-center gap-1.5 rounded-[14px] py-3 text-[13px] font-semibold"
               >
                 <Sparkles className="h-4 w-4" />
-                {aiParsing ? '正在以個人 AI 精準解析...' : `使用個人 AI 精準解析（${rawLines.length} 行文字）`}
+                {aiParsing
+                  ? '正在本機去敏並以 AI 精準解析...'
+                  : `使用個人 AI 精準解析（本機自動去敏 · ${rawLines.length} 行）`}
               </button>
             )}
           </div>
@@ -712,10 +715,11 @@ export function PdfImportModal({
                     type="button"
                     disabled={aiParsing}
                     onClick={() => void handleByokAiParse()}
+                    title="送出至個人 AI 前會於本機自動遮蔽姓名、戶口／卡號、身份證、電話與地址"
                     className="inline-flex items-center gap-1 rounded-full bg-[#5856D6]/14 px-2.5 py-0.5 text-[11px] font-semibold text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]"
                   >
                     <Sparkles className="h-3 w-3" />
-                    {aiParsing ? 'AI 解析中...' : 'AI 精準重析'}
+                    {aiParsing ? '去敏解析中...' : 'AI 去敏重析'}
                   </button>
                 )}
               </div>

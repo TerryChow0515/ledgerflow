@@ -175,7 +175,7 @@ export function App() {
       undoTimerRef.current = window.setTimeout(() => {
         undoTimerRef.current = null;
         setUndoBanner(null);
-      }, 4500);
+      }, 5500);
     },
     [],
   );
@@ -542,6 +542,66 @@ export function App() {
       setOnboardingOpen(true);
     }
   }, [driveSnap.user, guestDismissed, ledger, loadSettings, loading]);
+
+  // v4.5: 桌面／iPad 快捷鍵（無彈窗且非輸入焦點時按 N 或 Cmd/Ctrl+K 開快速記帳，按 V 開粵語語音記帳）
+  useEffect(() => {
+    if (!bootReady || isAppLocked) return;
+    const anyModalOpen =
+      quickModalOpen ||
+      voiceModalOpen ||
+      aiAssistantOpen ||
+      csvImportOpen ||
+      pdfImportOpen ||
+      onboardingOpen ||
+      Boolean(editTarget) ||
+      Boolean(reconcileTarget) ||
+      showSignInOverlay;
+    if (anyModalOpen) return;
+
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setQuickDraft(null);
+        setQuickAutoReceipt(false);
+        setQuickModalOpen(true);
+        if (!templatesLoadedRef.current) void loadTemplates();
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase() ?? '';
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
+        return;
+      }
+      const key = e.key.toLowerCase();
+      if (key === 'n') {
+        e.preventDefault();
+        setQuickDraft(null);
+        setQuickAutoReceipt(false);
+        setQuickModalOpen(true);
+        if (!templatesLoadedRef.current) void loadTemplates();
+      } else if (key === 'v') {
+        e.preventDefault();
+        setVoiceModalOpen(true);
+      }
+    };
+
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+  }, [
+    aiAssistantOpen,
+    bootReady,
+    csvImportOpen,
+    editTarget,
+    isAppLocked,
+    loadTemplates,
+    onboardingOpen,
+    pdfImportOpen,
+    quickModalOpen,
+    reconcileTarget,
+    showSignInOverlay,
+    voiceModalOpen,
+  ]);
 
   // 網路連線狀態與重連同步已統一交由上方 subscribeNativeLifecycle({ onNetworkChange }) 處理（避免 Web 雙重 online 監聽）
 

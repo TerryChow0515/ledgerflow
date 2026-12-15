@@ -1,12 +1,12 @@
 # 智帳通 LedgerFlow — 全新 AI 接管指南（Handover Guide）
 
-> **給接手的 AI 助手**：請在修改任何程式碼前先完整閱讀本文件。本專案已演進至 **v4.4**，為 **100% 零後端、零 Neon、零 Cloudflare** 的本機優先（Local-First）複式記帳 PWA 與 Capacitor iOS App。請以**簡潔香港繁體中文**與用戶溝通。
+> **給接手的 AI 助手**：請在修改任何程式碼前先完整閱讀本文件。本專案已演進至 **v4.5**，為 **100% 零後端、零 Neon、零 Cloudflare** 的本機優先（Local-First）複式記帳 PWA 與 Capacitor iOS App。請以**簡潔香港繁體中文**與用戶溝通。
 
 ---
 
 ## 1. 專案基本資料與現況
 
-- **專案名稱**：智帳通 LedgerFlow（當前版本：**v4.4**，iOS `MARKETING_VERSION = 4.4` / `CURRENT_PROJECT_VERSION = 14`）
+- **專案名稱**：智帳通 LedgerFlow（當前版本：**v4.5**，iOS `MARKETING_VERSION = 4.5` / `CURRENT_PROJECT_VERSION = 15`）
 - **唯一正式本機路徑**：`C:\Users\User\Desktop\ledgerflow`
 - **GitHub 倉庫**：`https://github.com/TerryChow0515/ledgerflow`（分支：`main`，Public）
 - **線上正式網址（GitHub Pages）**：`https://terrychow0515.github.io/ledgerflow/`
@@ -67,6 +67,7 @@ Monorepo 僅保留兩個 Workspace（見根目錄 `package.json`）：`packages/
   - `local-crypto.ts` / `local-data-encryption.ts`：可選的本機靜態加密（隨機 DEK 以 PIN 衍生金鑰 PBKDF2 600k → AES-256-GCM 包裹；DEK 只存記憶體；加密 IndexedDB 帳本、localStorage 備援副本與收據；啟動時 `hydrateLocalCryptConfig()` 必須最先執行，鎖定時 `loadVault()` 拋 `LOCAL_DATA_LOCKED`、絕不以空帳本覆寫；原生 Face ID 解鎖時由 Keychain 取回 PIN）。注意：任何新增的直接讀寫 `vault`／`receipts` IndexedDB store 的程式碼都必須經 `vault-store.ts` 的編解碼函式
   - `pdf-statement.ts` / `voice.ts`：100% 離線 PDF 月結單解析與本機粵語語音記帳
   - `ui-mode.ts`（v4.4）：精簡模式（預設）／專業模式一鍵切換，實作漸進式揭露（設定頁收合進階工具箱、總覽隱藏空白選用列、報表頁 AI 月報與 PDF 改為雙膠囊按需展開、0 異常自動隱藏雷達、FIRE 移至年度分頁、快速記帳合併單一推薦橫幅）
+  - `pwa-preload-guard.ts` / `merchant-history-suggest.ts`（v4.5）：PWA 更新期 `vite:preloadError` 60 秒防循環自動恢復、本機商戶歷史智能預選常用分類與付款戶口、桌面／iPad 快捷鍵（`N` / `Cmd+K` / `V`）與 5.5 秒入帳一鍵復原
   - `native.ts` / `theme.ts` / `notifications.ts` / `privacy.ts`：Capacitor 原生橋接、主題配色、通知與私隱遮罩
 - **重要共用 UI 元件**：
   - `components/ModalSheet.tsx`：所有彈窗基底，使用 `React.createPortal(..., document.body)` 於 `z-[80]` 渲染（避免被 `animate-tab-enter` 堆疊上下文遮擋）

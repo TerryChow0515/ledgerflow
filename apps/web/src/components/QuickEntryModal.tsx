@@ -41,6 +41,7 @@ import {
   recommendBestCardForExpense,
 } from '../lib/hk-card-rewards';
 import { rankCreditCardsByGracePeriod } from '../lib/card-grace-period';
+import { suggestFromMerchantHistory } from '../lib/merchant-history-suggest';
 import { loadVault, nextUuid, type LedgerVaultData } from '../lib/local-engine/vault-store';
 import { evaluateCalculatorExpression, hasCalculatorOperator } from '../lib/calculator';
 import { compressReceiptImage } from '../lib/image';
@@ -226,6 +227,10 @@ export function QuickEntryModal({
     return map;
   }, [envelopes]);
 
+  // v4.5: 追蹤用戶是否手動改過帳戶／分類，避免本機歷史智能預選覆蓋手動選擇
+  const manualAccountOverrideRef = useRef(false);
+  const manualCategoryOverrideRef = useRef(false);
+
   // 自動釋放暫存收據預覽 ObjectURL（替換、移除或元件卸載時）
   useEffect(() => {
     const currentUrl = receiptPreviewUrl;
@@ -250,6 +255,8 @@ export function QuickEntryModal({
     setParsingOcr(false);
     setReceiptKey(null);
     setReceiptPreviewUrl(null);
+    manualAccountOverrideRef.current = Boolean(initialDraft);
+    manualCategoryOverrideRef.current = Boolean(initialDraft);
     void loadVault().then(setVaultSnapshot).catch(() => null);
 
     if (initialDraft) {
@@ -331,6 +338,8 @@ export function QuickEntryModal({
 
   function handleSwitchTxKind(nextKind: EntryTabKind) {
     if (nextKind === txKind) return;
+    manualAccountOverrideRef.current = false;
+    manualCategoryOverrideRef.current = false;
     setTxKind(nextKind);
     setError(null);
     clearToast();
@@ -492,12 +501,14 @@ export function QuickEntryModal({
       setExpr(centsToInputStr(tpl.amountCents));
     }
     if (tpl.accountId && paymentAccounts.some((a) => a.id === tpl.accountId)) {
+      manualAccountOverrideRef.current = true;
       setAccountId(tpl.accountId);
     }
     if (tpl.counterAccountId && paymentAccounts.some((a) => a.id === tpl.counterAccountId)) {
       setCounterAccountId(tpl.counterAccountId);
     }
     if (tpl.expenseAccountId && visibleExpenseAccounts.some((c) => c.id === tpl.expenseAccountId)) {
+      manualCategoryOverrideRef.current = true;
       setExpenseAccountId(tpl.expenseAccountId);
     }
     showBriefToast(`已套用範本「${tpl.icon} ${tpl.title}」`);
@@ -750,7 +761,32 @@ export function QuickEntryModal({
     }
   }
 
+  // v4.5: 本機歷史智能預選 — 輸入商戶名稱時依過往習慣靜默預選常用分類與付款戶口
+  useEffect(() => {
+    if (!open || !vaultSnapshot || splitMode || txKind === 'transfer') return;
+    if (manualAccountOverrideRef.current && manualCategoryOverrideRef.current) return;
+    const trimmed = merchantName.trim();
+    if (trimmed.length < 2) return;
+
+    const timer = window.setTimeout(() => {
+      const suggestion = suggestFromMerchantHistory(trimmed, vaultSnapshot, txKind);
+      if (!suggestion) return;
+      if (
+        !manualCategoryOverrideRef.current &&
+        suggestion.expenseAccountId &&
+        (txKind === 'expense' || txKind === 'refund')
+      ) {
+        setExpenseAccountId(suggestion.expenseAccountId);
+      }
+      if (!manualAccountOverrideRef.current && suggestion.accountId) {
+        setAccountId(suggestion.accountId);
+      }
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [open, merchantName, txKind, splitMode, vaultSnapshot]);
+
   function handleSelectAccount(nextId: string) {
+    manualAccountOverrideRef.current = true;
     setAccountId(nextId);
     if (txKind === 'expense') {
       saveLastAccountId(nextId);
@@ -1119,6 +1155,8 @@ export function QuickEntryModal({
     };
 
     const resetContinuousFields = (toastMessage: string) => {
+      manualAccountOverrideRef.current = false;
+      manualCategoryOverrideRef.current = false;
       setExpr('');
       setMerchantName('');
       setNote('');
@@ -1354,7 +1392,10 @@ export function QuickEntryModal({
                     <button
                       key={cat.id}
                       type="button"
-                      onClick={() => setExpenseAccountId(cat.id)}
+                      onClick={() => {
+                        manualCategoryOverrideRef.current = true;
+                        setExpenseAccountId(cat.id);
+                      }}
                       className={`flex flex-col items-center justify-center rounded-[14px] px-1 py-2 text-center transition active:scale-95 ${
                         active
                           ? 'bg-[#007AFF]/12 text-[#007AFF] ring-1.5 ring-[#007AFF] dark:bg-[#0A84FF]/22 dark:text-[#0A84FF] dark:ring-[#0A84FF]'

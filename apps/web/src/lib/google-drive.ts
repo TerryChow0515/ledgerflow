@@ -38,6 +38,8 @@ import {
 import { isLocalDataUnlocked } from './local-crypto';
 
 const GOOGLE_SCOPES = 'openid email profile https://www.googleapis.com/auth/drive.appdata';
+const GMAIL_READONLY_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
+const GMAIL_SESSION_TOKEN_KEY = 'ledgerflow-gmail-session-token-v1';
 const LEDGERS_MANIFEST_FILENAME = 'ledgerflow-ledgers-manifest-v3.json';
 const E2EE_META_FILENAME = 'ledgerflow-e2ee-meta-v1.json';
 const E2EE_LOCKED = 'E2EE_LOCKED';
@@ -102,6 +104,7 @@ interface GoogleGsiGlobal {
         client_id: string;
         scope: string;
         hint?: string;
+        include_granted_scopes?: boolean;
         callback: (resp: GoogleTokenResponse) => void;
         error_callback?: (err: { type?: string; message?: string }) => void;
       }) => GoogleTokenClient;
@@ -112,6 +115,8 @@ interface GoogleGsiGlobal {
 
 let accessToken: string | null = null;
 let tokenExpiresAtMs = 0;
+let gmailAccessToken: string | null = null;
+let gmailTokenExpiresAtMs = 0;
 let cachedUser: GoogleUserProfile | null = null;
 let syncMetaByLedger: Record<string, PerLedgerSyncMeta> = {};
 let lastError: string | null = null;
@@ -658,6 +663,7 @@ export async function signOutGoogleDrive(): Promise<void> {
   accessToken = null;
   tokenExpiresAtMs = 0;
   persistSessionToken(null, 0);
+  clearGmailSessionToken();
   cachedUser = null;
   e2eeKey = null;
   e2eeKeySalt = null;
@@ -675,6 +681,97 @@ export async function signOutGoogleDrive(): Promise<void> {
     clearStoredE2eeKey(),
   ]);
   emitStatus();
+}
+
+export async function requestGmailReadonlyAccessToken(): Promise<string> {
+  if (gmailAccessToken && Date.now() < gmailTokenExpiresAtMs - 30_000) {
+    return gmailAccessToken;
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = window.sessionStorage.getItem(GMAIL_SESSION_TOKEN_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { token?: string; expiresAtMs?: number };
+        if (
+          typeof parsed.token === 'string' &&
+          parsed.token.length > 0 &&
+          typeof parsed.expiresAtMs === 'number' &&
+          Date.now() < parsed.expiresAtMs - 30_000
+        ) {
+          gmailAccessToken = parsed.token;
+          gmailTokenExpiresAtMs = parsed.expiresAtMs;
+          return gmailAccessToken;
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  const clientId = getGoogleClientId();
+  if (!clientId) {
+    throw new Error('尚未設定 Google OAuth Client ID，請先於「設定 → Google Drive 同步」確認設定');
+  }
+  await loadGsiScript();
+  const oauth2 = (window as unknown as { google?: GoogleGsiGlobal }).google?.accounts?.oauth2;
+  if (!oauth2) {
+    throw new Error('Google Identity Services 初始化失敗，請重新整理再試');
+  }
+
+  return new Promise<string>((resolve, reject) => {
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error('Gmail 唯讀授權視窗逾時或被封鎖，請允許彈出視窗後再試'));
+    }, 60_000);
+
+    const tokenClient = oauth2.initTokenClient({
+      client_id: clientId,
+      scope: GMAIL_READONLY_SCOPE,
+      hint: cachedUser?.email,
+      include_granted_scopes: true,
+      callback: (resp) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        if (resp.error || !resp.access_token) {
+          reject(new Error(resp.error_description || resp.error || 'Gmail 唯讀授權未完成'));
+          return;
+        }
+        gmailAccessToken = resp.access_token;
+        gmailTokenExpiresAtMs = Date.now() + (resp.expires_in ?? 3500) * 1000;
+        try {
+          window.sessionStorage.setItem(
+            GMAIL_SESSION_TOKEN_KEY,
+            JSON.stringify({ token: gmailAccessToken, expiresAtMs: gmailTokenExpiresAtMs }),
+          );
+        } catch {
+          // ignore
+        }
+        resolve(resp.access_token);
+      },
+      error_callback: (err) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        reject(new Error(err?.message || '已取消 Gmail 唯讀授權視窗'));
+      },
+    });
+    tokenClient.requestAccessToken({ prompt: '' });
+  });
+}
+
+export function clearGmailSessionToken(): void {
+  gmailAccessToken = null;
+  gmailTokenExpiresAtMs = 0;
+  if (typeof window !== 'undefined') {
+    try {
+      window.sessionStorage.removeItem(GMAIL_SESSION_TOKEN_KEY);
+    } catch {
+      // ignore
+    }
+  }
 }
 
 async function driveFetch(url: string, init: RequestInit = {}): Promise<Response> {

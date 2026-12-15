@@ -8,6 +8,7 @@ import {
   FileText,
   Info,
   Lock,
+  Mail,
   Sparkles,
   Trash2,
   Zap,
@@ -40,6 +41,7 @@ interface SettingsGeneralTabProps {
   onTemplatesChanged?: () => void;
   onOpenCsvImport?: () => void;
   onOpenPdfImport?: () => void;
+  onOpenGmailImport?: () => void;
   onOpenJsonRestore: () => void;
   onOpenOnboarding?: () => void;
 }
@@ -56,6 +58,7 @@ export function SettingsGeneralTab({
   onTemplatesChanged,
   onOpenCsvImport,
   onOpenPdfImport,
+  onOpenGmailImport,
   onOpenJsonRestore,
   onOpenOnboarding,
 }: SettingsGeneralTabProps) {
@@ -482,6 +485,17 @@ export function SettingsGeneralTab({
             </button>
           )}
 
+          {onOpenGmailImport && (
+            <button
+              type="button"
+              onClick={onOpenGmailImport}
+              className="flex w-full items-center justify-center gap-1.5 rounded-[12px] bg-[#5856D6]/12 py-2.5 text-[12px] font-semibold text-[#5856D6] transition active:opacity-70 dark:bg-[#5E5CE6]/20 dark:text-[#A5A4FF]"
+            >
+              <Mail className="h-3.5 w-3.5" />
+              掃描 Gmail 銀行／AlipayHK 交易通知電郵
+            </button>
+          )}
+
           {onOpenCsvImport && (
             <button
               type="button"
@@ -674,7 +688,7 @@ export function SettingsGeneralTab({
         </div>
         <div className="space-y-2 text-[12px] leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
           <p>
-            智帳通 v4.11 採用純本機優先（Local-First）PWA 架構，無須任何第三方資料庫或後端伺服器：
+            智帳通 v4.12 採用純本機優先（Local-First）PWA 架構，無須任何第三方資料庫或後端伺服器：
           </p>
           <ul className="list-disc space-y-1 pl-4">
             <li>

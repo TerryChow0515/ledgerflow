@@ -5,7 +5,9 @@ import {
   formatHkDateTime,
   formatHkd,
   getHkDateKey,
+  normalizeMerchantName,
   type AccountDto,
+  type JournalEntryDto,
   type ReceiptOcrBatchItemDto,
   type ReceiptOcrDraftDto,
 } from '@ledgerflow/shared';
@@ -14,6 +16,7 @@ interface ReceiptOcrPreviewProps {
   draft: ReceiptOcrDraftDto;
   paymentAccounts: AccountDto[];
   expenseAccounts?: AccountDto[];
+  existingEntries?: JournalEntryDto[];
   defaultAccountId: string;
   posting: boolean;
   onApplyToForm: (draft: ReceiptOcrDraftDto, accountId: string) => void;
@@ -51,6 +54,7 @@ export function ReceiptOcrPreview({
   draft,
   paymentAccounts,
   expenseAccounts = [],
+  existingEntries = [],
   defaultAccountId,
   posting,
   onApplyToForm,
@@ -58,6 +62,37 @@ export function ReceiptOcrPreview({
   onConfirmBatchPost,
   onDismiss,
 }: ReceiptOcrPreviewProps) {
+  const existingFingerprints = useMemo(() => {
+    const exact = new Set<string>();
+    const dateAmount = new Set<string>();
+    for (const e of existingEntries) {
+      const dk = getHkDateKey(e.occurredAt);
+      exact.add(`${dk}|${e.amountCents}|${normalizeMerchantName(e.merchantName)}`);
+      if (e.txKind === 'expense') {
+        dateAmount.add(`${dk}|${e.amountCents}`);
+      }
+    }
+    return { exact, dateAmount };
+  }, [existingEntries]);
+
+  const buildInitialBatchRows = useMemo(
+    () =>
+      (draft.batchItems ?? []).map((item) => {
+        const dk = getHkDateKey(item.occurredAt);
+        const fp = `${dk}|${item.amountCents}|${normalizeMerchantName(item.merchantName)}`;
+        const isDuplicate =
+          existingFingerprints.exact.has(fp) ||
+          (item.txKind === 'expense' &&
+            existingFingerprints.dateAmount.has(`${dk}|${item.amountCents}`));
+        return {
+          ...item,
+          isDuplicate,
+          selected: !item.isPaymentNotice && !isDuplicate,
+        };
+      }),
+    [draft.batchItems, existingFingerprints],
+  );
+
   const matchedHintAccountId = useMemo(() => {
     const hint = draft.accountHint?.trim().toLowerCase();
     if (!hint) return '';
@@ -75,13 +110,8 @@ export function ReceiptOcrPreview({
 
   const isBatch = Boolean(draft.batchItems && draft.batchItems.length >= 2);
   const [batchRows, setBatchRows] = useState<
-    Array<ReceiptOcrBatchItemDto & { selected: boolean }>
-  >(() =>
-    (draft.batchItems ?? []).map((item) => ({
-      ...item,
-      selected: !item.isPaymentNotice,
-    })),
-  );
+    Array<ReceiptOcrBatchItemDto & { isDuplicate: boolean; selected: boolean }>
+  >(buildInitialBatchRows);
 
   useEffect(() => {
     if (matchedHintAccountId) {
@@ -90,13 +120,8 @@ export function ReceiptOcrPreview({
   }, [matchedHintAccountId]);
 
   useEffect(() => {
-    setBatchRows(
-      (draft.batchItems ?? []).map((item) => ({
-        ...item,
-        selected: !item.isPaymentNotice,
-      })),
-    );
-  }, [draft.batchItems]);
+    setBatchRows(buildInitialBatchRows);
+  }, [buildInitialBatchRows]);
 
   const selectedBatchItems = useMemo(
     () => batchRows.filter((r) => r.selected),
@@ -174,6 +199,11 @@ export function ReceiptOcrPreview({
               </div>
               <div className="flex items-center justify-between gap-2 pl-6">
                 <div className="flex items-center gap-1">
+                  {row.isDuplicate && (
+                    <span className="rounded-md bg-[#FF9500]/16 px-1.5 py-0.5 text-[10px] font-bold text-[#C93400] dark:text-[#FF9F0A]">
+                      已入帳（自動略過）
+                    </span>
+                  )}
                   {row.isPaymentNotice && (
                     <span className="rounded-md bg-[#5856D6]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#5856D6] dark:text-[#A5A4FF]">
                       還卡數項（已略過）

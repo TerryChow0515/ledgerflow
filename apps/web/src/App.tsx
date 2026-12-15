@@ -88,6 +88,9 @@ const CsvImportModal = lazy(() =>
 const PdfImportModal = lazy(() =>
   import('./components/PdfImportModal').then((m) => ({ default: m.PdfImportModal })),
 );
+const GmailImportModal = lazy(() =>
+  import('./components/GmailImportModal').then((m) => ({ default: m.GmailImportModal })),
+);
 const EditEntryModal = lazy(() =>
   import('./components/EditEntryModal').then((m) => ({ default: m.EditEntryModal })),
 );
@@ -135,6 +138,7 @@ export function App() {
   const [aiAssistantOpen, setAiAssistantOpen] = useState(false);
   const [csvImportOpen, setCsvImportOpen] = useState(false);
   const [pdfImportOpen, setPdfImportOpen] = useState(false);
+  const [gmailImportOpen, setGmailImportOpen] = useState(false);
   const [scanMenuOpen, setScanMenuOpen] = useState(false);
   const [reconcileTarget, setReconcileTarget] = useState<AccountDto | null>(null);
   const [editTarget, setEditTarget] = useState<JournalEntryDto | null>(null);
@@ -1054,6 +1058,7 @@ export function App() {
                 onTemplatesChanged={() => void loadTemplates()}
                 onOpenCsvImport={() => setCsvImportOpen(true)}
                 onOpenPdfImport={() => setPdfImportOpen(true)}
+                onOpenGmailImport={() => setGmailImportOpen(true)}
                 onOpenOnboarding={() => {
                   if (!settings && !settingsLoading) {
                     void loadSettings();
@@ -1269,6 +1274,17 @@ export function App() {
             liabilityAccounts={ledger?.liabilityAccounts ?? []}
             expenseAccounts={ledger?.expenseAccounts ?? []}
             revenueAccounts={ledger?.revenueAccounts ?? []}
+          />
+        )}
+
+        {gmailImportOpen && (
+          <GmailImportModal
+            open={gmailImportOpen}
+            onClose={() => setGmailImportOpen(false)}
+            onSuccess={() => void refreshCore('transactions')}
+            assetAccounts={ledger?.assetAccounts ?? []}
+            liabilityAccounts={ledger?.liabilityAccounts ?? []}
+            expenseAccounts={ledger?.expenseAccounts ?? []}
           />
         )}
 

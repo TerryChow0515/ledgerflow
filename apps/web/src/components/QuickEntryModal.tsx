@@ -1939,6 +1939,7 @@ export function QuickEntryModal({
               draft={ocrDraft}
               paymentAccounts={paymentAccounts}
               expenseAccounts={visibleExpenseAccounts}
+              existingEntries={vaultSnapshot?.entries ?? []}
               defaultAccountId={accountId}
               posting={submitting}
               onApplyToForm={handleApplyOcrDraft}

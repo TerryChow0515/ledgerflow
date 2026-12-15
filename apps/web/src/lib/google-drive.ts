@@ -48,6 +48,7 @@ const CLIENT_ID_OVERRIDE_KEY = 'ledgerflow-google-client-id-v3';
 const SYNC_META_MAP_KEY = 'ledgerflow-drive-sync-meta-map-v3';
 const LEGACY_SYNC_META_KEY = 'ledgerflow-drive-sync-meta-v3';
 const GUEST_DISMISSED_KEY = 'ledgerflow-guest-mode-v3';
+const GOOGLE_SESSION_TOKEN_KEY = 'ledgerflow-google-session-token-v3';
 
 export interface GoogleUserProfile {
   sub: string;
@@ -100,6 +101,7 @@ interface GoogleGsiGlobal {
       initTokenClient: (cfg: {
         client_id: string;
         scope: string;
+        hint?: string;
         callback: (resp: GoogleTokenResponse) => void;
         error_callback?: (err: { type?: string; message?: string }) => void;
       }) => GoogleTokenClient;
@@ -250,6 +252,46 @@ function hasValidToken(): boolean {
   return Boolean(accessToken && Date.now() < tokenExpiresAtMs - 30_000);
 }
 
+function persistSessionToken(token: string | null, expiresAtMs: number, sub?: string | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!token || Date.now() >= expiresAtMs - 30_000) {
+      window.sessionStorage.removeItem(GOOGLE_SESSION_TOKEN_KEY);
+      return;
+    }
+    window.sessionStorage.setItem(
+      GOOGLE_SESSION_TOKEN_KEY,
+      JSON.stringify({ token, expiresAtMs, sub: sub ?? cachedUser?.sub ?? null }),
+    );
+  } catch {
+    // ignore
+  }
+}
+
+function restoreSessionTokenForUser(expectedSub: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const raw = window.sessionStorage.getItem(GOOGLE_SESSION_TOKEN_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as { token?: string; expiresAtMs?: number; sub?: string | null };
+    if (
+      typeof parsed.token === 'string' &&
+      parsed.token.length > 0 &&
+      typeof parsed.expiresAtMs === 'number' &&
+      Date.now() < parsed.expiresAtMs - 30_000 &&
+      (!parsed.sub || parsed.sub === expectedSub)
+    ) {
+      accessToken = parsed.token;
+      tokenExpiresAtMs = parsed.expiresAtMs;
+      return true;
+    }
+    window.sessionStorage.removeItem(GOOGLE_SESSION_TOKEN_KEY);
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
 function loadGsiScript(): Promise<void> {
   if (typeof window === 'undefined') {
     return Promise.reject(new Error('不支援於非瀏覽器環境載入 Google 登入'));
@@ -328,6 +370,7 @@ async function requestGoogleAccessToken(prompt: '' | 'consent' | 'select_account
     const tokenClient = oauth2.initTokenClient({
       client_id: clientId,
       scope: GOOGLE_SCOPES,
+      hint: cachedUser?.email,
       callback: (resp) => {
         if (settled) return;
         settled = true;
@@ -338,6 +381,7 @@ async function requestGoogleAccessToken(prompt: '' | 'consent' | 'select_account
         }
         accessToken = resp.access_token;
         tokenExpiresAtMs = Date.now() + (resp.expires_in ?? 3500) * 1000;
+        persistSessionToken(accessToken, tokenExpiresAtMs, cachedUser?.sub);
         resolve(resp.access_token);
       },
       error_callback: (err) => {
@@ -415,8 +459,10 @@ async function assertTokenBelongsToCachedUser(token: string): Promise<void> {
   if (profile.sub !== cachedUser.sub) {
     accessToken = null;
     tokenExpiresAtMs = 0;
+    persistSessionToken(null, 0);
     throw new Error(`授權的 Google 帳戶（${profile.email}）與目前登入帳戶不同，請先登出再用新帳戶登入`);
   }
+  persistSessionToken(token, tokenExpiresAtMs, profile.sub);
 }
 
 function isPlausibleCloudVault(value: unknown): value is LedgerVaultData {
@@ -496,10 +542,16 @@ export async function initGoogleDriveSync(): Promise<DriveSyncSnapshot> {
     cachedUser && activeVault && activeVault.revision > activeMeta.lastSyncedRevision,
   );
 
+  if (cachedUser && !hasValidToken()) {
+    restoreSessionTokenForUser(cachedUser.sub);
+  }
+
   currentStatus = cachedUser
     ? typeof navigator !== 'undefined' && !navigator.onLine
       ? 'offline'
-      : 'needs_reauth'
+      : hasValidToken()
+        ? 'idle'
+        : 'needs_reauth'
     : 'guest';
 
   // 切換帳本時取消前一本帳本的防抖計時並重置狀態為目標帳本（SYNC-01）
@@ -578,6 +630,7 @@ export async function signInWithGoogleAndSync(): Promise<DriveSyncSnapshot> {
     const token = await requestGoogleAccessToken('select_account');
     const profile = await fetchGoogleProfile(token);
     cachedUser = profile;
+    persistSessionToken(token, tokenExpiresAtMs, profile.sub);
     await nativePrefs.set(PROFILE_STORAGE_KEY, JSON.stringify(profile));
     await setGuestModeChosen(false);
     return await syncWithGoogleDrive({ interactive: false });
@@ -604,6 +657,7 @@ export async function signOutGoogleDrive(): Promise<void> {
   }
   accessToken = null;
   tokenExpiresAtMs = 0;
+  persistSessionToken(null, 0);
   cachedUser = null;
   e2eeKey = null;
   e2eeKeySalt = null;
@@ -633,6 +687,7 @@ async function driveFetch(url: string, init: RequestInit = {}): Promise<Response
   if (res.status === 401) {
     accessToken = null;
     tokenExpiresAtMs = 0;
+    persistSessionToken(null, 0);
     throw new Error('GOOGLE_TOKEN_EXPIRED');
   }
   return res;

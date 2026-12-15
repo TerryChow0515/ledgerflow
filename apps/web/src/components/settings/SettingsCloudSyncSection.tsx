@@ -25,6 +25,7 @@ import {
 import {
   BYOK_PROVIDER_PRESETS,
   getByokKeyStorageMode,
+  hydrateByokAiSettings,
   readByokAiSettingsSync,
   saveByokAiSettings,
   testByokAiConnection,
@@ -126,6 +127,16 @@ export function SettingsCloudSyncSection({
     let active = true;
     void checkNativeBiometricAvailability().then((info) => {
       if (active && info.available) setBiometricLabel(info.label);
+    });
+    void hydrateByokAiSettings().then((hydrated) => {
+      if (!active || !hydrated) return;
+      setAiProvider(hydrated.provider);
+      setAiApiKey(hydrated.apiKey);
+      setAiModel(hydrated.model);
+      setAiBaseUrl(hydrated.baseUrl);
+      setAiSessionOnly(Boolean(hydrated.sessionOnly));
+      setAiConfigured(Boolean(hydrated.apiKey));
+      setAiStorageMode(getByokKeyStorageMode());
     });
     return () => {
       active = false;

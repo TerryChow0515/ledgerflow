@@ -47,7 +47,9 @@ export function getByokKeyStorageMode(): ByokKeyStorageMode {
     if (parsed.encryptedApiKey && isLocalEnvelope(parsed.encryptedApiKey)) {
       return keychainApiKey ? 'local_encrypted' : 'none';
     }
-    if (parsed.sessionOnly) return keychainApiKey ? 'session_only' : 'none';
+    if (parsed.sessionOnly) {
+      return keychainApiKey || readSessionApiKey() ? 'session_only' : 'none';
+    }
     if (parsed.apiKey?.trim()) return 'local_storage';
     return 'none';
   } catch {
@@ -56,12 +58,35 @@ export function getByokKeyStorageMode(): ByokKeyStorageMode {
 }
 
 const BYOK_AI_STORAGE_KEY = 'ledgerflow-byok-ai-v3';
+const BYOK_SESSION_KEY = 'ledgerflow-byok-session-key-v3';
 const BYOK_KEYCHAIN_NAME = 'byok-api-key';
 const BYOK_LOCAL_AAD = 'secret:byok-api-key';
 const MAX_AI_AMOUNT_CENTS = 1_000_000_000; // HK$10,000,000 單筆 AI 草稿防幻覺上限
 
 /** 原生 Keychain／本機靜態加密／Session-only 模式的記憶體 API Key 副本 */
 let keychainApiKey: string | null = null;
+
+function readSessionApiKey(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.sessionStorage.getItem(BYOK_SESSION_KEY)?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionApiKey(key: string | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (key) {
+      window.sessionStorage.setItem(BYOK_SESSION_KEY, key);
+    } else {
+      window.sessionStorage.removeItem(BYOK_SESSION_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
 
 interface StoredByokAiSettings extends Partial<ByokAiSettings> {
   /** 為 true 代表 apiKey 存於 Keychain，儲存的 JSON 不含金鑰 */
@@ -103,9 +128,11 @@ export function readByokAiSettingsSync(): ByokAiSettings | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as StoredByokAiSettings;
     const apiKey = (
-      parsed.keychain || parsed.encryptedApiKey || parsed.sessionOnly
+      parsed.keychain || parsed.encryptedApiKey
         ? keychainApiKey
-        : parsed.apiKey
+        : parsed.sessionOnly
+          ? (keychainApiKey ?? readSessionApiKey())
+          : parsed.apiKey
     )?.trim();
     if (!apiKey) return null;
     const provider: ByokAiProvider =
@@ -159,6 +186,8 @@ export async function hydrateByokAiSettings(): Promise<ByokAiSettings | null> {
         if (isLocalDataUnlocked()) {
           keychainApiKey = await openLocalValue<string>(parsed.encryptedApiKey, BYOK_LOCAL_AAD);
         }
+      } else if (parsed.sessionOnly) {
+        keychainApiKey = keychainApiKey ?? readSessionApiKey();
       } else if (parsed.apiKey?.trim() && isLocalEncryptionEnabled() && isLocalDataUnlocked()) {
         const apiKey = parsed.apiKey.trim();
         const sealed = await sealLocalValue(apiKey, BYOK_LOCAL_AAD);
@@ -206,6 +235,7 @@ export function validateByokAiBaseUrl(baseUrl: string): string {
 export async function saveByokAiSettings(settings: ByokAiSettings | null): Promise<void> {
   if (!settings || !settings.apiKey.trim()) {
     keychainApiKey = null;
+    writeSessionApiKey(null);
     await nativeSecrets.remove(BYOK_KEYCHAIN_NAME);
     await nativePrefs.remove(BYOK_AI_STORAGE_KEY);
     return;
@@ -217,6 +247,7 @@ export async function saveByokAiSettings(settings: ByokAiSettings | null): Promi
       throw new Error('無法將 API Key 安全存入系統鑰匙圈，請稍後重試');
     }
     keychainApiKey = apiKey;
+    writeSessionApiKey(null);
     const { apiKey: _omit, ...rest } = settings;
     await nativePrefs.set(
       BYOK_AI_STORAGE_KEY,
@@ -226,6 +257,7 @@ export async function saveByokAiSettings(settings: ByokAiSettings | null): Promi
   }
   if (settings.sessionOnly) {
     keychainApiKey = apiKey;
+    writeSessionApiKey(apiKey);
     const { apiKey: _omit, ...rest } = settings;
     await nativePrefs.set(
       BYOK_AI_STORAGE_KEY,
@@ -236,6 +268,7 @@ export async function saveByokAiSettings(settings: ByokAiSettings | null): Promi
   if (isLocalEncryptionEnabled() && isLocalDataUnlocked()) {
     const sealed = await sealLocalValue(apiKey, BYOK_LOCAL_AAD);
     keychainApiKey = apiKey;
+    writeSessionApiKey(null);
     const { apiKey: _omit, ...rest } = settings;
     await nativePrefs.set(
       BYOK_AI_STORAGE_KEY,
@@ -244,6 +277,7 @@ export async function saveByokAiSettings(settings: ByokAiSettings | null): Promi
     return;
   }
   keychainApiKey = apiKey;
+  writeSessionApiKey(null);
   await nativePrefs.set(
     BYOK_AI_STORAGE_KEY,
     JSON.stringify({ ...settings, apiKey, baseUrl: safeBaseUrl }),

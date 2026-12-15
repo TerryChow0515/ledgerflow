@@ -407,6 +407,8 @@ export function App() {
 
   useEffect(() => {
     if (!bootReady || isAppLocked) return;
+    // 解鎖本機 PIN／Face ID 後重新載入加密儲存的 Gemini / BYOK API Key，避免重開 App 後遺失
+    void hydrateByokAiSettings();
     void refreshCore('all');
     void loadTemplates();
     void materializeRecurringIfNeeded(true);

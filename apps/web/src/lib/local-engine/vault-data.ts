@@ -478,9 +478,11 @@ export async function localCommitCsvImport(
 
     for (const r of data.rows) {
       const expenseAccountId =
-        r.txKind === 'income'
+        r.txKind === 'income' || r.txKind === 'transfer'
           ? undefined
           : (r.expenseAccountId ?? uncat?.id ?? undefined);
+      const counterAccountId =
+        r.txKind === 'transfer' ? (r.counterAccountId ?? undefined) : undefined;
       const entry = insertManualIntoVault(
         vault,
         {
@@ -488,6 +490,7 @@ export async function localCommitCsvImport(
           merchantName: r.merchantName,
           amountCents: r.amountCents,
           accountId: data.accountId,
+          counterAccountId,
           expenseAccountId,
           excludeFromBudget: r.excludeFromBudget ?? false,
           occurredAt: r.occurredAt,

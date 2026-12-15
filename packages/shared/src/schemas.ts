@@ -513,15 +513,26 @@ export const csvImportPreviewSchema = z.object({
   accountId: z.string().uuid('請選擇匯入目標帳戶'),
 });
 
-export const csvImportCommitRowSchema = z.object({
-  occurredAt: z.string().datetime({ offset: true }),
-  merchantName: z.string().trim().min(1).max(120),
-  txKind: z.enum(['expense', 'income', 'refund']),
-  amountCents: positiveIntCentsSchema,
-  expenseAccountId: z.string().uuid().nullable().optional(),
-  excludeFromBudget: z.boolean().optional().default(false),
-  note: z.string().trim().max(240).nullable().optional(),
-});
+export const csvImportCommitRowSchema = z
+  .object({
+    occurredAt: z.string().datetime({ offset: true }),
+    merchantName: z.string().trim().min(1).max(120),
+    txKind: z.enum(['expense', 'income', 'refund', 'transfer']),
+    amountCents: positiveIntCentsSchema,
+    expenseAccountId: z.string().uuid().nullable().optional(),
+    counterAccountId: z.string().uuid().nullable().optional(),
+    excludeFromBudget: z.boolean().optional().default(false),
+    note: z.string().trim().max(240).nullable().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.txKind === 'transfer' && !data.counterAccountId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: '內部轉帳必須指定目標帳戶 (counterAccountId)',
+        path: ['counterAccountId'],
+      });
+    }
+  });
 
 export const csvImportCommitSchema = z.object({
   accountId: z.string().uuid('請選擇匯入目標帳戶'),

@@ -37,11 +37,13 @@ export interface ParsedStatementRow {
   occurredAt: string; // HK ISO
   merchantName: string;
   amountCents: number;
-  txKind: 'expense' | 'income' | 'refund';
+  txKind: 'expense' | 'income' | 'refund' | 'transfer';
   expenseAccountId: string | null;
   expenseAccountName: string | null;
+  counterAccountId?: string | null;
   isDuplicate: boolean;
   isPaymentNotice: boolean;
+  isGenericFpsTransfer: boolean;
   selected: boolean;
   rawLine: string;
 }
@@ -106,6 +108,27 @@ const CREDIT_CARD_PAYMENT_PATTERNS: RegExp[] = [
   /繳付卡數|自動轉帳還款|多謝付款|繳款多謝/,
 ];
 
+/**
+ * 偵測銀行月結單（尤其係中銀香港 BOC / 滙豐 / 恒生）上由 AlipayHK / PayMe / WeChat Pay
+ * 觸發的通用 FPS / eDDA 自動轉帳扣數行。這類記錄於銀行結單上不會包含實際商戶名稱。
+ */
+const GENERIC_FPS_WALLET_PATTERNS: RegExp[] = [
+  /(?:^|[\s\-/])fps(?:$|[\s\-/]|(?:\s*(?:transfer|payment|debit|credit|autopay|edda|tx|txn|out|in)))/i,
+  /\bedda\b/i,
+  /轉數快|快速支付|電子直接付款/,
+  /\balipay(?:\s*hk)?\b|支付寶/i,
+  /\bwechat\s*pay\b|微信支付/i,
+  /\bpayme\b/i,
+];
+
+export function detectGenericFpsTransfer(merchantName: string): boolean {
+  const trimmed = merchantName.trim();
+  if (!trimmed) return false;
+  if (CREDIT_CARD_PAYMENT_PATTERNS.some((re) => re.test(trimmed))) return false;
+  if (/salary|payroll|出糧|薪金|interest\s+paid|利息|dividend|股息/i.test(trimmed)) return false;
+  return GENERIC_FPS_WALLET_PATTERNS.some((re) => re.test(trimmed));
+}
+
 const ENGLISH_CATEGORY_HINTS: Array<{ keywords: RegExp; categoryTokens: string[] }> = [
   {
     keywords:
@@ -160,6 +183,23 @@ export function matchAccountForBankHint(
   // 優先回傳信用卡帳戶（銀行 PDF 月結單最常見為信用卡結單）
   const firstCard = paymentAccounts.find((a) => a.kind === 'liability');
   return firstCard?.id ?? paymentAccounts[0]!.id;
+}
+
+/**
+ * 為 FPS / eDDA 自動轉帳挑選最合適的目標電子錢包／資產帳戶（例如 AlipayHK、PayMe、WeChat Pay）
+ */
+export function matchWalletAccountForFps(
+  assetAccounts: AccountDto[],
+  excludeAccountId: string,
+): string {
+  const candidates = assetAccounts.filter((a) => a.id !== excludeAccountId && a.isActive);
+  if (candidates.length === 0) return '';
+  const walletPriority = ['alipay', '支付寶', 'payme', 'wechat', '微信', '八達通', 'octopus', '錢包', 'wallet'];
+  for (const token of walletPriority) {
+    const found = candidates.find((a) => a.name.toLowerCase().includes(token));
+    if (found) return found.id;
+  }
+  return candidates[0]!.id;
 }
 
 /**
@@ -526,6 +566,8 @@ export function parseHkBankStatementLines(
 
     const fp = `${dateMatch.dateKey}|${amountCents}|${normalizeMerchantName(merchantName)}`;
     const isDuplicate = existingFingerprints.has(fp);
+    const isGenericFpsTransfer =
+      !isPaymentNotice && !looksLikeSalary && detectGenericFpsTransfer(merchantName);
 
     results.push({
       id: `pdf_${i}_${dateMatch.dateKey}_${amountCents}`,
@@ -536,8 +578,10 @@ export function parseHkBankStatementLines(
       txKind,
       expenseAccountId: cat.id,
       expenseAccountName: cat.name,
+      counterAccountId: null,
       isDuplicate,
       isPaymentNotice,
+      isGenericFpsTransfer,
       // 疑似重複與信用卡還款通知預設取消勾選，避免誤當日常支出重複記帳
       selected: !isDuplicate && !isPaymentNotice,
       rawLine,

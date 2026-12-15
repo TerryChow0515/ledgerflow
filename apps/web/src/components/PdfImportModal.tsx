@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeftRight,
   Check,
   FileText,
   Lock,
@@ -20,8 +21,10 @@ import { parseBankStatementWithByokAi, readByokAiSettingsSync } from '../lib/byo
 import { loadVault } from '../lib/local-engine/vault-store';
 import { triggerHaptic } from '../lib/native';
 import {
+  detectGenericFpsTransfer,
   extractTextLinesFromPdfFile,
   matchAccountForBankHint,
+  matchWalletAccountForFps,
   parseHkBankStatementLines,
   PdfPasswordRequiredError,
   type ParsedStatementRow,
@@ -71,7 +74,19 @@ export function PdfImportModal({
   const [rawLines, setRawLines] = useState<string[]>([]);
   const [targetAccountId, setTargetAccountId] = useState<string>('');
   const [rows, setRows] = useState<ParsedStatementRow[]>([]);
+  const [rowFilter, setRowFilter] = useState<'all' | 'uncat' | 'fps'>('all');
+  const [fpsTargetWalletId, setFpsTargetWalletId] = useState<string>('');
+  const [bulkCategoryId, setBulkCategoryId] = useState<string>('');
   const hasByokAi = Boolean(readByokAiSettingsSync());
+
+  const transferCandidates = useMemo(
+    () => paymentAccounts.filter((a) => a.id !== targetAccountId),
+    [paymentAccounts, targetAccountId],
+  );
+  const uncatAccountId = useMemo(
+    () => expenseAccounts.find((a) => a.name === '待分類')?.id ?? null,
+    [expenseAccounts],
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -83,9 +98,27 @@ export function PdfImportModal({
     setBankHint(null);
     setRawLines([]);
     setRows([]);
+    setRowFilter('all');
     setError(null);
-    setTargetAccountId(paymentAccounts[0]?.id ?? '');
-  }, [open, paymentAccounts]);
+    const defaultTarget = paymentAccounts[0]?.id ?? '';
+    setTargetAccountId(defaultTarget);
+    setFpsTargetWalletId(matchWalletAccountForFps(assetAccounts, defaultTarget));
+    setBulkCategoryId(visibleExpenseAccounts[0]?.id ?? expenseAccounts[0]?.id ?? '');
+  }, [open, paymentAccounts, assetAccounts, visibleExpenseAccounts, expenseAccounts]);
+
+  useEffect(() => {
+    if (!targetAccountId) return;
+    setFpsTargetWalletId((prev) => {
+      if (prev && prev !== targetAccountId && paymentAccounts.some((a) => a.id === prev)) {
+        return prev;
+      }
+      return (
+        matchWalletAccountForFps(assetAccounts, targetAccountId) ||
+        paymentAccounts.find((a) => a.id !== targetAccountId)?.id ||
+        ''
+      );
+    });
+  }, [targetAccountId, assetAccounts, paymentAccounts]);
 
   async function decodeAndParse(file: File, password?: string) {
     setError(null);
@@ -110,6 +143,7 @@ export function PdfImportModal({
       });
 
       setRows(parsed);
+      setRowFilter('all');
       if (parsed.length === 0) {
         if (extracted.lines.length === 0) {
           setError('此 PDF 似乎為純掃描圖片（沒有可選取文字層），建議直接拍攝單張收據或改匯出銀行 CSV。');
@@ -192,14 +226,17 @@ export function PdfImportModal({
           txKind: r.txKind,
           expenseAccountId: expId,
           expenseAccountName: expId ? (catById.get(expId)?.name ?? null) : null,
+          counterAccountId: null,
           isDuplicate,
           isPaymentNotice: false,
+          isGenericFpsTransfer: detectGenericFpsTransfer(r.merchantName),
           selected: !isDuplicate,
           rawLine: r.note ?? r.merchantName,
         };
       });
 
       setRows(mapped);
+      setRowFilter('all');
       if (mapped.length === 0) {
         setError('AI 未能從此 PDF 文字中辨識到有效交易紀錄');
       } else {
@@ -213,6 +250,10 @@ export function PdfImportModal({
   }
 
   const selectedRows = useMemo(() => rows.filter((r) => r.selected), [rows]);
+  const selectedTransferCount = useMemo(
+    () => selectedRows.filter((r) => r.txKind === 'transfer').length,
+    [selectedRows],
+  );
   const selectedTotalExpenseCents = useMemo(
     () =>
       selectedRows.reduce(
@@ -227,10 +268,94 @@ export function PdfImportModal({
     [selectedRows],
   );
 
+  const fpsRowsCount = useMemo(
+    () => rows.filter((r) => r.isGenericFpsTransfer).length,
+    [rows],
+  );
+  const uncatRowsCount = useMemo(
+    () =>
+      rows.filter(
+        (r) =>
+          (r.txKind === 'expense' || r.txKind === 'refund') &&
+          (!r.expenseAccountId || r.expenseAccountId === uncatAccountId),
+      ).length,
+    [rows, uncatAccountId],
+  );
+  const filteredRows = useMemo(() => {
+    if (rowFilter === 'fps') return rows.filter((r) => r.isGenericFpsTransfer);
+    if (rowFilter === 'uncat') {
+      return rows.filter(
+        (r) =>
+          (r.txKind === 'expense' || r.txKind === 'refund') &&
+          (!r.expenseAccountId || r.expenseAccountId === uncatAccountId),
+      );
+    }
+    return rows;
+  }, [rows, rowFilter, uncatAccountId]);
+
+  function handleConvertAllFpsToTransfer() {
+    if (!fpsTargetWalletId || fpsTargetWalletId === targetAccountId) {
+      setError('請先選擇與匯入帳戶不同的目標錢包／帳戶');
+      return;
+    }
+    setError(null);
+    setRows((prev) =>
+      prev.map((r) =>
+        r.isGenericFpsTransfer
+          ? {
+              ...r,
+              txKind: 'transfer',
+              counterAccountId: fpsTargetWalletId,
+              selected: !r.isDuplicate,
+            }
+          : r,
+      ),
+    );
+    triggerHaptic('success');
+  }
+
+  function handleSkipAllFps() {
+    setError(null);
+    setRows((prev) =>
+      prev.map((r) => (r.isGenericFpsTransfer ? { ...r, selected: false } : r)),
+    );
+    triggerHaptic('light');
+  }
+
+  function handleBulkAssignUncat() {
+    if (!bulkCategoryId) return;
+    const catName = expenseAccounts.find((a) => a.id === bulkCategoryId)?.name ?? null;
+    setError(null);
+    setRows((prev) =>
+      prev.map((r) => {
+        const isExpenseLike = r.txKind === 'expense' || r.txKind === 'refund';
+        const isUncat = !r.expenseAccountId || r.expenseAccountId === uncatAccountId;
+        const shouldApply =
+          rowFilter === 'fps' ? isExpenseLike && r.isGenericFpsTransfer : isExpenseLike && isUncat;
+        if (!shouldApply) return r;
+        return {
+          ...r,
+          expenseAccountId: bulkCategoryId,
+          expenseAccountName: catName,
+        };
+      }),
+    );
+    triggerHaptic('success');
+  }
+
   async function handleCommitImport() {
     if (selectedRows.length === 0 || committing) return;
     if (!targetAccountId) {
       setError('請先選擇要匯入的銀行或信用卡帳戶');
+      return;
+    }
+    const invalidTransfer = selectedRows.find(
+      (r) =>
+        r.txKind === 'transfer' &&
+        (!r.counterAccountId || r.counterAccountId === targetAccountId),
+    );
+    if (invalidTransfer) {
+      setError(`轉帳項目「${invalidTransfer.merchantName}」必須指定不同的目標帳戶`);
       return;
     }
     setError(null);
@@ -249,6 +374,7 @@ export function PdfImportModal({
             r.txKind === 'expense' || r.txKind === 'refund'
               ? (r.expenseAccountId ?? defaultExp)
               : null,
+          counterAccountId: r.txKind === 'transfer' ? (r.counterAccountId ?? null) : null,
           excludeFromBudget: false,
           note: `PDF 月結單匯入${bankHint ? `（${bankHint}）` : ''}`,
         })),
@@ -438,9 +564,94 @@ export function PdfImportModal({
               </div>
             </div>
 
-            {/* Bulk Controls */}
+            {/* Contextual FPS / AlipayHK Auto-Debit Helper (only when generic FPS rows exist) */}
+            {fpsRowsCount > 0 && (
+              <div className="space-y-2 rounded-2xl border border-[#FF9500]/25 bg-[#FF9500]/10 p-3 dark:border-[#FF9F0A]/25 dark:bg-[#FF9F0A]/12">
+                <div className="flex items-start gap-2">
+                  <ArrowLeftRight className="mt-0.5 h-4 w-4 shrink-0 text-[#C93400] dark:text-[#FF9F0A]" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[12px] font-bold text-[#1D1D1F] dark:text-white">
+                      偵測到 {fpsRowsCount} 筆 FPS／電子錢包自動轉帳
+                    </p>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-[#6E6E73] dark:text-[#AEAEB2]">
+                      銀行月結單不會顯示 AlipayHK 內的實際商戶，因此會歸入「待分類」。建議一鍵轉為內部轉帳（避免重複計支出）或略過：
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {transferCandidates.length > 0 ? (
+                    <>
+                      <select
+                        value={fpsTargetWalletId}
+                        onChange={(e) => setFpsTargetWalletId(e.target.value)}
+                        aria-label="FPS 轉帳目標帳戶"
+                        className="min-w-0 max-w-[140px] rounded-xl bg-white px-2 py-1 text-[11px] font-semibold text-[#1D1D1F] dark:bg-[#1C1C1E] dark:text-white"
+                      >
+                        {transferCandidates.map((acc) => (
+                          <option key={acc.id} value={acc.id}>
+                            → {acc.icon} {acc.name}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={handleConvertAllFpsToTransfer}
+                        className="rounded-xl bg-[#007AFF] px-2.5 py-1 text-[11px] font-bold text-white transition active:scale-[0.98]"
+                      >
+                        全部 FPS 轉內部轉帳
+                      </button>
+                    </>
+                  ) : (
+                    <span className="text-[11px] text-[#6E6E73] dark:text-[#AEAEB2]">
+                      （於帳本新增「AlipayHK」帳戶後即可轉為內部轉帳）
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleSkipAllFps}
+                    className="rounded-xl bg-white px-2.5 py-1 text-[11px] font-semibold text-[#6E6E73] transition active:scale-[0.98] dark:bg-[#1C1C1E] dark:text-[#AEAEB2]"
+                  >
+                    略過全部 FPS
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Contextual 1-tap Batch Categorize Bar (only when uncategorized rows exist) */}
+            {uncatRowsCount > 0 && visibleExpenseAccounts.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#F2F2F7]/85 px-3 py-2 dark:bg-[#2C2C2E]">
+                <span className="text-[11px] font-semibold text-[#6E6E73] dark:text-[#AEAEB2]">
+                  {rowFilter === 'fps'
+                    ? `批量分類 FPS 支出：`
+                    : `尚有 ${uncatRowsCount} 筆待分類：`}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <select
+                    value={bulkCategoryId}
+                    onChange={(e) => setBulkCategoryId(e.target.value)}
+                    aria-label="批量指定支出分類"
+                    className="rounded-xl bg-white px-2 py-1 text-[11px] font-semibold text-[#1D1D1F] dark:bg-[#1C1C1E] dark:text-white"
+                  >
+                    {visibleExpenseAccounts.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.icon} {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={handleBulkAssignUncat}
+                    className="lf-accent-soft rounded-xl px-2.5 py-1 text-[11px] font-bold transition active:scale-[0.98]"
+                  >
+                    一鍵套用
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Bulk Controls & Contextual Filter Pills */}
             <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() =>
@@ -455,6 +666,47 @@ export function PdfImportModal({
                 >
                   {selectedRows.length === rows.length ? '取消全選' : '全選全部'}
                 </button>
+                {(fpsRowsCount > 0 || uncatRowsCount > 0) && (
+                  <div className="flex items-center gap-1 rounded-full bg-[#F2F2F7] p-0.5 dark:bg-[#2C2C2E]">
+                    <button
+                      type="button"
+                      onClick={() => setRowFilter('all')}
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold transition ${
+                        rowFilter === 'all'
+                          ? 'bg-white text-[#1D1D1F] shadow-sm dark:bg-[#1C1C1E] dark:text-white'
+                          : 'text-[#6E6E73] dark:text-[#AEAEB2]'
+                      }`}
+                    >
+                      全部 {rows.length}
+                    </button>
+                    {uncatRowsCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setRowFilter('uncat')}
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold transition ${
+                          rowFilter === 'uncat'
+                            ? 'bg-white text-[#1D1D1F] shadow-sm dark:bg-[#1C1C1E] dark:text-white'
+                            : 'text-[#6E6E73] dark:text-[#AEAEB2]'
+                        }`}
+                      >
+                        待分類 {uncatRowsCount}
+                      </button>
+                    )}
+                    {fpsRowsCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setRowFilter('fps')}
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold transition ${
+                          rowFilter === 'fps'
+                            ? 'bg-white text-[#1D1D1F] shadow-sm dark:bg-[#1C1C1E] dark:text-white'
+                            : 'text-[#6E6E73] dark:text-[#AEAEB2]'
+                        }`}
+                      >
+                        FPS {fpsRowsCount}
+                      </button>
+                    )}
+                  </div>
+                )}
                 {hasByokAi && (
                   <button
                     type="button"
@@ -468,13 +720,15 @@ export function PdfImportModal({
                 )}
               </div>
               <span className="text-[12px] font-bold tabular-nums text-[#1D1D1F] dark:text-white">
-                已選 {selectedRows.length} 筆 · 淨額 {formatHkd(selectedTotalExpenseCents)}
+                已選 {selectedRows.length} 筆
+                {selectedTransferCount > 0 ? `（含 ${selectedTransferCount} 轉帳）` : ''} · 支出{' '}
+                {formatHkd(selectedTotalExpenseCents)}
               </span>
             </div>
 
             {/* Scrollable Preview List */}
             <div className="max-h-64 space-y-2 overflow-y-auto pr-0.5">
-              {rows.map((row) => (
+              {filteredRows.map((row) => (
                 <div
                   key={row.id}
                   className={`space-y-1.5 rounded-2xl border p-2.5 transition ${
@@ -515,10 +769,12 @@ export function PdfImportModal({
                       className={`shrink-0 text-[12px] font-bold tabular-nums ${
                         row.txKind === 'expense'
                           ? 'text-[#1D1D1F] dark:text-white'
-                          : 'text-[#34C759] dark:text-[#30D158]'
+                          : row.txKind === 'transfer'
+                            ? 'text-[#007AFF] dark:text-[#0A84FF]'
+                            : 'text-[#34C759] dark:text-[#30D158]'
                       }`}
                     >
-                      {row.txKind === 'expense' ? '-' : '+'}
+                      {row.txKind === 'expense' ? '-' : row.txKind === 'transfer' ? '⇄' : '+'}
                       {formatHkd(row.amountCents)}
                     </span>
                   </div>
@@ -529,36 +785,57 @@ export function PdfImportModal({
                         type="button"
                         onClick={() =>
                           setRows((prev) =>
-                            prev.map((r) =>
-                              r.id === row.id
-                                ? {
-                                    ...r,
-                                    txKind:
-                                      r.txKind === 'expense'
-                                        ? 'refund'
-                                        : r.txKind === 'refund'
-                                          ? 'income'
-                                          : 'expense',
-                                  }
-                                : r,
-                            ),
+                            prev.map((r) => {
+                              if (r.id !== row.id) return r;
+                              const canTransfer = transferCandidates.length > 0;
+                              const nextKind: ParsedStatementRow['txKind'] =
+                                r.txKind === 'expense'
+                                  ? canTransfer
+                                    ? 'transfer'
+                                    : 'refund'
+                                  : r.txKind === 'transfer'
+                                    ? 'refund'
+                                    : r.txKind === 'refund'
+                                      ? 'income'
+                                      : 'expense';
+                              return {
+                                ...r,
+                                txKind: nextKind,
+                                counterAccountId:
+                                  nextKind === 'transfer'
+                                    ? (r.counterAccountId ??
+                                      fpsTargetWalletId ??
+                                      transferCandidates[0]?.id ??
+                                      null)
+                                    : null,
+                              };
+                            }),
                           )
                         }
                         className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
                           row.txKind === 'expense'
                             ? 'bg-[#FF3B30]/12 text-[#FF3B30]'
-                            : row.txKind === 'refund'
-                              ? 'bg-[#FF9500]/14 text-[#C93400] dark:text-[#FF9F0A]'
-                              : 'bg-[#34C759]/14 text-[#248A3D] dark:text-[#30D158]'
+                            : row.txKind === 'transfer'
+                              ? 'bg-[#007AFF]/14 text-[#007AFF] dark:text-[#0A84FF]'
+                              : row.txKind === 'refund'
+                                ? 'bg-[#FF9500]/14 text-[#C93400] dark:text-[#FF9F0A]'
+                                : 'bg-[#34C759]/14 text-[#248A3D] dark:text-[#30D158]'
                         }`}
                       >
                         {row.txKind === 'expense'
                           ? '支出'
-                          : row.txKind === 'refund'
-                            ? '退款/CR'
-                            : '收入'}
+                          : row.txKind === 'transfer'
+                            ? '內部轉帳'
+                            : row.txKind === 'refund'
+                              ? '退款/CR'
+                              : '收入'}
                       </button>
 
+                      {row.isGenericFpsTransfer && row.txKind !== 'transfer' && (
+                        <span className="rounded-md bg-[#FF9500]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#C93400] dark:text-[#FF9F0A]">
+                          FPS
+                        </span>
+                      )}
                       {row.isDuplicate && (
                         <span className="rounded-md bg-[#FF9500]/16 px-1.5 py-0.5 text-[10px] font-bold text-[#C93400] dark:text-[#FF9F0A]">
                           疑似重複
@@ -586,6 +863,26 @@ export function PdfImportModal({
                         {expenseAccounts.map((c) => (
                           <option key={c.id} value={c.id}>
                             {c.icon} {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    {row.txKind === 'transfer' && (
+                      <select
+                        value={row.counterAccountId ?? ''}
+                        onChange={(e) =>
+                          setRows((prev) =>
+                            prev.map((r) =>
+                              r.id === row.id ? { ...r, counterAccountId: e.target.value } : r,
+                            ),
+                          )
+                        }
+                        className="rounded-lg bg-[#007AFF]/10 px-2 py-0.5 text-[11px] font-semibold text-[#007AFF] dark:bg-[#0A84FF]/18 dark:text-[#64D2FF]"
+                      >
+                        {transferCandidates.map((acc) => (
+                          <option key={acc.id} value={acc.id}>
+                            轉入：{acc.icon} {acc.name}
                           </option>
                         ))}
                       </select>

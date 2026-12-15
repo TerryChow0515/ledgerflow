@@ -24,6 +24,7 @@ import { computeCardGracePeriod, rankCreditCardsByGracePeriod } from '../src/lib
 import { detectSpendingAnomalies } from '../src/lib/spending-anomalies';
 import { computeFinancialFreedomMetrics } from '../src/lib/financial-freedom';
 import { getByokKeyStorageMode, saveByokAiSettings } from '../src/lib/byok-ai';
+import { getSavedUiMode, saveUiMode, subscribeUiMode } from '../src/lib/ui-mode';
 import {
   disableLocalEncryption,
   enableLocalEncryption,
@@ -330,5 +331,23 @@ describe('LedgerFlow v4.3 新功能核心測試', () => {
       expect(getByokKeyStorageMode()).toBe('local_encrypted');
       await disableLocalEncryption('2468');
     }, 30_000);
+  });
+
+  describe('5. v4.4 精簡模式 / 專業模式偏好切換（ui-mode.ts）', () => {
+    it('預設為精簡模式（simple），支援持久化與即時訂閱廣播', () => {
+      expect(getSavedUiMode()).toBe('simple');
+      const seen: string[] = [];
+      const unsub = subscribeUiMode((m) => seen.push(m));
+
+      saveUiMode('pro');
+      expect(getSavedUiMode()).toBe('pro');
+      saveUiMode('simple');
+      expect(getSavedUiMode()).toBe('simple');
+      expect(seen).toEqual(['pro', 'simple']);
+
+      unsub();
+      saveUiMode('pro');
+      expect(seen).toEqual(['pro', 'simple']);
+    });
   });
 });

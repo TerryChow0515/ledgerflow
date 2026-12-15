@@ -1478,69 +1478,70 @@ export function QuickEntryModal({
               </div>
             ))}
 
-          {/* v3.6: 香港信用卡回贈即時推薦列（僅支出模式顯示） */}
+          {/* v4.4: 合併為單一焦點信用卡提示（優先顯示最高回贈並內嵌免息天數，否則顯示今日最長免息期，永不疊加兩條橫幅） */}
           {txKind === 'expense' &&
-            vaultSnapshot &&
             (() => {
-              const previewAmtCents =
-                enteredCents && enteredCents > 0
-                  ? isForeign && Number.isFinite(parsedFxRate) && parsedFxRate > 0
-                    ? convertForeignCentsToHkdCents(enteredCents, parsedFxRate)
-                    : enteredCents
-                  : 10_000; // 未輸入金額前以 HK$100 作比率參考
-              const recs = recommendBestCardForExpense(vaultSnapshot, {
-                expenseAccountId: splitMode ? splitRows[0]?.expenseAccountId : expenseAccountId,
-                amountCents: previewAmtCents,
-              });
-              const top = recs[0];
-              if (!top) return null;
-              const isSelectedBest = accountId === top.accountId;
-              const hasEnteredAmt = Boolean(enteredCents && enteredCents > 0);
-              return (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!isSelectedBest) {
-                      handleSelectAccount(top.accountId);
-                      triggerHaptic('light');
-                      showBriefToast(`已切換至最高回贈卡「${top.accountName}」`);
-                    }
-                  }}
-                  className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-left text-[11px] font-semibold transition active:scale-[0.99] ${
-                    isSelectedBest
-                      ? 'bg-[#34C759]/12 text-[#248A3D] dark:bg-[#30D158]/18 dark:text-[#30D158]'
-                      : 'bg-[#FF9500]/12 text-[#C93400] dark:bg-[#FF9F0A]/18 dark:text-[#FF9F0A]'
-                  }`}
-                >
-                  <span className="flex min-w-0 items-center gap-1.5 truncate">
-                    <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">
-                      {isSelectedBest
-                        ? `已選最高回贈：${top.accountName}（${formatBpsAsPercent(top.rateBps)}${
-                            hasEnteredAmt ? ` · 預計賺 +${formatHkd(top.estimatedRewardCents)}` : ''
-                          }）`
-                        : `改用「${top.accountName}」更抵（${formatBpsAsPercent(top.rateBps)}${
-                            hasEnteredAmt ? ` · 賺 +${formatHkd(top.estimatedRewardCents)}` : ''
-                          }）`}
-                    </span>
-                  </span>
-                  {!isSelectedBest && (
-                    <span className="shrink-0 rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-bold text-[#C93400] dark:bg-black/30 dark:text-[#FF9F0A]">
-                      一鍵切換
-                    </span>
-                  )}
-                </button>
-              );
-            })()}
+              const rankedGrace = rankCreditCardsByGracePeriod(paymentAccounts);
+              const graceById = new Map(rankedGrace.map((g) => [g.accountId, g]));
 
-          {/* v4.3: 信用卡「今日最長免息期」智能提示（僅支出模式顯示） */}
-          {txKind === 'expense' &&
-            (() => {
-              const ranked = rankCreditCardsByGracePeriod(paymentAccounts);
-              const bestGrace = ranked[0];
+              if (vaultSnapshot) {
+                const previewAmtCents =
+                  enteredCents && enteredCents > 0
+                    ? isForeign && Number.isFinite(parsedFxRate) && parsedFxRate > 0
+                      ? convertForeignCentsToHkdCents(enteredCents, parsedFxRate)
+                      : enteredCents
+                    : 10_000;
+                const recs = recommendBestCardForExpense(vaultSnapshot, {
+                  expenseAccountId: splitMode ? splitRows[0]?.expenseAccountId : expenseAccountId,
+                  amountCents: previewAmtCents,
+                });
+                const top = recs[0];
+                if (top) {
+                  const isSelectedBest = accountId === top.accountId;
+                  const hasEnteredAmt = Boolean(enteredCents && enteredCents > 0);
+                  const topGrace = graceById.get(top.accountId);
+                  const graceSuffix = topGrace ? ` · ${topGrace.graceDays}日免息` : '';
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!isSelectedBest) {
+                          handleSelectAccount(top.accountId);
+                          triggerHaptic('light');
+                          showBriefToast(`已切換至最高回贈卡「${top.accountName}」`);
+                        }
+                      }}
+                      className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-left text-[11px] font-semibold transition active:scale-[0.99] ${
+                        isSelectedBest
+                          ? 'bg-[#34C759]/12 text-[#248A3D] dark:bg-[#30D158]/18 dark:text-[#30D158]'
+                          : 'bg-[#FF9500]/12 text-[#C93400] dark:bg-[#FF9F0A]/18 dark:text-[#FF9F0A]'
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5 truncate">
+                        <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">
+                          {isSelectedBest
+                            ? `最佳卡：${top.accountName}（${formatBpsAsPercent(top.rateBps)}${
+                                hasEnteredAmt ? ` · +${formatHkd(top.estimatedRewardCents)}` : ''
+                              }${graceSuffix}）`
+                            : `改用「${top.accountName}」更抵（${formatBpsAsPercent(top.rateBps)}${
+                                hasEnteredAmt ? ` · +${formatHkd(top.estimatedRewardCents)}` : ''
+                              }${graceSuffix}）`}
+                        </span>
+                      </span>
+                      {!isSelectedBest && (
+                        <span className="shrink-0 rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-bold text-[#C93400] dark:bg-black/30 dark:text-[#FF9F0A]">
+                          一鍵切換
+                        </span>
+                      )}
+                    </button>
+                  );
+                }
+              }
+
+              const bestGrace = rankedGrace[0];
               if (!bestGrace) return null;
               const isSelectedGrace = accountId === bestGrace.accountId;
-              const selectedGrace = ranked.find((r) => r.accountId === accountId);
               return (
                 <button
                   type="button"
@@ -1564,9 +1565,7 @@ export function QuickEntryModal({
                     <span className="truncate">
                       {isSelectedGrace
                         ? `免息期最長：${bestGrace.accountName}（${bestGrace.graceDays} 日 · ${bestGrace.paymentDueDateKey.slice(5)} 還款）`
-                        : `今日最長免息：${bestGrace.accountName}（${bestGrace.graceDays} 日${
-                            selectedGrace ? ` vs 已選 ${selectedGrace.graceDays} 日` : ''
-                          }）`}
+                        : `今日最長免息：${bestGrace.accountName}（${bestGrace.graceDays} 日）`}
                     </span>
                   </span>
                   {!isSelectedGrace && (

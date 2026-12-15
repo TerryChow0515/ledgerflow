@@ -36,6 +36,7 @@ import { computeInstallmentsPortfolioSummary } from '../lib/installment-plans';
 import { localListInstallmentPlans } from '../lib/local-engine/vault-core';
 import type { InstallmentPlanRecord } from '../lib/local-engine/vault-store';
 import { displayHkd } from '../lib/privacy';
+import { useUiMode } from '../lib/ui-mode';
 
 type PlanningDrawerKey = 'envelopes' | 'sinkingFunds' | 'aa' | 'bills';
 
@@ -87,6 +88,7 @@ export function DashboardPage({
   onInstantTemplateLog,
   onSinkingFundsChanged,
 }: DashboardPageProps) {
+  const [uiMode] = useUiMode();
   const [showBreakdown, setShowBreakdown] = useState(false);
   const [expandedDrawer, setExpandedDrawer] = useState<PlanningDrawerKey | null>(null);
   const [showAllEnvelopes, setShowAllEnvelopes] = useState(false);
@@ -889,9 +891,10 @@ export function DashboardPage({
             )}
           </div>
 
+          {/* Row B: 大額目標儲蓄罐（精簡模式僅在有進行中目標時顯示，專業模式常駐） */}
+          {(uiMode === 'pro' || activeFunds.length > 0) && (
+          <>
           <div className="ml-[64px] border-b border-black/[0.06] dark:border-white/[0.08]" />
-
-          {/* Row B: 大額目標儲蓄罐 */}
           <div>
             <button
               type="button"
@@ -938,6 +941,8 @@ export function DashboardPage({
               </div>
             )}
           </div>
+          </>
+          )}
 
           {/* Row C: AA 待收款（僅在有未收齊項目時顯示） */}
           {openAaReceivables.length > 0 && (
@@ -991,9 +996,10 @@ export function DashboardPage({
             </>
           )}
 
+          {/* Row D: 固定帳單與訂閱（精簡模式僅在有設定項目時顯示，專業模式常駐） */}
+          {(uiMode === 'pro' || upcomingBills.length > 0) && (
+          <>
           <div className="ml-[64px] border-b border-black/[0.06] dark:border-white/[0.08]" />
-
-          {/* Row D: 固定帳單與訂閱 */}
           <div>
             <button
               type="button"
@@ -1088,6 +1094,8 @@ export function DashboardPage({
               </div>
             )}
           </div>
+          </>
+          )}
         </div>
       </section>
 

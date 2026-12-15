@@ -4,6 +4,8 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  FileDown,
+  Sparkles,
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
@@ -73,6 +75,7 @@ export function AnalyticsPage({
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [showAllCategories, setShowAllCategories] = useState(false);
   const [trendMode, setTrendMode] = useState<'expense' | 'compare'>('expense');
+  const [activeReportTool, setActiveReportTool] = useState<'ai' | 'pdf' | null>(null);
 
   const donutGeometry = useMemo(() => {
     const slices = analytics?.categoryBreakdown ?? [];
@@ -183,6 +186,8 @@ export function AnalyticsPage({
           onEditEntry={onEditEntry}
           refreshNonce={refreshNonce}
         />
+        {/* v4.4: 緊急備用金與 FIRE 屬長遠規劃，移入年度分頁避免干擾每期記帳檢視 */}
+        <EmergencyFireCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
       </div>
     );
   }
@@ -309,19 +314,74 @@ export function AnalyticsPage({
       {/* 1. 歷史記帳週期切換列 */}
       {cycleSwitcher}
 
-      {/* v3.7: AI 財務月報一鍵總結 */}
-      <AiMonthlyReportCard
-        cycleKey={analytics.cycleKey}
-        cycleLabel={analytics.cycleLabel}
+      {/* v4.4: 將 AI 月報與 PDF 匯出收納成頂部快捷雙膠囊（點擊即展開，減少主頁垂直疲勞） */}
+      <div className="no-print grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          onClick={() => setActiveReportTool((cur) => (cur === 'ai' ? null : 'ai'))}
+          aria-expanded={activeReportTool === 'ai'}
+          className={`ios-card flex items-center justify-center gap-1.5 px-3 py-2.5 text-[12px] font-semibold transition active:scale-[0.98] ${
+            activeReportTool === 'ai'
+              ? 'ring-1.5 ring-[#5856D6] text-[#5856D6] dark:ring-[#A5A4FF] dark:text-[#A5A4FF]'
+              : 'text-[#1D1D1F] dark:text-white'
+          }`}
+        >
+          <Sparkles className="h-3.5 w-3.5 text-[#5856D6] dark:text-[#A5A4FF]" />
+          <span>粵語財務月報</span>
+          {activeReportTool === 'ai' ? (
+            <ChevronUp className="h-3.5 w-3.5 opacity-70" />
+          ) : (
+            <ChevronDown className="h-3.5 w-3.5 opacity-60" />
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveReportTool((cur) => (cur === 'pdf' ? null : 'pdf'))}
+          aria-expanded={activeReportTool === 'pdf'}
+          className={`ios-card flex items-center justify-center gap-1.5 px-3 py-2.5 text-[12px] font-semibold transition active:scale-[0.98] ${
+            activeReportTool === 'pdf'
+              ? 'ring-1.5 ring-[#007AFF] text-[#007AFF] dark:ring-[#0A84FF] dark:text-[#64D2FF]'
+              : 'text-[#1D1D1F] dark:text-white'
+          }`}
+        >
+          <FileDown className="h-3.5 w-3.5 text-[#007AFF] dark:text-[#0A84FF]" />
+          <span>匯出月報 PDF</span>
+          {activeReportTool === 'pdf' ? (
+            <ChevronUp className="h-3.5 w-3.5 opacity-70" />
+          ) : (
+            <ChevronDown className="h-3.5 w-3.5 opacity-60" />
+          )}
+        </button>
+      </div>
+
+      {activeReportTool === 'ai' && (
+        <div className="animate-fade-in">
+          <AiMonthlyReportCard
+            cycleKey={analytics.cycleKey}
+            cycleLabel={analytics.cycleLabel}
+            cycleOffset={cycleOffset}
+            hideAmounts={hideAmounts}
+          />
+        </div>
+      )}
+
+      {activeReportTool === 'pdf' && (
+        <div className="animate-fade-in">
+          <PdfExportCard
+            key={analytics.cycleKey}
+            cycleLabel={analytics.cycleLabel}
+            cycleOffset={cycleOffset}
+            defaultHideAmounts={hideAmounts}
+          />
+        </div>
+      )}
+
+      {/* v4.4: 消費異常提醒（0 異常時完全隱藏不佔位；偵測到重複扣款或開支飆升立即提示） */}
+      <SpendingAnomalyCard
         cycleOffset={cycleOffset}
         hideAmounts={hideAmounts}
-      />
-
-      <PdfExportCard
-        key={analytics.cycleKey}
-        cycleLabel={analytics.cycleLabel}
-        cycleOffset={cycleOffset}
-        defaultHideAmounts={hideAmounts}
+        refreshNonce={refreshNonce}
+        onSelectMerchant={onSelectMerchant}
       />
 
       {/* 2. 三欄收支摘要卡 */}
@@ -693,18 +753,7 @@ export function AnalyticsPage({
         </div>
       </section>
 
-      {/* 5. v4.3: 消費異常與重複扣款雷達 */}
-      <SpendingAnomalyCard
-        cycleOffset={cycleOffset}
-        hideAmounts={hideAmounts}
-        refreshNonce={refreshNonce}
-        onSelectMerchant={onSelectMerchant}
-      />
-
-      {/* 6. v4.3: 緊急備用金月數 & FIRE 財務自由進度 */}
-      <EmergencyFireCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
-
-      {/* 7. v4.1: 本期商戶消費排行（點擊直達帳本搜尋） */}
+      {/* 5. v4.1: 本期商戶消費排行（點擊直達帳本搜尋） */}
       <TopMerchantsCard
         merchants={analytics.topMerchants}
         hideAmounts={hideAmounts}

@@ -4,8 +4,10 @@ import {
   Calculator,
   CalendarClock,
   CalendarRange,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   CreditCard,
   Download,
   FolderKanban,
@@ -14,6 +16,7 @@ import {
   Palette,
   Repeat,
   Shield,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Zap,
@@ -37,6 +40,7 @@ import {
   type AccentTheme,
   type ThemeMode,
 } from '../lib/theme';
+import { useUiMode } from '../lib/ui-mode';
 import { useToast } from '../lib/useToast';
 import { JsonRestoreModal } from '../components/settings/JsonRestoreModal';
 import { SettingsCardRewardsPanel } from '../components/settings/SettingsCardRewardsPanel';
@@ -134,6 +138,8 @@ export function SettingsPage({
 
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => getSavedThemeMode());
   const [accentTheme, setAccentTheme] = useState<AccentTheme>(() => getSavedAccentTheme());
+  const [uiMode, setUiMode] = useUiMode();
+  const [showAdvancedTools, setShowAdvancedTools] = useState(false);
   const [trashCount, setTrashCount] = useState(0);
   const [warrantyCount, setWarrantyCount] = useState(0);
 
@@ -380,32 +386,148 @@ export function SettingsPage({
             <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#8E8E93]" />
           </button>
 
-          {/* 2-Column Bento Settings Grid (DinoWallet-inspired) */}
+          {/* v4.4: 精簡模式 / 專業模式一鍵切換（預設精簡，減少新手疲勞） */}
+          <section className="ios-card space-y-2.5 p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="h-4 w-4 lf-accent-text" />
+                <h3 className="text-[14px] font-semibold text-[#1D1D1F] dark:text-white">
+                  介面顯示模式
+                </h3>
+              </div>
+              <span className="text-[11px] text-[#8E8E93]">
+                {uiMode === 'simple' ? '日常清爽 · 按需展開' : '全部進階工具常駐'}
+              </span>
+            </div>
+            <div className="ios-segmented grid grid-cols-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setUiMode('simple');
+                  setShowAdvancedTools(false);
+                  showToast('已切換為精簡模式（進階工具收納於下方隨時可用）');
+                }}
+                className={`py-1.5 text-[12px] font-semibold transition ${
+                  uiMode === 'simple'
+                    ? 'ios-segmented-item-active'
+                    : 'text-[#6E6E73] dark:text-[#98989D]'
+                }`}
+              >
+                精簡模式（推薦）
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setUiMode('pro');
+                  showToast('已切換為專業模式（展開全部理財與香港專項工具）');
+                }}
+                className={`py-1.5 text-[12px] font-semibold transition ${
+                  uiMode === 'pro'
+                    ? 'ios-segmented-item-active'
+                    : 'text-[#6E6E73] dark:text-[#98989D]'
+                }`}
+              >
+                專業模式（全功能）
+              </button>
+            </div>
+          </section>
+
+          {/* 核心常用設定 4 格 Bento（永遠顯示） */}
           <div className="grid grid-cols-2 gap-2.5">
-            {bentoTiles.map((tile) => {
-              const Icon = tile.icon;
-              return (
-                <button
-                  key={tile.key}
-                  type="button"
-                  onClick={tile.onClick}
-                  className="ios-card flex flex-col items-start gap-2 p-3.5 text-left transition active:scale-[0.97]"
-                >
-                  <span
-                    className={`flex h-9 w-9 items-center justify-center rounded-xl ${tile.iconBg}`}
+            {bentoTiles
+              .filter((t) => ['categories', 'budget', 'backup', 'trash'].includes(t.key))
+              .map((tile) => {
+                const Icon = tile.icon;
+                return (
+                  <button
+                    key={tile.key}
+                    type="button"
+                    onClick={tile.onClick}
+                    className="ios-card flex flex-col items-start gap-2 p-3.5 text-left transition active:scale-[0.97]"
                   >
-                    <Icon className="h-4.5 w-4.5" />
-                  </span>
-                  <div className="min-w-0 w-full">
-                    <p className="truncate text-[14px] font-bold text-[#1D1D1F] dark:text-white">
-                      {tile.title}
-                    </p>
-                    <p className="mt-0.5 truncate text-[11px] text-[#8E8E93]">{tile.subtitle}</p>
-                  </div>
-                </button>
-              );
-            })}
+                    <span
+                      className={`flex h-9 w-9 items-center justify-center rounded-xl ${tile.iconBg}`}
+                    >
+                      <Icon className="h-4.5 w-4.5" />
+                    </span>
+                    <div className="min-w-0 w-full">
+                      <p className="truncate text-[14px] font-bold text-[#1D1D1F] dark:text-white">
+                        {tile.title}
+                      </p>
+                      <p className="mt-0.5 truncate text-[11px] text-[#8E8E93]">{tile.subtitle}</p>
+                    </div>
+                  </button>
+                );
+              })}
           </div>
+
+          {/* 進階理財工具箱（精簡模式預設收合，專業模式直接展開） */}
+          {(() => {
+            const advancedTiles = bentoTiles.filter(
+              (t) => !['categories', 'budget', 'backup', 'trash'].includes(t.key),
+            );
+            const isExpanded = uiMode === 'pro' || showAdvancedTools;
+            return (
+              <section className="space-y-2.5">
+                {uiMode === 'simple' ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowAdvancedTools((v) => !v)}
+                    aria-expanded={showAdvancedTools}
+                    className="ios-card flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition active:scale-[0.99]"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-[14px] font-semibold text-[#1D1D1F] dark:text-white">
+                        進階理財工具箱（{advancedTiles.length} 項 · 選用）
+                      </p>
+                      <p className="mt-0.5 truncate text-[11px] text-[#8E8E93]">
+                        信用卡回贈、分期、薪俸稅、情侶對數、捷徑與保養期
+                      </p>
+                    </div>
+                    {showAdvancedTools ? (
+                      <ChevronUp className="h-4 w-4 shrink-0 text-[#8E8E93]" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4 shrink-0 text-[#8E8E93]" />
+                    )}
+                  </button>
+                ) : (
+                  <p className="px-1.5 text-[12px] font-semibold text-[#6E6E73] dark:text-[#8E8E93]">
+                    進階理財工具箱（{advancedTiles.length}）
+                  </p>
+                )}
+
+                {isExpanded && (
+                  <div className="grid grid-cols-2 gap-2.5 animate-fade-in">
+                    {advancedTiles.map((tile) => {
+                      const Icon = tile.icon;
+                      return (
+                        <button
+                          key={tile.key}
+                          type="button"
+                          onClick={tile.onClick}
+                          className="ios-card flex flex-col items-start gap-2 p-3.5 text-left transition active:scale-[0.97]"
+                        >
+                          <span
+                            className={`flex h-9 w-9 items-center justify-center rounded-xl ${tile.iconBg}`}
+                          >
+                            <Icon className="h-4.5 w-4.5" />
+                          </span>
+                          <div className="min-w-0 w-full">
+                            <p className="truncate text-[14px] font-bold text-[#1D1D1F] dark:text-white">
+                              {tile.title}
+                            </p>
+                            <p className="mt-0.5 truncate text-[11px] text-[#8E8E93]">
+                              {tile.subtitle}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            );
+          })()}
 
           {/* 5 套主題配色 + 深淺模式 */}
           <section className="ios-card space-y-3.5 p-4">
@@ -486,7 +608,7 @@ export function SettingsPage({
 
           {/* 版本與公開私隱／條款連結（符合 Google OAuth 驗證規範） */}
           <div className="space-y-1 pb-2 text-center text-[11px] text-[#8E8E93]">
-            <p>智帳通 LedgerFlow v4.3 · 零伺服器本機優先版</p>
+            <p>智帳通 LedgerFlow v4.4 · 零伺服器本機優先版</p>
             <p className="flex items-center justify-center gap-3">
               <a
                 href={`${import.meta.env.BASE_URL}privacy.html`}

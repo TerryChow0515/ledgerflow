@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Cloud,
   CloudDownload,
   CloudOff,
@@ -55,6 +57,7 @@ import {
   triggerHaptic,
   verifyNativeBiometric,
 } from '../../lib/native';
+import { useUiMode } from '../../lib/ui-mode';
 
 interface SettingsCloudSyncSectionProps {
   showToast: (msg: string) => void;
@@ -90,12 +93,18 @@ export function SettingsCloudSyncSection({
   const [aiBaseUrl, setAiBaseUrl] = useState(
     savedAi?.baseUrl ?? BYOK_PROVIDER_PRESETS[savedAi?.provider ?? 'openrouter'].defaultBaseUrl,
   );
+  const [uiMode] = useUiMode();
   const [aiConfigured, setAiConfigured] = useState(() => Boolean(savedAi?.apiKey));
+  const [aiExpanded, setAiExpanded] = useState(() => Boolean(savedAi?.apiKey) || uiMode === 'pro');
   const [aiSessionOnly, setAiSessionOnly] = useState(() => Boolean(savedAi?.sessionOnly));
   const [aiStorageMode, setAiStorageMode] = useState<ByokKeyStorageMode>(() =>
     getByokKeyStorageMode(),
   );
   const [aiTesting, setAiTesting] = useState(false);
+
+  useEffect(() => {
+    if (uiMode === 'pro') setAiExpanded(true);
+  }, [uiMode]);
 
   // 3. App Lock (Face ID / PIN) 狀態
   const [lockCfg, setLockCfg] = useState<AppLockConfig | null>(() => readAppLockSync());
@@ -692,9 +701,14 @@ export function SettingsCloudSyncSection({
         )}
       </section>
 
-      {/* 2. 個人 AI 金鑰（BYOK，選填） */}
+      {/* 2. 個人 AI 金鑰（BYOK，選填；精簡模式未設定時預設收合，點擊即可展開） */}
       <section className="ios-card space-y-3 p-4">
-        <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => setAiExpanded((v) => !v)}
+          aria-expanded={aiExpanded}
+          className="flex w-full items-center justify-between gap-2 text-left"
+        >
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#5856D6]/14 text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]">
               <Sparkles className="h-4 w-4" />
@@ -710,28 +724,36 @@ export function SettingsCloudSyncSection({
               </p>
             </div>
           </div>
-          {aiConfigured && (
-            <span
-              className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
-                aiStorageMode === 'keychain' ||
-                aiStorageMode === 'local_encrypted' ||
-                aiStorageMode === 'session_only'
-                  ? 'bg-[#34C759]/14 text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]'
-                  : 'bg-[#FF9500]/14 text-[#C93400] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]'
-              }`}
-            >
-              {aiStorageMode === 'keychain'
-                ? '系統 Keychain'
-                : aiStorageMode === 'local_encrypted'
-                  ? 'AES-GCM 加密'
-                  : aiStorageMode === 'session_only'
-                    ? '僅本次工作階段'
-                    : '本機儲存'}
-            </span>
-          )}
-        </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {aiConfigured && (
+              <span
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
+                  aiStorageMode === 'keychain' ||
+                  aiStorageMode === 'local_encrypted' ||
+                  aiStorageMode === 'session_only'
+                    ? 'bg-[#34C759]/14 text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]'
+                    : 'bg-[#FF9500]/14 text-[#C93400] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]'
+                }`}
+              >
+                {aiStorageMode === 'keychain'
+                  ? '系統 Keychain'
+                  : aiStorageMode === 'local_encrypted'
+                    ? 'AES-GCM 加密'
+                    : aiStorageMode === 'session_only'
+                      ? '僅本次工作階段'
+                      : '本機儲存'}
+              </span>
+            )}
+            {aiExpanded ? (
+              <ChevronUp className="h-4 w-4 text-[#8E8E93]" />
+            ) : (
+              <ChevronDown className="h-4 w-4 text-[#8E8E93]" />
+            )}
+          </div>
+        </button>
 
-        <form onSubmit={(e) => void handleSaveAiSettings(e)} className="space-y-2.5">
+        {aiExpanded && (
+        <form onSubmit={(e) => void handleSaveAiSettings(e)} className="space-y-2.5 animate-fade-in">
           <div className="ios-segmented grid grid-cols-3">
             {(
               [
@@ -857,6 +879,7 @@ export function SettingsCloudSyncSection({
             )}
           </div>
         </form>
+        )}
       </section>
 
       {/* 3. Face ID / 安全密碼鎖 */}

@@ -1,8 +1,8 @@
 import {
   getHkBillingCycleByOffset,
   isIncreaseOverPercent,
-  normalizeMerchantName,
 } from '@ledgerflow/shared';
+import { findSamePaymentDuplicateGroups } from './duplicate-entries';
 import { toEpochMs, type LedgerVaultData } from './local-engine/vault-store';
 
 export interface DuplicateChargeAlert {
@@ -40,8 +40,6 @@ export interface SpendingAnomalyReport {
   totalAlerts: number;
 }
 
-const DUPLICATE_WINDOW_MS = 48 * 60 * 60 * 1000;
-const DUPLICATE_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
 const MIN_SPIKE_CATEGORY_CENTS = 50_000; // HK$500 以上才提示分類飆升，避免小額雜費誤報
 const MIN_OUTLIER_CENTS = 100_000; // HK$1,000 以上且 >= 中位數 3 倍才提示單筆異動
 
@@ -61,65 +59,22 @@ export function detectSpendingAnomalies(
   cycleOffset = 0,
   now: Date = new Date(),
 ): SpendingAnomalyReport {
-  const nowMs = now.getTime();
-  const lookbackStartMs = nowMs - DUPLICATE_LOOKBACK_MS;
-
-  // 1. 重複扣款偵測（近 30 日所有支出，48 小時內同正規化商戶 + 同金額）
-  const recentExpenses = vault.entries
-    .filter((e) => e.txKind === 'expense' && toEpochMs(e.occurredAt) >= lookbackStartMs)
-    .sort((a, b) => toEpochMs(a.occurredAt) - toEpochMs(b.occurredAt));
-
-  const byKey = new Map<string, typeof recentExpenses>();
-  for (const e of recentExpenses) {
-    const norm = normalizeMerchantName(e.merchantName);
-    if (!norm) continue;
-    const key = `${norm}|${e.amountCents}`;
-    const arr = byKey.get(key) ?? [];
-    arr.push(e);
-    byKey.set(key, arr);
-  }
-
-  const duplicates: DuplicateChargeAlert[] = [];
-  for (const [key, list] of byKey.entries()) {
-    if (list.length < 2) continue;
-    let cluster: typeof list = [list[0]!];
-    for (let i = 1; i < list.length; i++) {
-      const prev = cluster[cluster.length - 1]!;
-      const cur = list[i]!;
-      if (toEpochMs(cur.occurredAt) - toEpochMs(prev.occurredAt) <= DUPLICATE_WINDOW_MS) {
-        cluster.push(cur);
-      } else {
-        if (cluster.length >= 2) {
-          const firstMs = toEpochMs(cluster[0]!.occurredAt);
-          const lastMs = toEpochMs(cluster[cluster.length - 1]!.occurredAt);
-          duplicates.push({
-            id: `dup_${key}_${firstMs}`,
-            merchantName: cluster[cluster.length - 1]!.merchantName,
-            amountCents: cluster[0]!.amountCents,
-            count: cluster.length,
-            gapHours: Number(((lastMs - firstMs) / 3_600_000).toFixed(1)),
-            latestOccurredAt: cluster[cluster.length - 1]!.occurredAt,
-            entryIds: cluster.map((x) => x.id),
-          });
-        }
-        cluster = [cur];
-      }
-    }
-    if (cluster.length >= 2) {
-      const firstMs = toEpochMs(cluster[0]!.occurredAt);
-      const lastMs = toEpochMs(cluster[cluster.length - 1]!.occurredAt);
-      duplicates.push({
-        id: `dup_${key}_${firstMs}`,
-        merchantName: cluster[cluster.length - 1]!.merchantName,
-        amountCents: cluster[0]!.amountCents,
-        count: cluster.length,
-        gapHours: Number(((lastMs - firstMs) / 3_600_000).toFixed(1)),
-        latestOccurredAt: cluster[cluster.length - 1]!.occurredAt,
-        entryIds: cluster.map((x) => x.id),
-      });
-    }
-  }
-  duplicates.sort((a, b) => toEpochMs(b.latestOccurredAt) - toEpochMs(a.latestOccurredAt));
+  // 1. 重複扣款偵測（近 30 日支出：同商戶 48h 內同金額，或同付款帳戶 24h 內同金額，涵蓋外賣單據＋信用卡單據重複）
+  const duplicateGroups = findSamePaymentDuplicateGroups(vault.entries, {
+    sameAccountWindowHours: 12,
+    sameMerchantWindowHours: 48,
+    lookbackDays: 30,
+    now,
+  });
+  const duplicates: DuplicateChargeAlert[] = duplicateGroups.map((g) => ({
+    id: g.id,
+    merchantName: g.merchantSummary,
+    amountCents: g.amountCents,
+    count: g.entries.length,
+    gapHours: g.gapHours,
+    latestOccurredAt: g.latestOccurredAt,
+    entryIds: g.entries.map((x) => x.id),
+  }));
 
   // 2. 分類開支異常飆升（對比前 1..3 個有開支之週期均值）
   const payday = vault.budgetSettings.paydayOfMonth;

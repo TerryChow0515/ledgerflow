@@ -485,9 +485,13 @@ export function parseHkBankStatementLines(
   const expenseAccounts = options?.expenseAccounts ?? [];
 
   const existingFingerprints = new Set<string>();
+  const existingDateAmountKeys = new Set<string>();
   for (const e of existingEntries) {
     const dk = getHkDateKey(e.occurredAt);
     existingFingerprints.add(`${dk}|${e.amountCents}|${normalizeMerchantName(e.merchantName)}`);
+    if (e.txKind === 'expense') {
+      existingDateAmountKeys.add(`${dk}|${e.amountCents}`);
+    }
   }
 
   const results: ParsedStatementRow[] = [];
@@ -565,7 +569,9 @@ export function parseHkBankStatementLines(
         : { id: null, name: null };
 
     const fp = `${dateMatch.dateKey}|${amountCents}|${normalizeMerchantName(merchantName)}`;
-    const isDuplicate = existingFingerprints.has(fp);
+    const isDuplicate =
+      existingFingerprints.has(fp) ||
+      (txKind === 'expense' && existingDateAmountKeys.has(`${dateMatch.dateKey}|${amountCents}`));
     const isGenericFpsTransfer =
       !isPaymentNotice && !looksLikeSalary && detectGenericFpsTransfer(merchantName);
 

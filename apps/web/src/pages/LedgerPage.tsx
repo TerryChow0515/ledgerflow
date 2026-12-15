@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarDays, ChevronRight, CreditCard, List, Users, Wallet } from 'lucide-react';
+import { CalendarDays, ChevronRight, CopyCheck, CreditCard, List, Users, Wallet } from 'lucide-react';
 import {
+  formatHkd,
   getHkDateKey,
   parseHkdStringToCents,
   type AccountDto,
@@ -11,12 +12,14 @@ import {
 } from '@ledgerflow/shared';
 import { AaReceivablesSection } from '../components/AaReceivablesSection';
 import { AssetAllocationBar } from '../components/ledger/AssetAllocationBar';
+import { DuplicateMergeModal } from '../components/ledger/DuplicateMergeModal';
 import { LedgerAccountsSection } from '../components/ledger/LedgerAccountsSection';
 import { LedgerDialogs, type BatchActionDialog } from '../components/ledger/LedgerDialogs';
 import { LedgerEntryList } from '../components/ledger/LedgerEntryList';
 import { LedgerFilterBar } from '../components/ledger/LedgerFilterBar';
 import { LedgerHeatmap } from '../components/ledger/LedgerHeatmap';
 import { api, type FetchLedgerParams, type RefreshScope } from '../lib/api';
+import { findSamePaymentDuplicateGroups } from '../lib/duplicate-entries';
 import { localRestoreTrashedEntry } from '../lib/local-engine/vault-core';
 import { displayHkd } from '../lib/privacy';
 import { useToast } from '../lib/useToast';
@@ -119,6 +122,11 @@ export function LedgerPage({
 
   // Batch management state
   const [batchMode, setBatchMode] = useState(false);
+  const [duplicateMergeOpen, setDuplicateMergeOpen] = useState(false);
+  const duplicateGroups = useMemo(
+    () => findSamePaymentDuplicateGroups(ledger?.entries ?? [], { lookbackDays: 60 }),
+    [ledger?.entries],
+  );
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [batchDialog, setBatchDialog] = useState<BatchActionDialog>(null);
   const [batchCategoryId, setBatchCategoryId] = useState('');
@@ -886,6 +894,33 @@ export function LedgerPage({
         />
       )}
 
+      {viewMode !== 'accounts' && duplicateGroups.length > 0 && (
+        <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-[#FF9500]/28 bg-[#FF9500]/10 px-3.5 py-2.5 dark:border-[#FF9F0A]/28 dark:bg-[#FF9F0A]/14">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FF9500]/18 text-[#C93400] dark:bg-[#FF9F0A]/22 dark:text-[#FF9F0A]">
+              <CopyCheck className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[12px] font-bold text-[#1D1D1F] dark:text-white">
+                偵測到 {duplicateGroups.length} 組疑似同一筆付款
+              </p>
+              <p className="truncate text-[11px] text-[#6E6E73] dark:text-[#AEAEB2]">
+                {duplicateGroups[0]!.merchantSummary} ·{' '}
+                {hideAmounts ? '••••' : formatHkd(duplicateGroups[0]!.amountCents)} ×{' '}
+                {duplicateGroups[0]!.entries.length}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDuplicateMergeOpen(true)}
+            className="shrink-0 rounded-full bg-[#FF9500] px-3 py-1.5 text-[11px] font-bold text-white transition active:scale-[0.97] dark:bg-[#FF9F0A] dark:text-[#1D1D1F]"
+          >
+            一鍵合併
+          </button>
+        </div>
+      )}
+
       {viewMode !== 'accounts' && (
         <LedgerEntryList
           viewMode={viewMode}
@@ -919,6 +954,16 @@ export function LedgerPage({
           onDeleteEntry={(entry) => setPendingDeleteEntry(entry)}
         />
       )}
+
+      <DuplicateMergeModal
+        open={duplicateMergeOpen}
+        groups={duplicateGroups}
+        onClose={() => setDuplicateMergeOpen(false)}
+        onMerged={(removedCount) => {
+          onChanged('transactions');
+          showToast(`已合併重複付款，移走 ${removedCount} 筆（可於最近刪除還原）`);
+        }}
+      />
 
       <LedgerDialogs
         accountModalOpen={accountModalOpen}

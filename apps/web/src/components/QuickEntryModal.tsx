@@ -41,6 +41,7 @@ import {
   recommendBestCardForExpense,
 } from '../lib/hk-card-rewards';
 import { rankCreditCardsByGracePeriod } from '../lib/card-grace-period';
+import { findPotentialDuplicateForDraft } from '../lib/duplicate-entries';
 import { suggestFromMerchantHistory } from '../lib/merchant-history-suggest';
 import { loadVault, nextUuid, type LedgerVaultData } from '../lib/local-engine/vault-store';
 import { evaluateCalculatorExpression, hasCalculatorOperator } from '../lib/calculator';
@@ -479,6 +480,60 @@ export function QuickEntryModal({
   const effectiveTargetCents =
     enteredCents ?? (splitMode && splitSumCents > 0 ? splitSumCents : 0);
   const splitDiffCents = effectiveTargetCents - splitSumCents;
+
+  // v4.7: 記帳／掃描收據前即時偵測 24 小時內同金額同帳戶（或同日同金額）重複付款
+  const possibleDuplicate = useMemo(() => {
+    if (!vaultSnapshot || txKind !== 'expense' || isForeign || effectiveTargetCents <= 0) {
+      return null;
+    }
+    let draftIso = new Date().toISOString();
+    if (datePreset === 'yesterday') {
+      draftIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    } else if (datePreset === 'custom' && customDateTimeLocal) {
+      try {
+        draftIso = fromHkDateTimeLocalValue(customDateTimeLocal);
+      } catch {
+        // fallback to now
+      }
+    }
+    return findPotentialDuplicateForDraft(vaultSnapshot.entries, {
+      txKind,
+      amountCents: effectiveTargetCents,
+      accountId,
+      occurredAtIso: draftIso,
+    });
+  }, [vaultSnapshot, txKind, isForeign, effectiveTargetCents, accountId, datePreset, customDateTimeLocal]);
+
+  async function handleMergeIntoExistingDuplicate() {
+    if (!possibleDuplicate || submitting || uploadingReceipt) return;
+    setError(null);
+    setSubmitting(true);
+    try {
+      const typedMerchant = merchantName.trim();
+      const nextMerchant =
+        typedMerchant && typedMerchant.length > possibleDuplicate.merchantName.trim().length
+          ? typedMerchant
+          : possibleDuplicate.merchantName;
+      const mergedNote = note.trim()
+        ? possibleDuplicate.note
+          ? `${possibleDuplicate.note} · ${note.trim()}`.slice(0, 240)
+          : note.trim()
+        : possibleDuplicate.note;
+
+      await api.updateTransaction(possibleDuplicate.id, {
+        merchantName: nextMerchant,
+        receiptKey: receiptKey ?? possibleDuplicate.receiptKey ?? undefined,
+        note: mergedNote ?? undefined,
+      });
+      triggerHaptic('success');
+      onSuccess();
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '合併至原記錄失敗');
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   function handleApplyTemplate(tpl: QuickTemplateDto) {
     setError(null);
@@ -1911,6 +1966,26 @@ export function QuickEntryModal({
           {toast && (
             <div className="rounded-xl bg-[#34C759] px-3 py-1.5 text-center text-xs font-semibold text-white">
               {toast}
+            </div>
+          )}
+          {possibleDuplicate && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-[#FF9500]/30 bg-[#FF9500]/12 px-3 py-2 text-[11px] dark:border-[#FF9F0A]/30 dark:bg-[#FF9F0A]/16">
+              <div className="min-w-0 flex-1">
+                <p className="font-bold text-[#C93400] dark:text-[#FF9F0A]">
+                  疑似重複付款（同金額 {formatHkd(possibleDuplicate.amountCents)}）
+                </p>
+                <p className="truncate text-[#6E6E73] dark:text-[#EBEBF5]/80">
+                  已有記錄：{possibleDuplicate.merchantName}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={submitting || uploadingReceipt}
+                onClick={() => void handleMergeIntoExistingDuplicate()}
+                className="shrink-0 rounded-full bg-[#FF9500] px-2.5 py-1 text-[11px] font-bold text-white transition active:scale-95 disabled:opacity-50 dark:bg-[#FF9F0A] dark:text-[#1D1D1F]"
+              >
+                合併至原記錄
+              </button>
             </div>
           )}
           {error && (

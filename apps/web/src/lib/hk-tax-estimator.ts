@@ -170,24 +170,29 @@ function computeStandardRateTax(netIncomeCents: number): {
   return { taxCents: t1 + t2, marginalRatePct: 16 };
 }
 
+function safeNonNegInt(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
+}
+
+function safeBoundedCount(value: number, max: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.min(max, Math.trunc(value))) : 0;
+}
+
 /**
  * 香港薪俸稅純整數港仙計算引擎（累進稅率 2/6/10/14/17% vs 兩級標準稅率 15%/16%，自動取較低者）。
  */
 export function calculateHkSalariesTax(input: HkSalariesTaxInput): HkSalariesTaxResult {
-  const annualIncomeCents = Math.max(0, Math.round(input.annualIncomeCents));
-  const mpf = Math.min(HK_TAX_LIMITS.MPF_CAP_CENTS, Math.max(0, Math.round(input.mpfMandatoryCents)));
-  const vhis = Math.min(HK_TAX_LIMITS.VHIS_CAP_CENTS, Math.max(0, Math.round(input.vhisCents)));
-  const tvcQdap = Math.min(
-    HK_TAX_LIMITS.TVC_QDAP_CAP_CENTS,
-    Math.max(0, Math.round(input.tvcQdapCents)),
-  );
+  const annualIncomeCents = safeNonNegInt(input.annualIncomeCents);
+  const mpf = Math.min(HK_TAX_LIMITS.MPF_CAP_CENTS, safeNonNegInt(input.mpfMandatoryCents));
+  const vhis = Math.min(HK_TAX_LIMITS.VHIS_CAP_CENTS, safeNonNegInt(input.vhisCents));
+  const tvcQdap = Math.min(HK_TAX_LIMITS.TVC_QDAP_CAP_CENTS, safeNonNegInt(input.tvcQdapCents));
   const rentOrMortgage = Math.min(
     HK_TAX_LIMITS.RENT_OR_MORTGAGE_CAP_CENTS,
-    Math.max(0, Math.round(input.rentOrMortgageCents)),
+    safeNonNegInt(input.rentOrMortgageCents),
   );
   const baseDeductions = mpf + vhis + tvcQdap + rentOrMortgage;
   const maxDonationCents = Math.round(Math.max(0, annualIncomeCents - baseDeductions) * 0.35);
-  const rawDon = Math.max(0, Math.round(input.donationsCents));
+  const rawDon = safeNonNegInt(input.donationsCents);
   const donations = rawDon >= 10_000 ? Math.min(rawDon, maxDonationCents) : 0; // 最低 HK$100
 
   const totalDeductionsCents = Math.min(annualIncomeCents, baseDeductions + donations);
@@ -198,11 +203,9 @@ export function calculateHkSalariesTax(input: HkSalariesTaxInput): HkSalariesTax
       ? HK_TAX_LIMITS.MARRIED_ALLOWANCE_CENTS
       : HK_TAX_LIMITS.BASIC_ALLOWANCE_CENTS;
   const parentAllowance =
-    Math.max(0, Math.min(4, Math.trunc(input.dependentParentsCount))) *
-    HK_TAX_LIMITS.PARENT_ALLOWANCE_CENTS;
+    safeBoundedCount(input.dependentParentsCount, 4) * HK_TAX_LIMITS.PARENT_ALLOWANCE_CENTS;
   const childAllowance =
-    Math.max(0, Math.min(9, Math.trunc(input.childrenCount))) *
-    HK_TAX_LIMITS.CHILD_ALLOWANCE_CENTS;
+    safeBoundedCount(input.childrenCount, 9) * HK_TAX_LIMITS.CHILD_ALLOWANCE_CENTS;
   const totalAllowancesCents = baseAllowance + parentAllowance + childAllowance;
 
   const netChargeableIncomeCents = Math.max(0, netIncomeAfterDeductionsCents - totalAllowancesCents);
@@ -214,9 +217,8 @@ export function calculateHkSalariesTax(input: HkSalariesTaxInput): HkSalariesTax
   const grossTaxCents = usedMethod === 'progressive' ? prog.taxCents : std.taxCents;
   const marginalRatePct = usedMethod === 'progressive' ? prog.marginalRatePct : std.marginalRatePct;
 
-  const reductionCap = Math.max(
-    0,
-    Math.round(input.taxReductionCapCents ?? HK_TAX_LIMITS.DEFAULT_REDUCTION_CAP_CENTS),
+  const reductionCap = safeNonNegInt(
+    input.taxReductionCapCents ?? HK_TAX_LIMITS.DEFAULT_REDUCTION_CAP_CENTS,
   );
   const taxReductionAppliedCents = Math.min(grossTaxCents, reductionCap);
   const finalTaxCents = Math.max(0, grossTaxCents - taxReductionAppliedCents);

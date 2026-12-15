@@ -39,7 +39,9 @@ function generateRandomToken(): string {
  * SEC-01: 取得或產生本機專屬的 iOS 捷徑安全權杖（防止未授權第三方網頁透過 ?auto=1 注入交易）。
  */
 export function getOrCreateShortcutToken(): string {
-  if (typeof window === 'undefined') return 'local-test-token';
+  if (typeof window === 'undefined') {
+    throw new Error('此環境不支援瀏覽器儲存，無法產生捷徑權杖');
+  }
   try {
     const existing = window.localStorage.getItem(SHORTCUT_TOKEN_KEY)?.trim();
     if (existing && /^[A-Za-z0-9_-]{12,64}$/.test(existing)) {
@@ -136,7 +138,9 @@ async function resolveShortcutDraft(search: string): Promise<{
   }
   if (amountCents <= 0) return null;
 
-  const merchantName = rawMerchant || matchedPreset?.merchantName || 'Apple Pay 消費';
+  const merchantName = (rawMerchant || matchedPreset?.merchantName || 'Apple Pay 消費')
+    .trim()
+    .slice(0, 120);
   const txKind: 'expense' | 'income' =
     rawKind === 'income' || (!params.get('kind') && !params.get('txKind') && matchedPreset?.txKind === 'income')
       ? 'income'
@@ -251,7 +255,7 @@ async function resolveShortcutDraft(search: string): Promise<{
     expenseAccountId: txKind === 'expense' ? (matchedExpense?.id ?? null) : null,
     expenseAccountName: txKind === 'expense' ? (matchedExpense?.name ?? null) : null,
     revenueAccountId: txKind === 'income' ? (revenueAcc?.id ?? null) : null,
-    note: rawNote || 'iOS 捷徑自動入帳',
+    note: (rawNote || 'iOS 捷徑自動入帳').trim().slice(0, 240),
     clientDedupeKey,
     tokenProvided,
   };

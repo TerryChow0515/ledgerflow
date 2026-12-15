@@ -351,8 +351,46 @@ async function requestGoogleAccessToken(prompt: '' | 'consent' | 'select_account
   });
 }
 
+const DRIVE_FETCH_TIMEOUT_MS = 20_000;
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = DRIVE_FETCH_TIMEOUT_MS,
+): Promise<Response> {
+  const controller = new AbortController();
+  const externalSignal = init.signal;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+  const timer =
+    typeof window !== 'undefined' && typeof window.setTimeout === 'function'
+      ? window.setTimeout(() => controller.abort(), timeoutMs)
+      : globalThis.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if ((err instanceof DOMException && err.name === 'AbortError') || controller.signal.aborted) {
+      throw new Error('Google Drive 連線逾時，請檢查網絡後重試');
+    }
+    throw err;
+  } finally {
+    if (typeof window !== 'undefined' && typeof window.clearTimeout === 'function') {
+      window.clearTimeout(timer);
+    } else {
+      globalThis.clearTimeout(timer);
+    }
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+  }
+}
+
 async function fetchGoogleProfile(token: string): Promise<GoogleUserProfile> {
-  const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+  const res = await fetchWithTimeout('https://www.googleapis.com/oauth2/v3/userinfo', {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) {
@@ -572,6 +610,7 @@ export async function signOutGoogleDrive(): Promise<void> {
   e2eeCloudMeta = null;
   e2eeStateChecked = false;
   syncMetaByLedger = {};
+  syncInFlight = null;
   lastError = null;
   hasUnsyncedChanges = false;
   currentStatus = 'guest';
@@ -590,7 +629,7 @@ async function driveFetch(url: string, init: RequestInit = {}): Promise<Response
   }
   const headers = new Headers(init.headers);
   headers.set('Authorization', `Bearer ${accessToken}`);
-  const res = await fetch(url, { ...init, headers });
+  const res = await fetchWithTimeout(url, { ...init, headers });
   if (res.status === 401) {
     accessToken = null;
     tokenExpiresAtMs = 0;
@@ -625,7 +664,8 @@ async function parseDriveErrorMessage(res: Response, fallback: string): Promise<
 }
 
 async function findDriveFileByName(name: string): Promise<{ id: string; modifiedTime?: string } | null> {
-  const q = encodeURIComponent(`name='${name.replace(/'/g, "\\'")}' and trashed=false`);
+  const escapedName = name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  const q = encodeURIComponent(`name='${escapedName}' and trashed=false`);
   // SYNC-04: 依修改時間倒序，防止重複檔名導致不同裝置讀到舊檔
   const res = await driveFetch(
     `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&orderBy=modifiedTime%20desc&fields=files(id,name,modifiedTime)&q=${q}`,
@@ -829,14 +869,36 @@ export async function enableDriveE2ee(passphrase: string): Promise<DriveE2eeResu
   await storeE2eeKey(key, meta.salt);
 
   const failedFiles = await migrateDriveFiles('encrypt');
-  if (failedFiles === 0) {
-    const enforcedMeta = { ...meta, enforced: true };
-    await uploadJsonFileToDrive(E2EE_META_FILENAME, JSON.stringify(enforcedMeta), metaFileId);
-    e2eeCloudMeta = enforcedMeta;
+  if (failedFiles > 0) {
+    // 若部分雲端檔案無法完成加密，嘗試回滾已加密檔案並刪除 meta，避免雲端停留於 enforced:false 明文混合降級狀態
+    try {
+      await migrateDriveFiles('decrypt');
+    } catch {
+      // ignore rollback errors
+    }
+    try {
+      await driveFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(metaFileId)}`, {
+        method: 'DELETE',
+      });
+    } catch {
+      // ignore delete errors
+    }
+    e2eeKey = null;
+    e2eeKeySalt = null;
+    e2eeCloudMeta = null;
+    e2eeStateChecked = false;
+    await clearStoredE2eeKey();
+    emitStatus();
+    throw new Error(
+      `有 ${failedFiles} 個雲端檔案無法完成加密遷移，為避免明文降級已中止啟用端對端加密，請檢查網絡後重試`,
+    );
   }
+  const enforcedMeta = { ...meta, enforced: true };
+  await uploadJsonFileToDrive(E2EE_META_FILENAME, JSON.stringify(enforcedMeta), metaFileId);
+  e2eeCloudMeta = enforcedMeta;
   emitStatus();
   await syncWithGoogleDrive();
-  return { failedFiles };
+  return { failedFiles: 0 };
 }
 
 export async function unlockDriveE2ee(passphrase: string): Promise<void> {
@@ -1150,38 +1212,40 @@ export async function syncWithGoogleDrive(options?: {
 }): Promise<DriveSyncSnapshot> {
   if (syncInFlight) return syncInFlight;
 
-  const task = (async (): Promise<DriveSyncSnapshot> => {
-    if (!cachedUser) {
-      currentStatus = 'guest';
-      emitStatus();
-      return getDriveSyncSnapshot();
-    }
+  // 前置狀態檢查置於 syncInFlight 鎖定之前，徹底杜絕提早 return 造成 syncInFlight 永久死鎖（AUD-R3-03）
+  if (!cachedUser) {
+    currentStatus = 'guest';
+    emitStatus();
+    return getDriveSyncSnapshot();
+  }
 
-    // 本機資料已加密且尚未解鎖時無法讀寫帳本，待解鎖後再同步
-    if (!isLocalDataUnlocked()) {
-      return getDriveSyncSnapshot();
-    }
+  // 本機資料已加密且尚未解鎖時無法讀寫帳本，待解鎖後再同步
+  if (!isLocalDataUnlocked()) {
+    return getDriveSyncSnapshot();
+  }
 
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      currentStatus = 'offline';
-      emitStatus();
-      return getDriveSyncSnapshot();
-    }
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    currentStatus = 'offline';
+    emitStatus();
+    return getDriveSyncSnapshot();
+  }
 
+  if (!hasValidToken() && !options?.interactive) {
+    currentStatus = 'needs_reauth';
+    emitStatus();
+    return getDriveSyncSnapshot();
+  }
+
+  let task: Promise<DriveSyncSnapshot>;
+  task = (async (): Promise<DriveSyncSnapshot> => {
     if (!hasValidToken()) {
-      if (options?.interactive) {
-        let token: string;
-        try {
-          token = await requestGoogleAccessToken('');
-        } catch {
-          token = await requestGoogleAccessToken('select_account');
-        }
-        await assertTokenBelongsToCachedUser(token);
-      } else {
-        currentStatus = 'needs_reauth';
-        emitStatus();
-        return getDriveSyncSnapshot();
+      let token: string;
+      try {
+        token = await requestGoogleAccessToken('');
+      } catch {
+        token = await requestGoogleAccessToken('select_account');
       }
+      await assertTokenBelongsToCachedUser(token);
     }
 
     currentStatus = 'syncing';
@@ -1294,10 +1358,12 @@ export async function syncWithGoogleDrive(options?: {
       }
       emitStatus();
       return getDriveSyncSnapshot();
-    } finally {
+    }
+  })().finally(() => {
+    if (syncInFlight === task) {
       syncInFlight = null;
     }
-  })();
+  });
 
   syncInFlight = task;
   return task;

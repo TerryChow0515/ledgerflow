@@ -1,7 +1,9 @@
 import {
+  getDaysInMonth,
   getHkDateKey,
   getHkDateParts,
   normalizeMerchantName,
+  parseHkdStringToCents,
   type AccountDto,
   type JournalEntryDto,
   type MerchantRuleDto,
@@ -300,6 +302,12 @@ interface DatePrefixMatch {
   rest: string;
 }
 
+function isValidCalendarDate(year: number, month: number, day: number): boolean {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return false;
+  if (year < 1970 || year > 2100 || month < 1 || month > 12 || day < 1) return false;
+  return day <= getDaysInMonth(year, month);
+}
+
 function extractLeadingDate(
   line: string,
   ctx: { year: number; statementMonth: number | null },
@@ -311,10 +319,11 @@ function extractLeadingDate(
     s,
   );
   if (ymd) {
+    const y = Number(ymd[1]);
     const m = Number(ymd[2]);
     const d = Number(ymd[3]);
-    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
-      return { dateKey: `${ymd[1]}-${pad2(m)}-${pad2(d)}`, rest: ymd[4]!.trim() };
+    if (isValidCalendarDate(y, m, d)) {
+      return { dateKey: `${y}-${pad2(m)}-${pad2(d)}`, rest: ymd[4]!.trim() };
     }
   }
 
@@ -326,12 +335,12 @@ function extractLeadingDate(
   if (dmy) {
     const d = Number(dmy[1]);
     const m = Number(dmy[2]);
-    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
-      const y = dmy[3]
-        ? dmy[3].length === 2
-          ? 2000 + Number(dmy[3])
-          : Number(dmy[3])
-        : resolveYearForMonth(m, ctx);
+    const y = dmy[3]
+      ? dmy[3].length === 2
+        ? 2000 + Number(dmy[3])
+        : Number(dmy[3])
+      : resolveYearForMonth(m, ctx);
+    if (isValidCalendarDate(y, m, d)) {
       return { dateKey: `${y}-${pad2(m)}-${pad2(d)}`, rest: dmy[4]!.trim() };
     }
   }
@@ -344,9 +353,11 @@ function extractLeadingDate(
   if (dMon) {
     const d = Number(dMon[1]);
     const m = MONTH_MAP[dMon[2]!.toUpperCase().slice(0, 3)];
-    if (m && d >= 1 && d <= 31) {
+    if (m) {
       const y = dMon[3] ? Number(dMon[3]) : resolveYearForMonth(m, ctx);
-      return { dateKey: `${y}-${pad2(m)}-${pad2(d)}`, rest: dMon[4]!.trim() };
+      if (isValidCalendarDate(y, m, d)) {
+        return { dateKey: `${y}-${pad2(m)}-${pad2(d)}`, rest: dMon[4]!.trim() };
+      }
     }
   }
 
@@ -358,9 +369,11 @@ function extractLeadingDate(
   if (monD) {
     const m = MONTH_MAP[monD[1]!.toUpperCase().slice(0, 3)];
     const d = Number(monD[2]);
-    if (m && d >= 1 && d <= 31) {
+    if (m) {
       const y = monD[3] ? Number(monD[3]) : resolveYearForMonth(m, ctx);
-      return { dateKey: `${y}-${pad2(m)}-${pad2(d)}`, rest: monD[4]!.trim() };
+      if (isValidCalendarDate(y, m, d)) {
+        return { dateKey: `${y}-${pad2(m)}-${pad2(d)}`, rest: monD[4]!.trim() };
+      }
     }
   }
 
@@ -369,8 +382,8 @@ function extractLeadingDate(
   if (cnDate) {
     const m = Number(cnDate[2]);
     const d = Number(cnDate[3]);
-    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
-      const y = cnDate[1] ? Number(cnDate[1]) : resolveYearForMonth(m, ctx);
+    const y = cnDate[1] ? Number(cnDate[1]) : resolveYearForMonth(m, ctx);
+    if (isValidCalendarDate(y, m, d)) {
       return { dateKey: `${y}-${pad2(m)}-${pad2(d)}`, rest: cnDate[4]!.trim() };
     }
   }
@@ -439,12 +452,18 @@ export function parseHkBankStatementLines(
 
   const results: ParsedStatementRow[] = [];
 
-  // 匹配行尾金額（例：64.00、1,280.50、HKD 68.00、68.00 CR、-68.00、(68.00)）
+  // 匹配行尾金額（例：64.00、1234.50、1,280.50、1 280.50、HKD 68.00、68.00 CR、-68.00、(68.00)）
   // 註：銀行儲蓄月結單行尾可能有「交易金額 + 結餘」兩欄，此時優先取倒數第二個金額作為交易額
-  const trailingTwoAmountsRe =
-    /^(.*?)\s+(?:HKD|HK\$|\$)?\s*([+-]?\(?\d{1,3}(?:,\d{3})*\.\d{2}\)?\s*(?:CR|DR)?)\s+(?:HKD|HK\$|\$)?\s*([+-]?\(?\d{1,3}(?:,\d{3})*\.\d{2}\)?\s*(?:CR|DR)?)$/i;
-  const trailingOneAmountRe =
-    /^(.*?)\s+(?:HKD|HK\$|\$)?\s*([+-]?\(?\d{1,3}(?:,\d{3})*\.\d{2}\)?\s*(?:CR|DR)?)$/i;
+  const AMT_NUM = '(?:\\d{1,3}(?:,\\d{3})+|\\d{1,3}(?: \\d{3})+|\\d+)\\.\\d{2}';
+  const AMT_TOKEN = `([+-]?\\(?${AMT_NUM}\\)?\\s*(?:CR|DR)?)`;
+  const trailingTwoAmountsRe = new RegExp(
+    `^(.*?)\\s+(?:HKD|HK\\$|\\$)?\\s*${AMT_TOKEN}\\s+(?:HKD|HK\\$|\\$)?\\s*${AMT_TOKEN}$`,
+    'i',
+  );
+  const trailingOneAmountRe = new RegExp(
+    `^(.*?)\\s+(?:HKD|HK\\$|\\$)?\\s*${AMT_TOKEN}$`,
+    'i',
+  );
 
   for (let i = 0; i < lines.length; i++) {
     const rawLine = lines[i]!.trim();
@@ -473,9 +492,13 @@ export function parseHkBankStatementLines(
     const isCr = /\bCR\b/i.test(amtToken) || amtToken.startsWith('+') || /^\(.*\)$/.test(amtToken);
     const isMinus = amtToken.startsWith('-');
     const numericStr = amtToken.replace(/[^0-9.]/g, '');
-    const numericVal = Number(numericStr);
-    if (!Number.isFinite(numericVal) || numericVal <= 0) continue;
-    const amountCents = Math.round(numericVal * 100);
+    let amountCents: number;
+    try {
+      amountCents = parseHkdStringToCents(numericStr);
+    } catch {
+      continue;
+    }
+    if (!Number.isSafeInteger(amountCents) || amountCents <= 0) continue;
 
     // 清理常見尾巴幣種字樣（如 "TAMJAI SAMGOR HK HKD" -> "TAMJAI SAMGOR HK"）
     const merchantName = descPart

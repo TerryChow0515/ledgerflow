@@ -543,22 +543,7 @@ export function App() {
     }
   }, [driveSnap.user, guestDismissed, ledger, loadSettings, loading]);
 
-  useEffect(() => {
-    const handleOffline = () => {
-      setIsOffline(true);
-    };
-    const handleOnline = () => {
-      setIsOffline(false);
-      void syncWithGoogleDrive({ interactive: false });
-      void materializeRecurringIfNeeded(true);
-    };
-    window.addEventListener('offline', handleOffline);
-    window.addEventListener('online', handleOnline);
-    return () => {
-      window.removeEventListener('offline', handleOffline);
-      window.removeEventListener('online', handleOnline);
-    };
-  }, [materializeRecurringIfNeeded]);
+  // 網路連線狀態與重連同步已統一交由上方 subscribeNativeLifecycle({ onNetworkChange }) 處理（避免 Web 雙重 online 監聽）
 
   useEffect(() => {
     if (activeTab === 'settings') {

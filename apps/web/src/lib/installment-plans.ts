@@ -27,19 +27,34 @@ export function getInstallmentAmountCents(
   totalInstallments: number,
   installmentNumber: number,
 ): number {
+  if (
+    !Number.isFinite(totalAmountCents) ||
+    !Number.isFinite(totalInstallments) ||
+    !Number.isFinite(installmentNumber)
+  ) {
+    return 0;
+  }
   const n = Math.max(1, Math.trunc(totalInstallments));
+  const k = Math.trunc(installmentNumber);
+  if (k < 1 || k > n) return 0;
   const total = Math.max(0, Math.trunc(totalAmountCents));
   const base = Math.floor(total / n);
   const remainder = total - base * n;
-  return installmentNumber === 1 ? base + remainder : base;
+  return k === 1 ? base + remainder : base;
 }
 
 export function computeInstallmentPlanProgress(
   plan: InstallmentPlanRecord,
 ): InstallmentPlanProgress {
-  const n = Math.max(1, Math.trunc(plan.totalInstallments));
-  const paid = Math.max(0, Math.min(n, Math.trunc(plan.paidInstallments)));
-  const total = Math.max(0, Math.trunc(plan.totalAmountCents));
+  const n = Number.isFinite(plan.totalInstallments)
+    ? Math.max(1, Math.trunc(plan.totalInstallments))
+    : 1;
+  const paid = Number.isFinite(plan.paidInstallments)
+    ? Math.max(0, Math.min(n, Math.trunc(plan.paidInstallments)))
+    : 0;
+  const total = Number.isFinite(plan.totalAmountCents)
+    ? Math.max(0, Math.trunc(plan.totalAmountCents))
+    : 0;
   const monthlyBaseCents = Math.floor(total / n);
   const remainder = total - monthlyBaseCents * n;
   const firstInstallmentCents = monthlyBaseCents + remainder;

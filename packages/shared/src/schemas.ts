@@ -1284,33 +1284,58 @@ const restoreJournalLineItemSchema = z
     };
   });
 
-const restoreJournalEntryItemSchema = z.object({
-  id: z.string().uuid(),
-  txKind: z.enum(['expense', 'income', 'transfer', 'refund', 'adjustment']),
-  merchantName: z.string().trim().min(1).max(300),
-  amountCents: positiveSafeCentsValueSchema,
-  originalCurrency: currencyCodeSchema.optional().default('HKD'),
-  originalAmountCents: nullablePositiveSafeCentsValueSchema,
-  fxRate: z.coerce.number().positive('匯率必須大於 0').max(100000).optional().default(1),
-  receiptKey: receiptKeySchema.nullable().optional().default(null),
-  note: z.string().max(1000).nullable().optional().default(null),
-  source: z.enum(['ios_shortcut', 'csv_import', 'email_worker', 'manual', 'reconcile']),
-  status: z.enum(['confirmed', 'pending_review', 'reconciled']),
-  isRecurring: z.boolean().optional().default(false),
-  excludeFromBudget: z.boolean().optional().default(false),
-  isUserLocked: z.boolean().optional().default(false),
-  isSplit: z.boolean().optional(),
-  dedupeKey: z
-    .string()
-    .max(200)
-    .nullable()
-    .optional()
-    .transform((v) => (v === '' || v === undefined ? null : v)),
-  occurredAt: restoreTimestampSchema,
-  createdAt: restoreTimestampSchema,
-  tags: tagsArraySchema.optional().default([]),
-  lines: z.array(restoreJournalLineItemSchema).min(2, '每筆分錄至少須包含 2 行明細'),
-});
+const DANGEROUS_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+const safeCategoryRateKeySchema = z
+  .string()
+  .min(1)
+  .max(80)
+  .refine((k) => !DANGEROUS_OBJECT_KEYS.has(k), '包含不合法的原型屬性鍵');
+
+const restoreJournalEntryItemSchema = z
+  .object({
+    id: z.string().uuid(),
+    txKind: z.enum(['expense', 'income', 'transfer', 'refund', 'adjustment']),
+    merchantName: z.string().trim().min(1).max(300),
+    amountCents: positiveSafeCentsValueSchema,
+    originalCurrency: currencyCodeSchema.optional().default('HKD'),
+    originalAmountCents: nullablePositiveSafeCentsValueSchema,
+    fxRate: z.coerce.number().positive('匯率必須大於 0').max(100000).optional().default(1),
+    receiptKey: receiptKeySchema.nullable().optional().default(null),
+    note: z.string().max(1000).nullable().optional().default(null),
+    source: z.enum(['ios_shortcut', 'csv_import', 'email_worker', 'manual', 'reconcile']),
+    status: z.enum(['confirmed', 'pending_review', 'reconciled']),
+    isRecurring: z.boolean().optional().default(false),
+    excludeFromBudget: z.boolean().optional().default(false),
+    isUserLocked: z.boolean().optional().default(false),
+    isSplit: z.boolean().optional(),
+    dedupeKey: z
+      .string()
+      .max(200)
+      .nullable()
+      .optional()
+      .transform((v) => (v === '' || v === undefined ? null : v)),
+    occurredAt: restoreTimestampSchema,
+    createdAt: restoreTimestampSchema,
+    tags: tagsArraySchema.optional().default([]),
+    lines: z.array(restoreJournalLineItemSchema).min(2, '每筆分錄至少須包含 2 行明細'),
+  })
+  .superRefine((entry, ctx) => {
+    let debitSum = 0;
+    let creditSum = 0;
+    for (const line of entry.lines) {
+      const absAmt = Math.abs(line.deltaCents);
+      if (line.side === 'debit') debitSum += absAmt;
+      else creditSum += absAmt;
+    }
+    if (debitSum !== creditSum) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['lines'],
+        message: '每筆分錄的借方與貸方總額必須相等',
+      });
+    }
+  });
 
 const restoreAaReceivableItemSchema = z
   .object({
@@ -1477,7 +1502,9 @@ export const jsonRestorePayloadSchema = z.object({
       z.object({
         presetId: z.string().max(40).optional(),
         baseRateBps: z.number().int().min(0).max(5000),
-        categoryRatesBps: z.record(z.string(), z.number().int().min(0).max(5000)).default({}),
+        categoryRatesBps: z
+          .record(safeCategoryRateKeySchema, z.number().int().min(0).max(5000))
+          .default({}),
         monthlyRewardCapCents: z.number().int().min(0).nullable().optional(),
         note: z.string().max(160).nullable().optional(),
       }),

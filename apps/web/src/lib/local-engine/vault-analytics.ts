@@ -317,11 +317,12 @@ export async function computeLocalDashboardSummary(now = new Date()): Promise<Da
   const nonLiquidAssetsCents = vault.accounts
     .filter((a) => a.kind === 'asset' && a.isActive && isNonLiquidAssetSubType(a.subType))
     .reduce((sum, a) => sum + a.balanceCents, 0);
-  const creditDebtCents = vault.accounts
-    .filter((a) => a.kind === 'liability' && a.isActive)
-    .reduce((sum, a) => sum + Math.max(0, a.balanceCents), 0);
-  const netLiquidAssetsCents = liquidAssetsCents - creditDebtCents;
-  const totalNetWorthCents = liquidAssetsCents + nonLiquidAssetsCents - creditDebtCents;
+  const activeLiabilities = vault.accounts.filter((a) => a.kind === 'liability' && a.isActive);
+  const creditDebtCents = activeLiabilities.reduce((sum, a) => sum + Math.max(0, a.balanceCents), 0);
+  // AUD-R2-04: 總淨資產與年度總覽統一使用有符號負債餘額（信用卡溢繳負負債視為淨值加項）
+  const signedLiabilityCents = activeLiabilities.reduce((sum, a) => sum + a.balanceCents, 0);
+  const netLiquidAssetsCents = liquidAssetsCents - signedLiabilityCents;
+  const totalNetWorthCents = liquidAssetsCents + nonLiquidAssetsCents - signedLiabilityCents;
 
   const cycleEntries = vault.entries.filter((e) =>
     inRange(e.occurredAt, cycle.startIso, cycle.endExclusiveIso),
@@ -490,6 +491,7 @@ export async function fetchLocalLedger(params?: LocalLedgerQuery): Promise<Ledge
     .filter((a) => isNonLiquidAssetSubType(a.subType))
     .reduce((s, a) => s + a.balanceCents, 0);
   const creditDebtCents = liabilityAccounts.reduce((s, a) => s + Math.max(0, a.balanceCents), 0);
+  const signedLiabilityCents = liabilityAccounts.reduce((s, a) => s + a.balanceCents, 0);
 
   const qLower = params?.q?.trim().toLowerCase() ?? '';
   const tagLower = params?.tag?.trim().toLowerCase() ?? '';
@@ -581,7 +583,7 @@ export async function fetchLocalLedger(params?: LocalLedgerQuery): Promise<Ledge
     liquidAssetsCents,
     nonLiquidAssetsCents,
     creditDebtCents,
-    netWorthCents: liquidAssetsCents + nonLiquidAssetsCents - creditDebtCents,
+    netWorthCents: liquidAssetsCents + nonLiquidAssetsCents - signedLiabilityCents,
     totalCount: filtered.length,
     availableTags: Array.from(tagSet.values()).sort(),
     filteredSummary: {

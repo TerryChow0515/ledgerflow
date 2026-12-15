@@ -2250,20 +2250,32 @@ export async function localCreateInstallmentPlan(input: {
     if (!title || title.length > 100) {
       throw new LocalEngineError('分期名稱必須為 1 至 100 字元', 400);
     }
-    const totalAmountCents = Math.round(input.totalAmountCents);
-    if (!Number.isInteger(totalAmountCents) || totalAmountCents <= 0) {
+    if (!Number.isFinite(input.totalAmountCents)) {
       throw new LocalEngineError('分期總金額必須大於 HK$0.00', 400);
     }
-    const totalInstallments = Math.trunc(input.totalInstallments);
-    if (totalInstallments < 2 || totalInstallments > 120) {
+    const totalAmountCents = Math.round(input.totalAmountCents);
+    if (!Number.isSafeInteger(totalAmountCents) || totalAmountCents <= 0) {
+      throw new LocalEngineError('分期總金額必須大於 HK$0.00', 400);
+    }
+    if (!Number.isFinite(input.totalInstallments)) {
       throw new LocalEngineError('分期總期數須介乎 2 至 120 期', 400);
+    }
+    const totalInstallments = Math.trunc(input.totalInstallments);
+    if (!Number.isInteger(totalInstallments) || totalInstallments < 2 || totalInstallments > 120) {
+      throw new LocalEngineError('分期總期數須介乎 2 至 120 期', 400);
+    }
+    if (input.paidInstallments !== undefined && !Number.isFinite(input.paidInstallments)) {
+      throw new LocalEngineError('已付期數必須為有效整數', 400);
     }
     const paidInstallments = Math.max(
       0,
       Math.min(totalInstallments, Math.trunc(input.paidInstallments ?? 0)),
     );
+    if (!Number.isFinite(input.billingDay)) {
+      throw new LocalEngineError('每月扣帳日須介乎 1 至 31 日', 400);
+    }
     const billingDay = Math.trunc(input.billingDay);
-    if (billingDay < 1 || billingDay > 31) {
+    if (!Number.isInteger(billingDay) || billingDay < 1 || billingDay > 31) {
       throw new LocalEngineError('每月扣帳日須介乎 1 至 31 日', 400);
     }
     const acc = vault.accounts.find(

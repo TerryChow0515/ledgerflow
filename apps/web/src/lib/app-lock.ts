@@ -73,19 +73,49 @@ function normalizeKdf(value: unknown): NonNullable<AppLockConfig['kdf']> {
   return value === 'pbkdf2-v3' || value === 'pbkdf2-v2' ? value : 'sha256-v1';
 }
 
-export function readAppLockRateLimitState(): AppLockRateLimitState {
-  if (typeof window === 'undefined') return { failedAttempts: 0, lockedUntilMs: 0 };
+/** 記憶體內速率限制快取（搭配 nativePrefs 持久化，防止清除 localStorage 輕易繞過鎖定） */
+let memoryRateLimitState: AppLockRateLimitState = { failedAttempts: 0, lockedUntilMs: 0 };
+
+function parseRateLimitJson(raw: string | null): AppLockRateLimitState {
+  if (!raw) return { failedAttempts: 0, lockedUntilMs: 0 };
   try {
-    const raw = window.localStorage.getItem(APP_LOCK_FAIL_KEY);
-    if (!raw) return { failedAttempts: 0, lockedUntilMs: 0 };
     const parsed = JSON.parse(raw) as Partial<AppLockRateLimitState>;
     return {
-      failedAttempts: typeof parsed.failedAttempts === 'number' ? parsed.failedAttempts : 0,
-      lockedUntilMs: typeof parsed.lockedUntilMs === 'number' ? parsed.lockedUntilMs : 0,
+      failedAttempts:
+        typeof parsed.failedAttempts === 'number' && Number.isFinite(parsed.failedAttempts)
+          ? Math.max(0, Math.trunc(parsed.failedAttempts))
+          : 0,
+      lockedUntilMs:
+        typeof parsed.lockedUntilMs === 'number' && Number.isFinite(parsed.lockedUntilMs)
+          ? Math.max(0, Math.trunc(parsed.lockedUntilMs))
+          : 0,
     };
   } catch {
     return { failedAttempts: 0, lockedUntilMs: 0 };
   }
+}
+
+function mergeStricterRateLimit(
+  a: AppLockRateLimitState,
+  b: AppLockRateLimitState,
+): AppLockRateLimitState {
+  return {
+    failedAttempts: Math.max(a.failedAttempts, b.failedAttempts),
+    lockedUntilMs: Math.max(a.lockedUntilMs, b.lockedUntilMs),
+  };
+}
+
+export function readAppLockRateLimitState(): AppLockRateLimitState {
+  if (typeof window === 'undefined') return { ...memoryRateLimitState };
+  let fromLs: AppLockRateLimitState = { failedAttempts: 0, lockedUntilMs: 0 };
+  try {
+    fromLs = parseRateLimitJson(window.localStorage.getItem(APP_LOCK_FAIL_KEY));
+  } catch {
+    // ignore
+  }
+  const merged = mergeStricterRateLimit(memoryRateLimitState, fromLs);
+  memoryRateLimitState = merged;
+  return { ...merged };
 }
 
 export function recordFailedPinAttempt(): AppLockRateLimitState {
@@ -99,17 +129,21 @@ export function recordFailedPinAttempt(): AppLockRateLimitState {
     failedAttempts,
     lockedUntilMs: lockoutSec > 0 ? Date.now() + lockoutSec * 1000 : 0,
   };
+  memoryRateLimitState = { ...next };
+  const serialized = JSON.stringify(next);
   if (typeof window !== 'undefined') {
     try {
-      window.localStorage.setItem(APP_LOCK_FAIL_KEY, JSON.stringify(next));
+      window.localStorage.setItem(APP_LOCK_FAIL_KEY, serialized);
     } catch {
       // ignore
     }
   }
+  void nativePrefs.set(APP_LOCK_FAIL_KEY, serialized).catch(() => undefined);
   return next;
 }
 
 export function clearFailedPinAttempts(): void {
+  memoryRateLimitState = { failedAttempts: 0, lockedUntilMs: 0 };
   if (typeof window !== 'undefined') {
     try {
       window.localStorage.removeItem(APP_LOCK_FAIL_KEY);
@@ -117,6 +151,7 @@ export function clearFailedPinAttempts(): void {
       // ignore
     }
   }
+  void nativePrefs.remove(APP_LOCK_FAIL_KEY).catch(() => undefined);
 }
 
 export function readAppLockSync(): AppLockConfig | null {
@@ -143,7 +178,22 @@ export function readAppLockSync(): AppLockConfig | null {
 }
 
 export async function hydrateAppLock(): Promise<AppLockConfig | null> {
-  const raw = await nativePrefs.get(APP_LOCK_KEY);
+  const [raw, rawFail] = await Promise.all([
+    nativePrefs.get(APP_LOCK_KEY),
+    nativePrefs.get(APP_LOCK_FAIL_KEY),
+  ]);
+  if (rawFail) {
+    const restoredFail = parseRateLimitJson(rawFail);
+    const mergedFail = mergeStricterRateLimit(readAppLockRateLimitState(), restoredFail);
+    memoryRateLimitState = mergedFail;
+    if (typeof window !== 'undefined' && (mergedFail.failedAttempts > 0 || mergedFail.lockedUntilMs > 0)) {
+      try {
+        window.localStorage.setItem(APP_LOCK_FAIL_KEY, JSON.stringify(mergedFail));
+      } catch {
+        // ignore
+      }
+    }
+  }
   if (!raw) return readAppLockSync();
   try {
     const parsed = JSON.parse(raw) as Partial<AppLockConfig>;

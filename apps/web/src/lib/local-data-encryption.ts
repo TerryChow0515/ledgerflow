@@ -59,6 +59,9 @@ export async function enableLocalEncryption(
   pin: string,
   options?: { rememberForBiometric?: boolean },
 ): Promise<void> {
+  if (!/^\d{4,8}$/.test(pin)) {
+    throw new Error('請輸入 4 至 8 位數字密碼');
+  }
   if (isLocalEncryptionEnabled()) throw new Error('本機資料已啟用加密');
   const { config, key } = await createLocalCryptConfig(pin);
   await persistConfig(config);

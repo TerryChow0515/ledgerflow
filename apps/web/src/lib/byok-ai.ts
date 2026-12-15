@@ -708,6 +708,7 @@ export async function parseReceiptWithByokAi(receiptKey: string): Promise<Receip
   "confidence": "high" | "medium" | "low",
   "warnings": []
 }
+今日香港日期為 ${hk.dateKey}（年份為 ${hk.year}）。重要規則：若收據圖片只顯示月/日（例如 12/15）而沒有印出年份，occurredAt 的年份必須使用今年 ${hk.year}，切勿猜測去年的年份。
 注意：金額一律以最小貨幣單位整數表示（例如 HK$68.50 = 6850；JPY 1200 = 120000）。`;
 
   const raw = await callByokJson<{

@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  CopyCheck,
   CreditCard,
   Layers,
   PiggyBank,
@@ -31,7 +32,9 @@ import {
   type QuickTemplateDto,
 } from '@ledgerflow/shared';
 import { AaReceivablesSection } from '../components/AaReceivablesSection';
+import { DuplicateMergeModal } from '../components/ledger/DuplicateMergeModal';
 import { SinkingFundsSection } from '../components/SinkingFundsSection';
+import { findSamePaymentDuplicateGroups } from '../lib/duplicate-entries';
 import { computeInstallmentsPortfolioSummary } from '../lib/installment-plans';
 import { localListInstallmentPlans } from '../lib/local-engine/vault-core';
 import type { InstallmentPlanRecord } from '../lib/local-engine/vault-store';
@@ -95,6 +98,12 @@ export function DashboardPage({
   const [showAllAlerts, setShowAllAlerts] = useState(false);
   const [instantBusyId, setInstantBusyId] = useState<string | null>(null);
   const [installmentPlans, setInstallmentPlans] = useState<InstallmentPlanRecord[]>([]);
+  const [duplicateMergeOpen, setDuplicateMergeOpen] = useState(false);
+
+  const duplicateGroups = useMemo(
+    () => findSamePaymentDuplicateGroups(recentEntries, { lookbackDays: 60 }),
+    [recentEntries],
+  );
 
   useEffect(() => {
     let active = true;
@@ -1101,6 +1110,33 @@ export function DashboardPage({
 
       {/* 4. Apple Wallet 風格近期交易（預設精選最新 5 筆） */}
       <section>
+        {duplicateGroups.length > 0 && (
+          <div className="mb-3 flex items-center justify-between gap-2.5 rounded-2xl border border-[#FF9500]/28 bg-[#FF9500]/10 px-3.5 py-2.5 dark:border-[#FF9F0A]/28 dark:bg-[#FF9F0A]/14">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FF9500]/18 text-[#C93400] dark:bg-[#FF9F0A]/22 dark:text-[#FF9F0A]">
+                <CopyCheck className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[12px] font-bold text-[#1D1D1F] dark:text-white">
+                  偵測到 {duplicateGroups.length} 組疑似同一筆付款
+                </p>
+                <p className="truncate text-[11px] text-[#6E6E73] dark:text-[#AEAEB2]">
+                  {duplicateGroups[0]!.merchantSummary} ·{' '}
+                  {hideAmounts ? '••••' : formatHkd(duplicateGroups[0]!.amountCents)} ×{' '}
+                  {duplicateGroups[0]!.entries.length}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDuplicateMergeOpen(true)}
+              className="shrink-0 rounded-full bg-[#FF9500] px-3 py-1.5 text-[11px] font-bold text-white transition active:scale-[0.97] dark:bg-[#FF9F0A] dark:text-[#1D1D1F]"
+            >
+              一鍵合併
+            </button>
+          </div>
+        )}
+
         <div className="mb-2 flex items-center justify-between px-1.5">
           <h2 className="text-[13px] font-semibold text-[#6E6E73] dark:text-[#8E8E93]">
             近期交易
@@ -1225,6 +1261,15 @@ export function DashboardPage({
           </div>
         )}
       </section>
+
+      <DuplicateMergeModal
+        open={duplicateMergeOpen}
+        groups={duplicateGroups}
+        onClose={() => setDuplicateMergeOpen(false)}
+        onMerged={() => {
+          onAaReceivablesChanged?.();
+        }}
+      />
     </div>
   );
 }

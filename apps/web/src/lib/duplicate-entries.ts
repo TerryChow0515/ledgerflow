@@ -13,6 +13,7 @@ export interface SamePaymentDuplicateGroup {
 
 const DEFAULT_SAME_ACCOUNT_WINDOW_MS = 12 * 60 * 60 * 1000;
 const DEFAULT_SAME_MERCHANT_WINDOW_MS = 48 * 60 * 60 * 1000;
+const RECENT_CREATED_DUP_WINDOW_MS = 2 * 60 * 60 * 1000;
 
 /**
  * 取得交易分錄的主要付款／收款帳戶 ID（資產或信用卡負債帳戶）
@@ -69,7 +70,7 @@ export function findSamePaymentDuplicateGroups(
       (e) =>
         e.txKind === 'expense' &&
         e.amountCents > 0 &&
-        toEpochMs(e.occurredAt) >= lookbackStartMs,
+        (toEpochMs(e.occurredAt) >= lookbackStartMs || toEpochMs(e.createdAt) >= lookbackStartMs),
     )
     .sort((a, b) => toEpochMs(a.occurredAt) - toEpochMs(b.occurredAt));
 
@@ -105,15 +106,19 @@ export function findSamePaymentDuplicateGroups(
           if (visited[j]) continue;
           const cand = list[j]!;
           const diffMs = Math.abs(toEpochMs(cand.occurredAt) - curMs);
-          if (diffMs > Math.max(sameAccWindowMs, sameMerchWindowMs)) continue;
+          const createdDiffMs = Math.abs(toEpochMs(cand.createdAt) - toEpochMs(cur.createdAt));
 
           const candAcc = getPrimaryPaymentAccountId(cand);
           const candNorm = normalizeMerchantName(cand.merchantName);
 
+          const sameAccount = Boolean(curAcc && candAcc && curAcc === candAcc);
           const sameAccountMatch =
-            Boolean(curAcc && candAcc && curAcc === candAcc) &&
-            getHkDateKey(cur.occurredAt) === getHkDateKey(cand.occurredAt) &&
-            diffMs <= sameAccWindowMs;
+            sameAccount &&
+            ((getHkDateKey(cur.occurredAt) === getHkDateKey(cand.occurredAt) &&
+              diffMs <= sameAccWindowMs) ||
+              // 涵蓋 OCR 收據辨識錯年份但於 2 小時內連掃兩張單據的情況
+              (createdDiffMs <= RECENT_CREATED_DUP_WINDOW_MS &&
+                getHkDateKey(cur.occurredAt).slice(5) === getHkDateKey(cand.occurredAt).slice(5)));
           const sameMerchantMatch =
             Boolean(curNorm && candNorm && curNorm === candNorm) && diffMs <= sameMerchWindowMs;
 
@@ -184,6 +189,8 @@ export function findPotentialDuplicateForDraft(
 
   const draftMs = toEpochMs(draft.occurredAtIso);
   const draftDateKey = getHkDateKey(draft.occurredAtIso);
+  const draftMonthDay = draftDateKey.slice(5);
+  const nowMs = Date.now();
   let bestMatch: JournalEntryDto | null = null;
   let bestDiff = Number.POSITIVE_INFINITY;
 
@@ -192,8 +199,12 @@ export function findPotentialDuplicateForDraft(
     const diffMs = Math.abs(toEpochMs(e.occurredAt) - draftMs);
     const sameAccount = getPrimaryPaymentAccountId(e) === draft.accountId;
     const sameDate = getHkDateKey(e.occurredAt) === draftDateKey;
+    const recentlyScannedSameMonthDay =
+      sameAccount &&
+      Math.abs(nowMs - toEpochMs(e.createdAt)) <= RECENT_CREATED_DUP_WINDOW_MS &&
+      getHkDateKey(e.occurredAt).slice(5) === draftMonthDay;
 
-    if ((sameAccount && diffMs <= DEFAULT_SAME_ACCOUNT_WINDOW_MS) || sameDate) {
+    if ((sameAccount && diffMs <= DEFAULT_SAME_ACCOUNT_WINDOW_MS) || sameDate || recentlyScannedSameMonthDay) {
       if (diffMs < bestDiff) {
         bestDiff = diffMs;
         bestMatch = e;

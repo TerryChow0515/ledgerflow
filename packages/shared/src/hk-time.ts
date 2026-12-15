@@ -212,6 +212,9 @@ export function formatHkDayGroupLabel(dateKey: string, todayDateKey?: string): s
 
   const parts = dateKey.split('-').map(Number);
   if (parts.length === 3) {
+    if (todayParts.length === 3 && parts[0] !== todayParts[0]) {
+      return `${parts[0]}年${parts[1]}月${pad2(parts[2]!)}日`;
+    }
     return `${parts[1]}月${pad2(parts[2]!)}日`;
   }
   return dateKey;

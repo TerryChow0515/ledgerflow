@@ -139,4 +139,30 @@ describe('v4.7 Same-Payment Cross-Merchant Duplicate Detection & Merge', () => {
     expect(rows[0]!.isDuplicate).toBe(true);
     expect(rows[0]!.selected).toBe(false);
   });
+
+  it('catches cross-year OCR wrong-year receipt duplicates created within 2 hours on the same account', () => {
+    const e1 = makeExpense({
+      id: 'e-today',
+      merchantName: '棋哥燒鵝 (寶文街)',
+      amountCents: 9470,
+      occurredAt: '2026-12-15T14:03:00+08:00',
+    });
+    e1.createdAt = '2026-12-15T19:20:00+08:00';
+
+    const e2 = makeExpense({
+      id: 'e-wrong-year-ocr',
+      merchantName: 'Keeta',
+      amountCents: 9470,
+      occurredAt: '2025-12-15T14:31:00+08:00',
+    });
+    e2.createdAt = '2026-12-15T19:25:00+08:00';
+
+    const groups = findSamePaymentDuplicateGroups([e1, e2], {
+      lookbackDays: 60,
+      now: new Date('2026-12-15T20:00:00+08:00'),
+    });
+    expect(groups).toHaveLength(1);
+    expect(groups[0]!.entries).toHaveLength(2);
+    expect(groups[0]!.recommendedKeepId).toBe('e-today');
+  });
 });

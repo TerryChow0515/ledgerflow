@@ -16,9 +16,11 @@ import { AnnualSummaryView } from '../components/AnnualSummaryView';
 import { AiMonthlyReportCard } from '../components/analytics/AiMonthlyReportCard';
 import { CashflowForecastView } from '../components/analytics/CashflowForecastView';
 import { CycleComparisonCard } from '../components/analytics/CycleComparisonCard';
+import { EmergencyFireCard } from '../components/analytics/EmergencyFireCard';
 import { FxPortfolioSection } from '../components/analytics/FxPortfolioSection';
 import { FxSummarySection } from '../components/analytics/FxSummarySection';
 import { PdfExportCard } from '../components/analytics/PdfExportCard';
+import { SpendingAnomalyCard } from '../components/analytics/SpendingAnomalyCard';
 import { TagStatsSection } from '../components/analytics/TagStatsSection';
 import { TopMerchantsCard } from '../components/analytics/TopMerchantsCard';
 import { displayHkd } from '../lib/privacy';
@@ -691,7 +693,18 @@ export function AnalyticsPage({
         </div>
       </section>
 
-      {/* 5. v4.1: 本期商戶消費排行（點擊直達帳本搜尋） */}
+      {/* 5. v4.3: 消費異常與重複扣款雷達 */}
+      <SpendingAnomalyCard
+        cycleOffset={cycleOffset}
+        hideAmounts={hideAmounts}
+        refreshNonce={refreshNonce}
+        onSelectMerchant={onSelectMerchant}
+      />
+
+      {/* 6. v4.3: 緊急備用金月數 & FIRE 財務自由進度 */}
+      <EmergencyFireCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
+
+      {/* 7. v4.1: 本期商戶消費排行（點擊直達帳本搜尋） */}
       <TopMerchantsCard
         merchants={analytics.topMerchants}
         hideAmounts={hideAmounts}

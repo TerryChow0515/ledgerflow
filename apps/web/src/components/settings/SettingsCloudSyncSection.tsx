@@ -22,11 +22,13 @@ import {
 } from '../../lib/app-lock';
 import {
   BYOK_PROVIDER_PRESETS,
+  getByokKeyStorageMode,
   readByokAiSettingsSync,
   saveByokAiSettings,
   testByokAiConnection,
   validateByokAiBaseUrl,
   type ByokAiProvider,
+  type ByokKeyStorageMode,
 } from '../../lib/byok-ai';
 import {
   disableDriveE2ee,
@@ -89,6 +91,10 @@ export function SettingsCloudSyncSection({
     savedAi?.baseUrl ?? BYOK_PROVIDER_PRESETS[savedAi?.provider ?? 'openrouter'].defaultBaseUrl,
   );
   const [aiConfigured, setAiConfigured] = useState(() => Boolean(savedAi?.apiKey));
+  const [aiSessionOnly, setAiSessionOnly] = useState(() => Boolean(savedAi?.sessionOnly));
+  const [aiStorageMode, setAiStorageMode] = useState<ByokKeyStorageMode>(() =>
+    getByokKeyStorageMode(),
+  );
   const [aiTesting, setAiTesting] = useState(false);
 
   // 3. App Lock (Face ID / PIN) 狀態
@@ -229,11 +235,17 @@ export function SettingsCloudSyncSection({
         apiKey: trimmedKey,
         model: aiModel.trim() || preset.defaultModel,
         baseUrl: safeBaseUrl,
+        sessionOnly: !isNativeApp() && aiSessionOnly,
       });
       setAiBaseUrl(safeBaseUrl);
       setAiConfigured(true);
+      setAiStorageMode(getByokKeyStorageMode());
       triggerHaptic('success');
-      showToast('已在本機安全儲存個人 AI 金鑰（可立即使用粵語助手與收據 OCR）');
+      showToast(
+        !isNativeApp() && aiSessionOnly
+          ? '已於本次工作階段記憶體載入 AI 金鑰（不寫入磁碟）'
+          : '已在本機安全儲存個人 AI 金鑰（可立即使用粵語助手與收據 OCR）',
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : '儲存 AI 設定失敗');
     }
@@ -269,6 +281,7 @@ export function SettingsCloudSyncSection({
     await saveByokAiSettings(null);
     setAiApiKey('');
     setAiConfigured(false);
+    setAiStorageMode('none');
     showToast('已清除本機 AI 金鑰（純手動記帳與同步不受影響）');
   }
 
@@ -698,8 +711,22 @@ export function SettingsCloudSyncSection({
             </div>
           </div>
           {aiConfigured && (
-            <span className="shrink-0 rounded-full bg-[#34C759]/14 px-2.5 py-0.5 text-[10px] font-semibold text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]">
-              已啟用
+            <span
+              className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
+                aiStorageMode === 'keychain' ||
+                aiStorageMode === 'local_encrypted' ||
+                aiStorageMode === 'session_only'
+                  ? 'bg-[#34C759]/14 text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]'
+                  : 'bg-[#FF9500]/14 text-[#C93400] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]'
+              }`}
+            >
+              {aiStorageMode === 'keychain'
+                ? '系統 Keychain'
+                : aiStorageMode === 'local_encrypted'
+                  ? 'AES-GCM 加密'
+                  : aiStorageMode === 'session_only'
+                    ? '僅本次工作階段'
+                    : '本機儲存'}
             </span>
           )}
         </div>
@@ -740,7 +767,11 @@ export function SettingsCloudSyncSection({
               <label className="mb-1 block text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
                 {isNativeApp()
                   ? 'API Key（存於系統鑰匙圈 Keychain，不會同步或匯出）'
-                  : 'API Key（以明文存於本機瀏覽器，不會同步或匯出；請勿在公用裝置使用）'}
+                  : localEncOn
+                    ? 'API Key（已由本機 PIN AES-GCM 靜態加密封裝，不會同步或匯出）'
+                    : aiSessionOnly
+                      ? 'API Key（僅存於本次分頁記憶體，關閉後自動清除）'
+                      : 'API Key（存於本機瀏覽器，不會同步或匯出；建議勾選下方工作階段模式或啟用本機 PIN 加密）'}
               </label>
               <input
                 type="password"
@@ -756,6 +787,17 @@ export function SettingsCloudSyncSection({
                 autoComplete="off"
                 className="w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7]/60 px-3 py-2 font-mono text-[12px] text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF]"
               />
+              {!isNativeApp() && (
+                <label className="mt-2 flex cursor-pointer items-center gap-2 rounded-xl bg-[#F2F2F7]/70 px-2.5 py-2 text-[11px] font-medium text-[#1D1D1F] dark:bg-[#2C2C2E] dark:text-[#E5E5EA]">
+                  <input
+                    type="checkbox"
+                    checked={aiSessionOnly}
+                    onChange={(e) => setAiSessionOnly(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded accent-[#007AFF]"
+                  />
+                  <span>僅本次工作階段記住 API Key（不寫入磁碟，適合共用電腦）</span>
+                </label>
+              )}
             </div>
 
             <div className="grid grid-cols-1 gap-2">

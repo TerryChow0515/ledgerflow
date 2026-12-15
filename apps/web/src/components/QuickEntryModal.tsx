@@ -40,6 +40,7 @@ import {
   formatBpsAsPercent,
   recommendBestCardForExpense,
 } from '../lib/hk-card-rewards';
+import { rankCreditCardsByGracePeriod } from '../lib/card-grace-period';
 import { loadVault, nextUuid, type LedgerVaultData } from '../lib/local-engine/vault-store';
 import { evaluateCalculatorExpression, hasCalculatorOperator } from '../lib/calculator';
 import { compressReceiptImage } from '../lib/image';
@@ -1526,6 +1527,51 @@ export function QuickEntryModal({
                   {!isSelectedBest && (
                     <span className="shrink-0 rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-bold text-[#C93400] dark:bg-black/30 dark:text-[#FF9F0A]">
                       一鍵切換
+                    </span>
+                  )}
+                </button>
+              );
+            })()}
+
+          {/* v4.3: 信用卡「今日最長免息期」智能提示（僅支出模式顯示） */}
+          {txKind === 'expense' &&
+            (() => {
+              const ranked = rankCreditCardsByGracePeriod(paymentAccounts);
+              const bestGrace = ranked[0];
+              if (!bestGrace) return null;
+              const isSelectedGrace = accountId === bestGrace.accountId;
+              const selectedGrace = ranked.find((r) => r.accountId === accountId);
+              return (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!isSelectedGrace) {
+                      handleSelectAccount(bestGrace.accountId);
+                      triggerHaptic('light');
+                      showBriefToast(
+                        `已切換至最長免息期卡「${bestGrace.accountName}」（${bestGrace.graceDays} 日）`,
+                      );
+                    }
+                  }}
+                  className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-left text-[11px] font-semibold transition active:scale-[0.99] ${
+                    isSelectedGrace
+                      ? 'bg-[#007AFF]/12 text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#64D2FF]'
+                      : 'bg-[#767680]/10 text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]'
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-1.5 truncate">
+                    <Calendar className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">
+                      {isSelectedGrace
+                        ? `免息期最長：${bestGrace.accountName}（${bestGrace.graceDays} 日 · ${bestGrace.paymentDueDateKey.slice(5)} 還款）`
+                        : `今日最長免息：${bestGrace.accountName}（${bestGrace.graceDays} 日${
+                            selectedGrace ? ` vs 已選 ${selectedGrace.graceDays} 日` : ''
+                          }）`}
+                    </span>
+                  </span>
+                  {!isSelectedGrace && (
+                    <span className="shrink-0 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-bold text-[#007AFF] dark:bg-black/35 dark:text-[#0A84FF]">
+                      改用此卡
                     </span>
                   )}
                 </button>

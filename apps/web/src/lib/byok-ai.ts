@@ -20,6 +20,12 @@ import { computeLocalAnalytics, computeLocalDashboardSummary } from './local-eng
 import { getLocalReceipt, loadVault, SYSTEM_UNCAT_NAME, toEpochMs } from './local-engine/vault-store';
 
 export type ByokAiProvider = 'gemini' | 'openrouter' | 'custom';
+export type ByokKeyStorageMode =
+  | 'keychain'
+  | 'local_encrypted'
+  | 'session_only'
+  | 'local_storage'
+  | 'none';
 
 export interface ByokAiSettings {
   provider: ByokAiProvider;
@@ -28,6 +34,25 @@ export interface ByokAiSettings {
   baseUrl: string;
   /** 純 Web 環境可選僅保存於本次分頁工作階段（不寫入 localStorage） */
   sessionOnly?: boolean;
+}
+
+/** 回傳目前本機 BYOK AI 金鑰實際採用的儲存安全層級（供設定頁顯示安全徽章） */
+export function getByokKeyStorageMode(): ByokKeyStorageMode {
+  if (typeof window === 'undefined') return 'none';
+  try {
+    const raw = window.localStorage.getItem(BYOK_AI_STORAGE_KEY);
+    if (!raw) return 'none';
+    const parsed = JSON.parse(raw) as StoredByokAiSettings;
+    if (parsed.keychain && keychainApiKey) return 'keychain';
+    if (parsed.encryptedApiKey && isLocalEnvelope(parsed.encryptedApiKey)) {
+      return keychainApiKey ? 'local_encrypted' : 'none';
+    }
+    if (parsed.sessionOnly) return keychainApiKey ? 'session_only' : 'none';
+    if (parsed.apiKey?.trim()) return 'local_storage';
+    return 'none';
+  } catch {
+    return 'none';
+  }
 }
 
 const BYOK_AI_STORAGE_KEY = 'ledgerflow-byok-ai-v3';

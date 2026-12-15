@@ -1,12 +1,12 @@
 # 智帳通 LedgerFlow — 全新 AI 接管指南（Handover Guide）
 
-> **給接手的 AI 助手**：請在修改任何程式碼前先完整閱讀本文件。本專案已演進至 **v4.2**，為 **100% 零後端、零 Neon、零 Cloudflare** 的本機優先（Local-First）複式記帳 PWA 與 Capacitor iOS App。請以**簡潔香港繁體中文**與用戶溝通。
+> **給接手的 AI 助手**：請在修改任何程式碼前先完整閱讀本文件。本專案已演進至 **v4.3**，為 **100% 零後端、零 Neon、零 Cloudflare** 的本機優先（Local-First）複式記帳 PWA 與 Capacitor iOS App。請以**簡潔香港繁體中文**與用戶溝通。
 
 ---
 
 ## 1. 專案基本資料與現況
 
-- **專案名稱**：智帳通 LedgerFlow（當前版本：**v4.2**，iOS `MARKETING_VERSION = 4.2` / `CURRENT_PROJECT_VERSION = 12`）
+- **專案名稱**：智帳通 LedgerFlow（當前版本：**v4.3**，iOS `MARKETING_VERSION = 4.3` / `CURRENT_PROJECT_VERSION = 13`）
 - **唯一正式本機路徑**：`C:\Users\User\Desktop\ledgerflow`
 - **GitHub 倉庫**：`https://github.com/TerryChow0515/ledgerflow`（分支：`main`，Public）
 - **線上正式網址（GitHub Pages）**：`https://terrychow0515.github.io/ledgerflow/`
@@ -53,6 +53,9 @@ Monorepo 僅保留兩個 Workspace（見根目錄 `package.json`）：`packages/
   - `hk-tax-estimator.ts` / `SettingsHkTaxPanel.tsx`：香港薪俸稅與扣稅三寶估算器（自動掃描課稅年度收入與扣稅支出、對比累進稅率與兩級標準稅率、一鍵建立交稅儲蓄池）
   - `vault-health.ts` / `VaultHealthCard.tsx`：本機複式帳本借貸試算平衡、帳戶餘額偏差與孤立收據體檢與一鍵修復工具
   - `TopMerchantsCard.tsx` / `AssetAllocationBar.tsx`：報表高頻商戶消費排行榜（點擊直達帳本搜尋）、帳本淨資產配置分佈條與負債資產比、常用香港家用／扣稅快捷標籤
+  - `spending-anomalies.ts` / `SpendingAnomalyCard.tsx`（v4.3）：本機消費異常與重複扣款雷達（48 小時重複扣款、分類飆升 >50%、單筆大額異常，點擊直達帳本）
+  - `financial-freedom.ts` / `EmergencyFireCard.tsx`（v4.3）：緊急備用金可撐月數（3/6/12 個月水位）與 4%/3.5% FIRE 財務自由進度及估算達標年數
+  - `card-grace-period.ts`（v4.3）：信用卡今日最長免息還款期計算與快速記帳／帳本卡片推薦標籤
   - `asset-portfolio.ts` / `BatchMarketValueModal.tsx`：定期存款 Actual/365 利息計算與到期預警、股票/MPF 未實現盈虧及批量更新市值（支援一鍵百分比調整）
   - `fx-portfolio.ts`：多幣別外幣戶口即時港幣估值與未實現匯兌損益（含按匯率更新帳面）
   - `cashflow-forecast.ts`：未來 30 日流動資金預測曲線與 0–100 財務健康評分

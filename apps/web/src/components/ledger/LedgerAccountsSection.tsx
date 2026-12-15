@@ -23,6 +23,7 @@ import {
 } from '@ledgerflow/shared';
 import { api } from '../../lib/api';
 import { computeInvestmentPnL, computeTimeDepositMetrics } from '../../lib/asset-portfolio';
+import { rankCreditCardsByGracePeriod } from '../../lib/card-grace-period';
 import { computeForeignAccountValuation } from '../../lib/fx-portfolio';
 import { calculateCardMonthlyRewards } from '../../lib/hk-card-rewards';
 import { localSettleMaturedTimeDeposit } from '../../lib/local-engine/vault-core';
@@ -82,6 +83,14 @@ export function LedgerAccountsSection({
       ),
     [activePaymentAccounts],
   );
+
+  const { graceById, topGraceId } = useMemo(() => {
+    const ranked = rankCreditCardsByGracePeriod(activePaymentAccounts);
+    return {
+      graceById: new Map(ranked.map((g) => [g.accountId, g])),
+      topGraceId: ranked[0]?.accountId ?? null,
+    };
+  }, [activePaymentAccounts]);
 
   useEffect(() => {
     let active = true;
@@ -208,6 +217,8 @@ export function LedgerAccountsSection({
       <div className="divide-y divide-black/[0.06] dark:divide-white/[0.08]">
         {activePaymentAccounts.map((acc, idx) => {
           const isCard = acc.kind === 'liability';
+          const cardGrace = isCard ? graceById.get(acc.id) : undefined;
+          const isTopGraceCard = Boolean(cardGrace && acc.id === topGraceId);
           const isNonLiquid = acc.kind === 'asset' && isNonLiquidAssetSubType(acc.subType);
           const nonLiquidBadge =
             acc.subType === 'time_deposit'
@@ -301,6 +312,17 @@ export function LedgerAccountsSection({
                               ? '今天到期'
                               : `剩${dueCountdown.daysUntil}天`}
                             ）
+                          </span>
+                        )}
+                        {cardGrace && (
+                          <span
+                            className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
+                              isTopGraceCard && cardGrace.isOptimalWindow
+                                ? 'bg-[#007AFF]/14 text-[#007AFF] dark:bg-[#0A84FF]/22 dark:text-[#64D2FF]'
+                                : 'bg-[#767680]/12 text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]'
+                            }`}
+                          >
+                            今日免息 {cardGrace.graceDays} 日{isTopGraceCard && cardGrace.isOptimalWindow ? ' ★最抵' : ''}
                           </span>
                         )}
                       </div>

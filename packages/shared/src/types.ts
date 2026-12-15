@@ -392,6 +392,17 @@ export interface ReceiptOcrSplitItemDto {
   note: string | null;
 }
 
+export interface ReceiptOcrBatchItemDto {
+  merchantName: string;
+  occurredAt: string;
+  amountCents: number;
+  txKind: 'expense' | 'income' | 'refund';
+  suggestedExpenseAccountId: string;
+  suggestedExpenseAccountName: string;
+  isPaymentNotice?: boolean;
+  note?: string | null;
+}
+
 export interface ReceiptOcrDraftDto {
   receiptKey: string;
   receiptType: 'restaurant' | 'supermarket' | 'travel' | 'general';
@@ -404,6 +415,8 @@ export interface ReceiptOcrDraftDto {
   suggestedExpenseAccountId: string;
   suggestedExpenseAccountName: string;
   suggestedSplits: ReceiptOcrSplitItemDto[];
+  batchItems?: ReceiptOcrBatchItemDto[];
+  accountHint?: string | null;
   note: string | null;
   confidence: 'high' | 'medium' | 'low';
   warnings: string[];

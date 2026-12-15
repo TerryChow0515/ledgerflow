@@ -5,6 +5,7 @@ import {
   getHkDateParts,
   type AiAssistantRequestInput,
   type AiAssistantResponseDto,
+  type ReceiptOcrBatchItemDto,
   type ReceiptOcrDraftDto,
 } from '@ledgerflow/shared';
 import {
@@ -677,6 +678,55 @@ export async function askByokAiAssistant(
   };
 }
 
+const CARD_PAYMENT_NOTICE_RE =
+  /payment\s*[-–]?\s*thank\s+you|autopay\s+payment|pps\s+payment|fps\s+payment\s+received|繳付卡數|自動轉帳還款|多謝付款|繳款多謝|信用卡還款/i;
+
+export function cleanBankMerchantPrefix(name: string): string {
+  return name.replace(/^#+\s*/, '').replace(/\s+/g, ' ').trim();
+}
+
+export function normalizeOcrBatchItems(
+  rawItems: unknown,
+  categories: Array<{ id: string; name: string }>,
+  fallbackIso: string,
+): ReceiptOcrBatchItemDto[] {
+  if (!Array.isArray(rawItems)) return [];
+  const defaultCat =
+    categories.find((c) => c.name !== SYSTEM_UNCAT_NAME) ?? categories[0];
+  const out: ReceiptOcrBatchItemDto[] = [];
+
+  for (const item of rawItems) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const cents = parsePositiveAiCents(obj.amountCents ?? obj.originalAmountCents);
+    if (cents === null) continue;
+    const merchant = cleanBankMerchantPrefix(sanitizeAiText(obj.merchantName, 120));
+    if (!merchant) continue;
+    const isPaymentNotice =
+      Boolean(obj.isPaymentNotice) || CARD_PAYMENT_NOTICE_RE.test(merchant);
+    const txKind: 'expense' | 'income' | 'refund' =
+      obj.txKind === 'income' || obj.txKind === 'refund'
+        ? obj.txKind
+        : isPaymentNotice
+          ? 'refund'
+          : 'expense';
+    const matchedCat =
+      categories.find((c) => c.id === obj.suggestedExpenseAccountId) ?? defaultCat;
+
+    out.push({
+      merchantName: merchant,
+      occurredAt: sanitizeAiOccurredAt(obj.occurredAt, fallbackIso),
+      amountCents: cents,
+      txKind,
+      suggestedExpenseAccountId: matchedCat?.id ?? '',
+      suggestedExpenseAccountName: matchedCat?.name ?? SYSTEM_UNCAT_NAME,
+      isPaymentNotice,
+      note: sanitizeAiText(obj.note, 240) || null,
+    });
+  }
+  return out;
+}
+
 export async function parseReceiptWithByokAi(receiptKey: string): Promise<ReceiptOcrDraftDto> {
   const settings = readByokAiSettingsSync();
   if (!settings) {
@@ -697,23 +747,40 @@ export async function parseReceiptWithByokAi(receiptKey: string): Promise<Receip
     .map((a) => ({ id: a.id, name: a.name }));
 
   const base64 = await blobToBase64(record.blob);
-  const systemPrompt = `你是香港收據 OCR 辨識助手，請精準讀取圖片中的商戶、總金額、幣種與日期，並只輸出一個合法 JSON 物件：
+  const systemPrompt = `你是香港收據及銀行 App 截圖 OCR 辨識助手。請精準讀取圖片中的交易，只輸出一個合法 JSON 物件：
 {
   "receiptType": "restaurant" | "supermarket" | "travel" | "general",
-  "merchantName": "商戶名稱",
+  "accountHint": "若圖片頂部顯示卡名或帳戶名（例：中銀 Chill、HSBC Red、AlipayHK），請填寫；否則 null",
+  "merchantName": "第一筆主要消費商戶名稱（移除開頭 ## 符號）",
   "occurredAt": "${hk.dateKey}T12:00:00+08:00",
   "originalCurrency": "HKD",
   "originalAmountCents": 6800,
   "suggestedExpenseAccountId": "從可用分類中選最合適的 id",
-  "note": "簡短摘要（例如主要菜式或品項）",
+  "note": "簡短摘要",
   "confidence": "high" | "medium" | "low",
-  "warnings": []
+  "warnings": [],
+  "batchItems": [
+    {
+      "merchantName": "商戶名稱（移除開頭 ##）",
+      "occurredAt": "${hk.dateKey}T12:00:00+08:00",
+      "amountCents": 12665,
+      "txKind": "expense" | "income" | "refund",
+      "suggestedExpenseAccountId": "從可用分類中選最合適的 id",
+      "isPaymentNotice": false,
+      "note": null
+    }
+  ]
 }
-今日香港日期為 ${hk.dateKey}（年份為 ${hk.year}）。重要規則：若收據圖片只顯示月/日（例如 12/15）而沒有印出年份，occurredAt 的年份必須使用今年 ${hk.year}，切勿猜測去年的年份。
-注意：金額一律以最小貨幣單位整數表示（例如 HK$68.50 = 6850；JPY 1200 = 120000）。`;
+重要規則：
+1. 若圖片係**銀行／信用卡／AlipayHK 交易紀錄列表截圖**（含 2 筆或以上交易），務必將圖片內**全部**交易逐一放入 batchItems 陣列，切勿只讀第一筆！
+2. 同時印有「記帳日期」與「交易日期」時，occurredAt 優先採用「交易日期」。
+3. 若圖片標示 CR／退款，txKind 填 "refund"；若是「PAYMENT THANK YOU／繳付卡數／還款」項目，將 isPaymentNotice 設為 true。
+4. 今日香港日期為 ${hk.dateKey}（年份為 ${hk.year}）。若圖片只顯示月/日而沒有印年份，年份必須使用今年 ${hk.year}。
+5. 金額一律以最小貨幣單位整數表示（例如 港元 126.65 = 12665；HK$61.50 = 6150）。`;
 
   const raw = await callByokJson<{
     receiptType?: 'restaurant' | 'supermarket' | 'travel' | 'general';
+    accountHint?: string | null;
     merchantName?: string;
     occurredAt?: string;
     originalCurrency?: string;
@@ -722,17 +789,23 @@ export async function parseReceiptWithByokAi(receiptKey: string): Promise<Receip
     note?: string | null;
     confidence?: 'high' | 'medium' | 'low';
     warnings?: string[];
+    batchItems?: unknown[];
   }>(
     settings,
     systemPrompt,
-    `可用支出分類清單：${JSON.stringify(categories)}\n請辨識此收據圖片並回傳 JSON。`,
+    `可用支出分類清單：${JSON.stringify(categories)}\n請辨識此圖片中的單筆或全部多筆交易並回傳 JSON。`,
     { mimeType: record.contentType || 'image/jpeg', base64 },
   );
+
+  const fallbackNowIso = new Date().toISOString();
+  const batchItems = normalizeOcrBatchItems(raw.batchItems, categories, fallbackNowIso);
+  const firstBatchItem =
+    batchItems.find((b) => !b.isPaymentNotice) ?? batchItems[0] ?? null;
 
   const rawCur = String(raw.originalCurrency || 'HKD').trim().toUpperCase();
   const cur = /^[A-Z]{3}$/.test(rawCur) ? rawCur : 'HKD';
   const fxRate = cur === 'HKD' ? 1 : (DEFAULT_FX_RATES_TO_HKD[cur] ?? 1);
-  const origCents = parsePositiveAiCents(raw.originalAmountCents);
+  const origCents = parsePositiveAiCents(raw.originalAmountCents) ?? firstBatchItem?.amountCents ?? null;
   if (origCents === null) {
     throw new Error('AI 辨識出的收據金額無效或超出合理範圍，請手動輸入金額');
   }
@@ -743,6 +816,7 @@ export async function parseReceiptWithByokAi(receiptKey: string): Promise<Receip
 
   const matchedCat =
     categories.find((c) => c.id === raw.suggestedExpenseAccountId) ??
+    (firstBatchItem ? categories.find((c) => c.id === firstBatchItem.suggestedExpenseAccountId) : undefined) ??
     categories.find((c) => c.name !== SYSTEM_UNCAT_NAME) ??
     categories[0];
 
@@ -764,12 +838,17 @@ export async function parseReceiptWithByokAi(receiptKey: string): Promise<Receip
         .slice(0, 8)
     : [];
   const cleanNote = sanitizeAiText(raw.note, 240);
+  const accountHint = sanitizeAiText(raw.accountHint, 60) || null;
+  const cleanedMerchant =
+    cleanBankMerchantPrefix(sanitizeAiText(raw.merchantName, 120)) ||
+    firstBatchItem?.merchantName ||
+    '收據消費';
 
   return {
     receiptKey,
     receiptType,
-    merchantName: sanitizeAiText(raw.merchantName, 120) || '收據消費',
-    occurredAt: sanitizeAiOccurredAt(raw.occurredAt, new Date().toISOString()),
+    merchantName: cleanedMerchant,
+    occurredAt: sanitizeAiOccurredAt(raw.occurredAt, firstBatchItem?.occurredAt ?? fallbackNowIso),
     originalCurrency: cur,
     originalAmountCents: origCents,
     fxRate,
@@ -777,6 +856,8 @@ export async function parseReceiptWithByokAi(receiptKey: string): Promise<Receip
     suggestedExpenseAccountId: matchedCat?.id ?? '',
     suggestedExpenseAccountName: matchedCat?.name ?? SYSTEM_UNCAT_NAME,
     suggestedSplits: [],
+    batchItems: batchItems.length >= 2 ? batchItems : undefined,
+    accountHint,
     note: cleanNote || null,
     confidence,
     warnings: cleanWarnings,

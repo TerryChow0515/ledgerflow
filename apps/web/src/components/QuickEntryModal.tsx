@@ -33,6 +33,7 @@ import {
   type JournalEntryDto,
   type ManualTransactionInput,
   type QuickTemplateDto,
+  type ReceiptOcrBatchItemDto,
   type ReceiptOcrDraftDto,
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
@@ -753,6 +754,46 @@ export function QuickEntryModal({
 
     setOcrDraft(null);
     showBriefToast('已將 AI 讀單結果套用至表單，請檢查後按完成');
+  }
+
+  async function handleConfirmOcrBatchPost(
+    items: ReceiptOcrBatchItemDto[],
+    targetAccountId: string,
+  ) {
+    if (!targetAccountId) {
+      setError('請選擇付款帳戶');
+      return;
+    }
+    if (items.length === 0) return;
+    setError(null);
+    setSubmitting(true);
+    try {
+      const defaultExp = visibleExpenseAccounts[0]?.id ?? expenseAccounts[0]?.id ?? null;
+      await api.commitCsvImport({
+        accountId: targetAccountId,
+        rows: items.map((item) => ({
+          occurredAt: item.occurredAt || new Date().toISOString(),
+          merchantName: item.merchantName.trim() || '銀行截圖消費',
+          txKind: item.txKind,
+          amountCents: item.amountCents,
+          expenseAccountId:
+            item.txKind === 'expense' || item.txKind === 'refund'
+              ? (item.suggestedExpenseAccountId || defaultExp)
+              : null,
+          excludeFromBudget: false,
+          note: item.note ?? '銀行截圖 AI 批次讀單',
+        })),
+      });
+      saveLastAccountId(targetAccountId);
+      triggerHaptic('success');
+      onSuccess();
+      setOcrDraft(null);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '批次入帳失敗');
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   async function handleConfirmOcrPost(draft: ReceiptOcrDraftDto, targetAccountId: string) {
@@ -1897,10 +1938,14 @@ export function QuickEntryModal({
             <ReceiptOcrPreview
               draft={ocrDraft}
               paymentAccounts={paymentAccounts}
+              expenseAccounts={visibleExpenseAccounts}
               defaultAccountId={accountId}
               posting={submitting}
               onApplyToForm={handleApplyOcrDraft}
               onConfirmPost={(d, accId) => void handleConfirmOcrPost(d, accId)}
+              onConfirmBatchPost={(items, accId) =>
+                void handleConfirmOcrBatchPost(items, accId)
+              }
               onDismiss={() => setOcrDraft(null)}
             />
           )}

@@ -1,20 +1,24 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Sparkles, X } from 'lucide-react';
 import {
   formatForeignAmount,
   formatHkDateTime,
   formatHkd,
+  getHkDateKey,
   type AccountDto,
+  type ReceiptOcrBatchItemDto,
   type ReceiptOcrDraftDto,
 } from '@ledgerflow/shared';
 
 interface ReceiptOcrPreviewProps {
   draft: ReceiptOcrDraftDto;
   paymentAccounts: AccountDto[];
+  expenseAccounts?: AccountDto[];
   defaultAccountId: string;
   posting: boolean;
   onApplyToForm: (draft: ReceiptOcrDraftDto, accountId: string) => void;
   onConfirmPost: (draft: ReceiptOcrDraftDto, accountId: string) => void;
+  onConfirmBatchPost?: (items: ReceiptOcrBatchItemDto[], accountId: string) => void;
   onDismiss: () => void;
 }
 
@@ -46,14 +50,57 @@ const CONFIDENCE_BADGE: Record<
 export function ReceiptOcrPreview({
   draft,
   paymentAccounts,
+  expenseAccounts = [],
   defaultAccountId,
   posting,
   onApplyToForm,
   onConfirmPost,
+  onConfirmBatchPost,
   onDismiss,
 }: ReceiptOcrPreviewProps) {
+  const matchedHintAccountId = useMemo(() => {
+    const hint = draft.accountHint?.trim().toLowerCase();
+    if (!hint) return '';
+    const tokens = hint.split(/[\s/()（）-]+/).filter((t) => t.length >= 2);
+    const hit = paymentAccounts.find((acc) => {
+      const lower = acc.name.toLowerCase();
+      return lower.includes(hint) || tokens.some((tok) => lower.includes(tok));
+    });
+    return hit?.id ?? '';
+  }, [draft.accountHint, paymentAccounts]);
+
   const [selectedAccountId, setSelectedAccountId] = useState<string>(
-    defaultAccountId || paymentAccounts[0]?.id || '',
+    matchedHintAccountId || defaultAccountId || paymentAccounts[0]?.id || '',
+  );
+
+  const isBatch = Boolean(draft.batchItems && draft.batchItems.length >= 2);
+  const [batchRows, setBatchRows] = useState<
+    Array<ReceiptOcrBatchItemDto & { selected: boolean }>
+  >(() =>
+    (draft.batchItems ?? []).map((item) => ({
+      ...item,
+      selected: !item.isPaymentNotice,
+    })),
+  );
+
+  useEffect(() => {
+    if (matchedHintAccountId) {
+      setSelectedAccountId(matchedHintAccountId);
+    }
+  }, [matchedHintAccountId]);
+
+  useEffect(() => {
+    setBatchRows(
+      (draft.batchItems ?? []).map((item) => ({
+        ...item,
+        selected: !item.isPaymentNotice,
+      })),
+    );
+  }, [draft.batchItems]);
+
+  const selectedBatchItems = useMemo(
+    () => batchRows.filter((r) => r.selected),
+    [batchRows],
   );
 
   const isForeign = draft.originalCurrency !== 'HKD';
@@ -66,7 +113,7 @@ export function ReceiptOcrPreview({
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="inline-flex items-center gap-1 rounded-full bg-[#007AFF]/12 px-2 py-0.5 text-[11px] font-semibold text-[#007AFF] dark:bg-[#0A84FF]/22 dark:text-[#0A84FF]">
             <Sparkles className="h-3 w-3" />
-            AI 讀單草稿（未入帳）
+            {isBatch ? `AI 讀到 ${batchRows.length} 筆交易（未入帳）` : 'AI 讀單草稿（未入帳）'}
           </span>
           <span className="rounded-full bg-[#767680]/12 px-2 py-0.5 text-[10px] font-semibold text-[#6E6E73] dark:bg-[#767680]/28 dark:text-[#AEAEB2]">
             {RECEIPT_TYPE_LABELS[draft.receiptType]}
@@ -86,28 +133,115 @@ export function ReceiptOcrPreview({
         </button>
       </div>
 
-      <div className="flex items-baseline justify-between gap-2 rounded-xl bg-[#F2F2F7] px-3 py-2 dark:bg-[#1C1C1E]">
-        <div className="min-w-0">
-          <p className="truncate text-[14px] font-bold text-[#1D1D1F] dark:text-white">
-            {draft.merchantName}
-          </p>
-          <p className="mt-0.5 text-[11px] text-[#8E8E93]">
-            {formatHkDateTime(draft.occurredAt)}
-            {!hasSplits ? ` · ${draft.suggestedExpenseAccountName}` : ' · 超市多分類拆帳'}
-          </p>
+      {isBatch ? (
+        <div className="max-h-52 space-y-1.5 overflow-y-auto pr-0.5">
+          {batchRows.map((row, idx) => (
+            <div
+              key={`${row.merchantName}-${row.amountCents}-${idx}`}
+              className={`space-y-1 rounded-xl border px-2.5 py-2 transition ${
+                row.selected
+                  ? 'border-black/[0.08] bg-[#F2F2F7]/75 dark:border-white/[0.1] dark:bg-[#1C1C1E]'
+                  : 'border-transparent bg-[#F2F2F7]/40 opacity-55 dark:bg-[#1C1C1E]/40'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={row.selected}
+                  onChange={(e) =>
+                    setBatchRows((prev) =>
+                      prev.map((r, i) => (i === idx ? { ...r, selected: e.target.checked } : r)),
+                    )
+                  }
+                  className="h-4 w-4 shrink-0 rounded accent-[#007AFF]"
+                />
+                <span className="shrink-0 font-mono text-[10px] text-[#8E8E93]">
+                  {getHkDateKey(row.occurredAt).slice(5)}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-[12px] font-semibold text-[#1D1D1F] dark:text-white">
+                  {row.merchantName}
+                </span>
+                <span
+                  className={`shrink-0 text-[12px] font-bold tabular-nums ${
+                    row.txKind === 'expense'
+                      ? 'text-[#1D1D1F] dark:text-white'
+                      : 'text-[#34C759] dark:text-[#30D158]'
+                  }`}
+                >
+                  {row.txKind === 'expense' ? '-' : '+'}
+                  {formatHkd(row.amountCents)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 pl-6">
+                <div className="flex items-center gap-1">
+                  {row.isPaymentNotice && (
+                    <span className="rounded-md bg-[#5856D6]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#5856D6] dark:text-[#A5A4FF]">
+                      還卡數項（已略過）
+                    </span>
+                  )}
+                  {row.txKind === 'refund' && !row.isPaymentNotice && (
+                    <span className="rounded-md bg-[#FF9500]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#C93400] dark:text-[#FF9F0A]">
+                      退款/CR
+                    </span>
+                  )}
+                </div>
+                {expenseAccounts.length > 0 && row.txKind !== 'income' && (
+                  <select
+                    value={row.suggestedExpenseAccountId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      const nextName =
+                        expenseAccounts.find((c) => c.id === nextId)?.name ??
+                        row.suggestedExpenseAccountName;
+                      setBatchRows((prev) =>
+                        prev.map((r, i) =>
+                          i === idx
+                            ? {
+                                ...r,
+                                suggestedExpenseAccountId: nextId,
+                                suggestedExpenseAccountName: nextName,
+                              }
+                            : r,
+                        ),
+                      );
+                    }}
+                    className="rounded-lg bg-white px-2 py-0.5 text-[10px] font-medium text-[#1D1D1F] dark:bg-[#2C2C2E] dark:text-white"
+                  >
+                    {expenseAccounts.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.icon} {c.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </div>
+          ))}
         </div>
-        <div className="shrink-0 text-right">
-          <p className="text-[16px] font-bold tabular-nums text-[#1D1D1F] dark:text-white">
-            {formatHkd(draft.amountCents)}
-          </p>
-          {isForeign && (
-            <p className="text-[10px] font-medium tabular-nums text-[#007AFF] dark:text-[#0A84FF]">
-              {formatForeignAmount(draft.originalAmountCents, draft.originalCurrency)} ×{' '}
-              {draft.fxRate}
+      ) : (
+        <div className="flex items-baseline justify-between gap-2 rounded-xl bg-[#F2F2F7] px-3 py-2 dark:bg-[#1C1C1E]">
+          <div className="min-w-0">
+            <p className="truncate text-[14px] font-bold text-[#1D1D1F] dark:text-white">
+              {draft.merchantName}
             </p>
-          )}
+            <p className="mt-0.5 text-[11px] text-[#8E8E93]">
+              {formatHkDateTime(draft.occurredAt)}
+              {!hasSplits ? ` · ${draft.suggestedExpenseAccountName}` : ' · 超市多分類拆帳'}
+            </p>
+          </div>
+          <div className="shrink-0 text-right">
+            <p className="text-[16px] font-bold tabular-nums text-[#1D1D1F] dark:text-white">
+              {formatHkd(draft.amountCents)}
+            </p>
+            {isForeign && (
+              <p className="text-[10px] font-medium tabular-nums text-[#007AFF] dark:text-[#0A84FF]">
+                {formatForeignAmount(draft.originalAmountCents, draft.originalCurrency)} ×{' '}
+                {draft.fxRate}
+              </p>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {hasSplits && (
         <div className="space-y-1 rounded-xl bg-[#F2F2F7]/80 p-2.5 dark:bg-[#1C1C1E]/80">
@@ -165,25 +299,39 @@ export function ReceiptOcrPreview({
         </select>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 pt-0.5">
+      {isBatch && onConfirmBatchPost ? (
         <button
           type="button"
-          disabled={posting}
-          onClick={() => onApplyToForm(draft, selectedAccountId)}
-          className="rounded-xl bg-[#767680]/12 py-2 text-[12px] font-semibold text-[#1D1D1F] transition active:opacity-75 disabled:opacity-50 dark:bg-[#767680]/28 dark:text-white"
+          disabled={posting || !selectedAccountId || selectedBatchItems.length === 0}
+          onClick={() => onConfirmBatchPost(selectedBatchItems, selectedAccountId)}
+          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#34C759] py-2.5 text-[12px] font-bold text-white transition active:opacity-80 disabled:opacity-50 dark:bg-[#30D158]"
         >
-          套用至表單
+          <CheckCircle2 className="h-4 w-4" />
+          {posting
+            ? '批次入帳中...'
+            : `一鍵批次入帳（已選 ${selectedBatchItems.length} 筆）`}
         </button>
-        <button
-          type="button"
-          disabled={posting || !selectedAccountId}
-          onClick={() => onConfirmPost(draft, selectedAccountId)}
-          className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#34C759] py-2 text-[12px] font-semibold text-white transition active:opacity-80 disabled:opacity-50 dark:bg-[#30D158]"
-        >
-          <CheckCircle2 className="h-3.5 w-3.5" />
-          {posting ? '入帳中...' : '一鍵確認入帳'}
-        </button>
-      </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-2 pt-0.5">
+          <button
+            type="button"
+            disabled={posting}
+            onClick={() => onApplyToForm(draft, selectedAccountId)}
+            className="rounded-xl bg-[#767680]/12 py-2 text-[12px] font-semibold text-[#1D1D1F] transition active:opacity-75 disabled:opacity-50 dark:bg-[#767680]/28 dark:text-white"
+          >
+            套用至表單
+          </button>
+          <button
+            type="button"
+            disabled={posting || !selectedAccountId}
+            onClick={() => onConfirmPost(draft, selectedAccountId)}
+            className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#34C759] py-2 text-[12px] font-semibold text-white transition active:opacity-80 disabled:opacity-50 dark:bg-[#30D158]"
+          >
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            {posting ? '入帳中...' : '一鍵確認入帳'}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

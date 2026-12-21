@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0",
-  "generatedAt": "2026-12-21T15:25:03.545Z",
+  "generatedAt": "2026-12-21T15:47:25.168Z",
   "datasetSeed": 20261215,
   "baseline": {
     "schemaVersion": "1.0",
@@ -251,11 +251,11 @@
   },
   "optimized": {
     "schemaVersion": "1.0",
-    "evaluatedAt": "2026-12-21T15:25:03.480Z",
-    "gitHead": "3a3fe4fee5370fd058729a6a55c7d99240eb514e",
+    "evaluatedAt": "2026-12-21T15:47:25.116Z",
+    "gitHead": "918aef7c409cc2bd36a69fa8dbcd987afeff62d1",
     "datasetSeed": 20261215,
     "fileHashes": {
-      "apps/web/src/lib/pdf-statement.ts": "e137253b58f8244a15cad136df7dd22d1a9907ca9afed06e44f9c04ef66056d0",
+      "apps/web/src/lib/pdf-statement.ts": "c4b554fe715e7a7b3653552c94d3cb14f086d90f9f35ac11b64fe35da0e977a0",
       "apps/web/src/lib/gmail-alerts.ts": "7a029283f46018613a5b2b0f793e9a69580be13ea7b77ba7f24d3c4b1d7ea6e9",
       "apps/web/src/lib/pii-redact.ts": "4819679c73d6107d14eb81fc1ece75ef1baf38b6bf77134be8dd4d6e4dcc470d",
       "apps/web/src/lib/duplicate-entries.ts": "bdfbda373bf2614b333a8cf69797e2a21113ea3944a67e82b79e043840909957",
@@ -288,7 +288,7 @@
         "amountExactCentsAccuracy": 1,
         "merchantMatchRate": 1,
         "txKindAccuracy": 1,
-        "categoryAccuracy": 0.9167,
+        "categoryAccuracy": 1,
         "paymentNoticeF1": 1,
         "genericFpsF1": 1
       },
@@ -334,29 +334,7 @@
       }
     },
     "errors": {
-      "pdfStatements": [
-        {
-          "id": "stmt_04_bochk_savings_fps",
-          "field": "category",
-          "merchant": "FPS ALIPAYHK EDDA TOPUP",
-          "expected": "其他支出",
-          "actual": "待分類"
-        },
-        {
-          "id": "stmt_04_bochk_savings_fps",
-          "field": "category",
-          "merchant": "FPS PAYME WALLET TRANSFER",
-          "expected": "其他支出",
-          "actual": "待分類"
-        },
-        {
-          "id": "stmt_09_za_bank",
-          "field": "category",
-          "merchant": "FPS TRANSFER TO PAYME",
-          "expected": "其他支出",
-          "actual": "待分類"
-        }
-      ],
+      "pdfStatements": [],
       "paymentScreenshots": [],
       "gmailAlerts": [
         {
@@ -452,9 +430,9 @@
     {
       "metric": "PDF: Category Accuracy",
       "baseline": 0.8333,
-      "optimized": 0.9167,
-      "delta": 0.0834,
-      "deltaLabel": "+8.3 pp"
+      "optimized": 1,
+      "delta": 0.1667,
+      "deltaLabel": "+16.7 pp"
     },
     {
       "metric": "PDF: Payment Notice F1",

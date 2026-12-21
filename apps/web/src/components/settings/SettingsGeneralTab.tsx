@@ -688,7 +688,7 @@ export function SettingsGeneralTab({
         </div>
         <div className="space-y-2 text-[12px] leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
           <p>
-            智帳通 v5.1 採用純本機優先（Local-First）PWA 架構，無須任何第三方資料庫或後端伺服器：
+            智帳通 v5.2 採用純本機優先（Local-First）PWA 架構，無須任何第三方資料庫或後端伺服器：
           </p>
           <ul className="list-disc space-y-1 pl-4">
             <li>

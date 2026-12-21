@@ -193,6 +193,10 @@ const ENGLISH_CATEGORY_HINTS: Array<{ keywords: RegExp; categoryTokens: string[]
     keywords: /annual\s*fee|年費|finance\s*charge|財務費用|interest\s*charge|bank\s*fee|手續費/i,
     categoryTokens: ['其他', '固定', '訂閱'],
   },
+  {
+    keywords: /\b(?:alipay(?:\s*hk)?|payme|wechat\s*pay)\b|wallet\s*transfer|edda\s*topup|支付寶|微信支付/i,
+    categoryTokens: ['其他支出', '其他'],
+  },
 ];
 
 /**

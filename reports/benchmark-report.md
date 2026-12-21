@@ -1,9 +1,9 @@
 # LedgerFlow R2 Offline Parser & Detection Benchmark Report
 
-- **Generated At**: 2026-12-21T15:25:03.545Z
+- **Generated At**: 2026-12-21T15:47:25.168Z
 - **Dataset Seed**: 20261215
 - **Baseline Git HEAD**: `3a3fe4fee5370fd058729a6a55c7d99240eb514e` (captured 2026-12-15T15:07:14.463Z)
-- **Optimized Git HEAD**: `3a3fe4fee5370fd058729a6a55c7d99240eb514e`
+- **Optimized Git HEAD**: `918aef7c409cc2bd36a69fa8dbcd987afeff62d1`
 
 ## Summary Comparison (Baseline vs Optimized)
 
@@ -20,7 +20,7 @@
 | PDF: Amount Exact-Cents Accuracy | 95.1% | 100.0% | +4.9 pp |
 | PDF: Merchant Match Rate | 100.0% | 100.0% | 0.0 pp |
 | PDF: TxKind Accuracy | 100.0% | 100.0% | 0.0 pp |
-| PDF: Category Accuracy | 83.3% | 91.7% | +8.3 pp |
+| PDF: Category Accuracy | 83.3% | 100.0% | +16.7 pp |
 | PDF: Payment Notice F1 | 100.0% | 100.0% | 0.0 pp |
 | PDF: Generic FPS F1 | 100.0% | 100.0% | 0.0 pp |
 | Screenshots: Method Hint Accuracy | 72.2% | 100.0% | +27.8 pp |
@@ -37,11 +37,9 @@
 
 ## Error Analysis (Baseline vs Optimized Remaining Errors)
 
-### pdfStatements (Baseline errors: 9, Optimized errors: 3)
-- `{"id":"stmt_04_bochk_savings_fps","field":"category","merchant":"FPS ALIPAYHK EDDA TOPUP","expected":"其他支出","actual":"待分類"}`
-- `{"id":"stmt_04_bochk_savings_fps","field":"category","merchant":"FPS PAYME WALLET TRANSFER","expected":"其他支出","actual":"待分類"}`
-- `{"id":"stmt_09_za_bank","field":"category","merchant":"FPS TRANSFER TO PAYME","expected":"其他支出","actual":"待分類"}`
-- Fixed 6 baseline defect(s) (sample fixed: `{"id":"stmt_05_sc_simply_cash","field":"amountCents","merchant":"MANNINGS STORE 104","expected":16800,"actual":10416800}`).
+### pdfStatements (Baseline errors: 9, Optimized errors: 0)
+- 0 remaining errors.
+- Fixed 9 baseline defect(s) (sample fixed: `{"id":"stmt_04_bochk_savings_fps","field":"category","merchant":"FPS ALIPAYHK EDDA TOPUP","expected":"其他支出","actual":"待分類"}`).
 
 ### paymentScreenshots (Baseline errors: 5, Optimized errors: 0)
 - 0 remaining errors.

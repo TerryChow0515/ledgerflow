@@ -610,7 +610,7 @@ export function SettingsPage({
 
           {/* 版本與公開私隱／條款連結（符合 Google OAuth 驗證規範） */}
           <div className="space-y-1 pb-2 text-center text-[11px] text-[#8E8E93]">
-            <p>智帳通 LedgerFlow v5.4 · 零伺服器本機優先版</p>
+            <p>智帳通 LedgerFlow v5.5 · 零伺服器本機優先版</p>
             <p className="flex items-center justify-center gap-3">
               <a
                 href={`${import.meta.env.BASE_URL}privacy.html`}

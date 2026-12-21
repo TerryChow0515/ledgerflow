@@ -24,9 +24,11 @@ import { FxPortfolioSection } from '../components/analytics/FxPortfolioSection';
 import { FxSummarySection } from '../components/analytics/FxSummarySection';
 import { PdfExportCard } from '../components/analytics/PdfExportCard';
 import { PurchasePlannerModal } from '../components/PurchasePlannerModal';
+import { SavingsRateTrendCard } from '../components/analytics/SavingsRateTrendCard';
 import { SpendingAnomalyCard } from '../components/analytics/SpendingAnomalyCard';
 import { TagStatsSection } from '../components/analytics/TagStatsSection';
 import { TopMerchantsCard } from '../components/analytics/TopMerchantsCard';
+import { TripBudgetSection } from '../components/analytics/TripBudgetSection';
 import { displayHkd } from '../lib/privacy';
 
 interface AnalyticsPageProps {
@@ -214,6 +216,7 @@ export function AnalyticsPage({
           onEditEntry={onEditEntry}
           refreshNonce={refreshNonce}
         />
+        <SavingsRateTrendCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
         {/* v4.4: 緊急備用金與 FIRE 屬長遠規劃，移入年度分頁避免干擾每期記帳檢視 */}
         <EmergencyFireCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
       </div>
@@ -316,6 +319,7 @@ export function AnalyticsPage({
       <div className="space-y-5">
         {segmentedSwitch}
         {cycleSwitcher}
+        <TripBudgetSection hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
         <FxPortfolioSection hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
         <TagStatsSection
           cycleTagBreakdown={analytics.tagBreakdown ?? []}

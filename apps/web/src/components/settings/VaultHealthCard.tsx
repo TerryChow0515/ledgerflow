@@ -41,11 +41,11 @@ export function VaultHealthCard({ showToast, setError, onRepaired }: VaultHealth
       const res = await repairVaultHealth();
       setReport(res.report);
       triggerHaptic('success');
-      showToast(
-        res.cleanedOrphans > 0
-          ? `已重算全部餘額並清理 ${res.cleanedOrphans} 張孤立收據`
-          : '已重新校驗並重算全部帳戶餘額與儲蓄池',
-      );
+      const parts: string[] = ['已重算帳戶餘額與儲蓄池'];
+      if (res.cleanedOrphans > 0) parts.push(`清理 ${res.cleanedOrphans} 張孤立收據`);
+      if (res.closedInstallments > 0) parts.push(`結清 ${res.closedInstallments} 個已供滿分期`);
+      if (res.prunedDedupeKeys > 0) parts.push(`移除 ${res.prunedDedupeKeys} 個孤立去重鍵`);
+      showToast(parts.join('、'));
       onRepaired();
     } catch (err) {
       setError(err instanceof Error ? err.message : '修復失敗');
@@ -136,6 +136,30 @@ export function VaultHealthCard({ showToast, setError, onRepaired }: VaultHealth
                 {report.orphanReceiptsCount} 張 / {report.trashedCount} 筆
               </p>
             </div>
+            <div className="rounded-xl bg-[#F2F2F7]/85 px-3 py-2 dark:bg-[#2C2C2E]">
+              <p className="text-[#8E8E93]">疑似重複扣款</p>
+              <p
+                className={`mt-0.5 font-bold tabular-nums ${
+                  report.duplicateGroupsCount === 0
+                    ? 'text-[#248A3D] dark:text-[#30D158]'
+                    : 'text-[#C93400] dark:text-[#FF9F0A]'
+                }`}
+              >
+                {report.duplicateGroupsCount} 組
+              </p>
+            </div>
+            <div className="rounded-xl bg-[#F2F2F7]/85 px-3 py-2 dark:bg-[#2C2C2E]">
+              <p className="text-[#8E8E93]">已滿分期 / 孤立去重鍵</p>
+              <p
+                className={`mt-0.5 font-bold tabular-nums ${
+                  report.staleInstallmentsCount === 0 && report.staleDedupeKeysCount === 0
+                    ? 'text-[#248A3D] dark:text-[#30D158]'
+                    : 'text-[#C93400] dark:text-[#FF9F0A]'
+                }`}
+              >
+                {report.staleInstallmentsCount} 個 / {report.staleDedupeKeysCount} 筆
+              </p>
+            </div>
           </div>
 
           <button
@@ -145,7 +169,7 @@ export function VaultHealthCard({ showToast, setError, onRepaired }: VaultHealth
             className="inline-flex w-full items-center justify-center gap-1.5 rounded-[12px] bg-[#767680]/14 py-2 text-[12px] font-semibold text-[#1D1D1F] transition active:opacity-75 disabled:opacity-50 dark:bg-[#2C2C2E] dark:text-white"
           >
             <Wrench className="h-3.5 w-3.5" />
-            {repairing ? '重算修復中...' : '一鍵重算帳戶餘額並清理孤立收據'}
+            {repairing ? '重算修復中...' : '一鍵安全修復（餘額／分期／去重鍵／收據）'}
           </button>
         </div>
       )}

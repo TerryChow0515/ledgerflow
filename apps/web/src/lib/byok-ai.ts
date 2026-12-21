@@ -23,6 +23,7 @@ import { nativePrefs, nativeSecrets } from './native';
 import { redactPiiText, redactStatementLinesForAi } from './pii-redact';
 import { computeLocalAnalytics, computeLocalDashboardSummary } from './local-engine/vault-analytics';
 import { computeFinancialFreedomMetrics } from './financial-freedom';
+import { askOfflineLocalAssistant } from './offline-assistant';
 import { getLocalReceipt, loadVault, SYSTEM_UNCAT_NAME, toEpochMs } from './local-engine/vault-store';
 
 export { cleanBankMerchantPrefix } from '@ledgerflow/shared';
@@ -503,10 +504,9 @@ export async function askByokAiAssistant(
   payload: AiAssistantRequestInput,
 ): Promise<AiAssistantResponseDto> {
   const settings = readByokAiSettingsSync();
-  if (!settings) {
-    throw new Error(
-      '尚未設定個人 AI API Key。請到「設定 → 外觀預算 → 個人 AI 金鑰 (BYOK)」免費填入 Google Gemini 或 OpenRouter Key 即可啟用！',
-    );
+  const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  if (!settings || isOffline) {
+    return askOfflineLocalAssistant(payload.message);
   }
 
   const [vault, summary, analytics] = await Promise.all([

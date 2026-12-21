@@ -11,6 +11,7 @@ import {
   type MerchantRuleDto,
 } from '@ledgerflow/shared';
 import { lookupBankHintLearning, lookupLearningSuggestion } from './learning-memory';
+import { isOctopusAavsMerchant } from './payday-split';
 
 export class PdfPasswordRequiredError extends Error {
   readonly reason: 'need_password' | 'incorrect_password';
@@ -48,6 +49,8 @@ export interface ParsedStatementRow {
   isDuplicate: boolean;
   isPaymentNotice: boolean;
   isGenericFpsTransfer: boolean;
+  /** v6.0: 香港八達通自動增值（AAVS）包乾識別，免逐程手動補記巴士港鐵 */
+  isOctopusAavs?: boolean;
   selected: boolean;
   rawLine: string;
 }
@@ -960,6 +963,7 @@ export function parseHkBankStatementLines(
       isDuplicate,
       isPaymentNotice,
       isGenericFpsTransfer,
+      isOctopusAavs: !isPaymentNotice && isOctopusAavsMerchant(merchantName),
       // 疑似重複與信用卡還款通知預設取消勾選，避免誤當日常支出重複記帳
       selected: !isDuplicate && !isPaymentNotice,
       rawLine,

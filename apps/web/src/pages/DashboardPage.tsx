@@ -38,6 +38,7 @@ import { findSamePaymentDuplicateGroups } from '../lib/duplicate-entries';
 import { computeInstallmentsPortfolioSummary } from '../lib/installment-plans';
 import { localListInstallmentPlans } from '../lib/local-engine/vault-core';
 import type { InstallmentPlanRecord } from '../lib/local-engine/vault-store';
+import { detectGentleCatchUp } from '../lib/payday-split';
 import { displayHkd } from '../lib/privacy';
 import { useUiMode } from '../lib/ui-mode';
 
@@ -99,6 +100,13 @@ export function DashboardPage({
   const [instantBusyId, setInstantBusyId] = useState<string | null>(null);
   const [installmentPlans, setInstallmentPlans] = useState<InstallmentPlanRecord[]>([]);
   const [duplicateMergeOpen, setDuplicateMergeOpen] = useState(false);
+  const [catchUpDismissed, setCatchUpDismissed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const until = Number(window.localStorage.getItem('ledgerflow-catchup-dismissed-until') ?? '0');
+    return Number.isFinite(until) && until > Date.now();
+  });
+
+  const catchUpInfo = useMemo(() => detectGentleCatchUp(recentEntries), [recentEntries]);
 
   const duplicateGroups = useMemo(
     () => findSamePaymentDuplicateGroups(recentEntries, { lookbackDays: 60 }),
@@ -1110,6 +1118,53 @@ export function DashboardPage({
 
       {/* 4. Apple Wallet 風格近期交易（預設精選最新 5 筆） */}
       <section>
+        {catchUpInfo.needed && !catchUpDismissed && (
+          <div className="mb-3 space-y-2 rounded-2xl border border-[#007AFF]/20 bg-[#007AFF]/8 px-3.5 py-3 dark:border-[#0A84FF]/25 dark:bg-[#0A84FF]/12">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-[12px] font-bold text-[#1D1D1F] dark:text-white">
+                  歡迎返嚟！（上次記帳係 {catchUpInfo.daysSinceLastEntry} 日前）
+                </p>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-[#6E6E73] dark:text-[#AEAEB2]">
+                  唔使逐筆追返舊數，貼一張銀行截圖或直接更新戶口餘額，30 秒無痛對齊即可繼續！
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setCatchUpDismissed(true);
+                  if (typeof window !== 'undefined') {
+                    window.localStorage.setItem(
+                      'ledgerflow-catchup-dismissed-until',
+                      String(Date.now() + 7 * 86_400_000),
+                    );
+                  }
+                }}
+                className="shrink-0 text-[11px] font-medium text-[#8E8E93] active:opacity-60"
+              >
+                略過
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {onOpenQuickDraft && (
+                <button
+                  type="button"
+                  onClick={() => onOpenQuickDraft(null)}
+                  className="rounded-full bg-[#007AFF] px-3 py-1 text-[11px] font-semibold text-white transition active:scale-[0.97] dark:bg-[#0A84FF]"
+                >
+                  記一筆／截圖補帳
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onGoToLedger}
+                className="rounded-full bg-white px-3 py-1 text-[11px] font-semibold text-[#1D1D1F] transition active:scale-[0.97] dark:bg-[#2C2C2E] dark:text-white"
+              >
+                去帳本一鍵平帳
+              </button>
+            </div>
+          </div>
+        )}
         {duplicateGroups.length > 0 && (
           <div className="mb-3 flex items-center justify-between gap-2.5 rounded-2xl border border-[#FF9500]/28 bg-[#FF9500]/10 px-3.5 py-2.5 dark:border-[#FF9F0A]/28 dark:bg-[#FF9F0A]/14">
             <div className="flex min-w-0 items-center gap-2.5">

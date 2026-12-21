@@ -957,6 +957,11 @@ export function PdfImportModal({
                           FPS
                         </span>
                       )}
+                      {row.isOctopusAavs && (
+                        <span className="rounded-md bg-[#34C759]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]">
+                          八達通包乾
+                        </span>
+                      )}
                       {row.isDuplicate && (
                         <span className="rounded-md bg-[#FF9500]/16 px-1.5 py-0.5 text-[10px] font-bold text-[#C93400] dark:text-[#FF9F0A]">
                           疑似重複

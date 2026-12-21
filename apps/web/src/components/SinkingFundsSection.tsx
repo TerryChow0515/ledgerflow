@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Calculator, Calendar, Minus, Pencil, PiggyBank, Plus } from 'lucide-react';
+import { Calculator, Calendar, Minus, Pencil, PiggyBank, Plus, Sparkles } from 'lucide-react';
 import type { SinkingFundDto } from '@ledgerflow/shared';
 import { displayHkd } from '../lib/privacy';
+import { PaydaySplitModal } from './PaydaySplitModal';
 import { PurchasePlannerModal } from './PurchasePlannerModal';
 import { SinkingFundModal, type SinkingFundModalState } from './SinkingFundModal';
 
@@ -24,6 +25,7 @@ export function SinkingFundsSection({
 }: SinkingFundsSectionProps) {
   const [modalState, setModalState] = useState<SinkingFundModalState | null>(null);
   const [plannerOpen, setPlannerOpen] = useState(false);
+  const [paydaySplitOpen, setPaydaySplitOpen] = useState(false);
 
   const visibleFunds = showInactive ? funds : funds.filter((f) => f.isActive);
   const cardSurfaceCls = embedded
@@ -38,6 +40,14 @@ export function SinkingFundsSection({
             已鎖定 {displayHkd(reservedFundCents, hideAmounts, { hideZeroCents: true })}（計入安全餘額扣減）
           </span>
           <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setPaydaySplitOpen(true)}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#34C759]/14 px-2.5 py-1 text-[11px] font-semibold text-[#248A3D] active:opacity-70 dark:bg-[#30D158]/20 dark:text-[#30D158]"
+            >
+              <Sparkles className="h-3 w-3" />
+              出糧分帳
+            </button>
             <button
               type="button"
               onClick={() => setPlannerOpen(true)}
@@ -239,6 +249,13 @@ export function SinkingFundsSection({
         hideAmounts={hideAmounts}
         onClose={() => setPlannerOpen(false)}
         onFundCreated={onChanged}
+      />
+
+      <PaydaySplitModal
+        open={paydaySplitOpen}
+        hideAmounts={hideAmounts}
+        onClose={() => setPaydaySplitOpen(false)}
+        onApplied={onChanged}
       />
     </section>
   );

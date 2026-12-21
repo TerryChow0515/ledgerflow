@@ -3,6 +3,7 @@ import {
   AlertCircle,
   ArrowLeftRight,
   Check,
+  Eye,
   FileText,
   Lock,
   ShieldCheck,
@@ -20,6 +21,7 @@ import { api } from '../lib/api';
 import { parseBankStatementWithByokAi, readByokAiSettingsSync } from '../lib/byok-ai';
 import { loadVault } from '../lib/local-engine/vault-store';
 import { triggerHaptic } from '../lib/native';
+import { redactStatementLinesForAi } from '../lib/pii-redact';
 import {
   detectGenericFpsTransfer,
   extractTextLinesFromPdfFile,
@@ -78,7 +80,13 @@ export function PdfImportModal({
   const [rowFilter, setRowFilter] = useState<'all' | 'uncat' | 'fps'>('all');
   const [fpsTargetWalletId, setFpsTargetWalletId] = useState<string>('');
   const [bulkCategoryId, setBulkCategoryId] = useState<string>('');
+  const [showRedactionPreview, setShowRedactionPreview] = useState(false);
   const hasByokAi = Boolean(readByokAiSettingsSync());
+
+  const redactionPreview = useMemo(
+    () => (showRedactionPreview && rawLines.length > 0 ? redactStatementLinesForAi(rawLines) : null),
+    [showRedactionPreview, rawLines],
+  );
 
   const transferCandidates = useMemo(
     () => paymentAccounts.filter((a) => a.id !== targetAccountId),
@@ -98,6 +106,7 @@ export function PdfImportModal({
     setTruncated(false);
     setBankHint(null);
     setRawLines([]);
+    setShowRedactionPreview(false);
     setRows([]);
     setRowFilter('all');
     setError(null);
@@ -201,6 +210,7 @@ export function PdfImportModal({
   async function handleByokAiParse() {
     if (rawLines.length === 0 || aiParsing) return;
     setError(null);
+    setShowRedactionPreview(false);
     setAiParsing(true);
     try {
       const vault = await loadVault();
@@ -509,18 +519,18 @@ export function PdfImportModal({
               </p>
             </button>
 
-            {rawLines.length > 0 && hasByokAi && (
+            {rawLines.length > 0 && hasByokAi && !showRedactionPreview && (
               <button
                 type="button"
                 disabled={aiParsing}
-                onClick={() => void handleByokAiParse()}
+                onClick={() => setShowRedactionPreview(true)}
                 title="送出至個人 AI 前會於本機自動遮蔽姓名、戶口／卡號、身份證、電話與地址"
                 className="lf-accent-bg flex w-full items-center justify-center gap-1.5 rounded-[14px] py-3 text-[13px] font-semibold"
               >
-                <Sparkles className="h-4 w-4" />
+                <Eye className="h-4 w-4" />
                 {aiParsing
                   ? '正在本機去敏並以 AI 精準解析...'
-                  : `使用個人 AI 精準解析（本機自動去敏 · ${rawLines.length} 行）`}
+                  : `預覽去敏文字並以 AI 精準解析（${rawLines.length} 行）`}
               </button>
             )}
           </div>
@@ -571,6 +581,58 @@ export function PdfImportModal({
           <div className="flex items-start gap-2 rounded-2xl bg-[#FF3B30]/12 px-3.5 py-2.5 text-[12px] font-medium text-[#FF3B30] dark:bg-[#FF453A]/18 dark:text-[#FF453A]">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
             <span>{error}</span>
+          </div>
+        )}
+
+        {/* Pre-Send Local PII Redaction Preview Drawer */}
+        {showRedactionPreview && redactionPreview && (
+          <div className="space-y-2.5 rounded-2xl border border-[#34C759]/30 bg-[#34C759]/8 p-3.5 dark:border-[#30D158]/30 dark:bg-[#30D158]/10">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 text-[12px] font-bold text-[#1D1D1F] dark:text-white">
+                  <ShieldCheck className="h-4 w-4 shrink-0 text-[#34C759] dark:text-[#30D158]" />
+                  送出 AI 前去敏預覽（以下為實際會傳送之全部文字）
+                </p>
+                <p className="mt-0.5 text-[11px] text-[#248A3D] dark:text-[#30D158]">
+                  本機已移除 {redactionPreview.droppedHeaderLines} 行個資頁首 · 遮蔽{' '}
+                  {redactionPreview.redactedTokens} 處卡號／戶口／電話（共{' '}
+                  {redactionPreview.sanitizedLines.length} 行）
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowRedactionPreview(false)}
+                aria-label="關閉去敏預覽"
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-[#6E6E73] dark:bg-white/[0.1] dark:text-[#AEAEB2]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <pre className="max-h-44 overflow-auto whitespace-pre-wrap break-all rounded-xl border border-black/[0.08] bg-white p-2.5 font-mono text-[10px] leading-relaxed text-[#1D1D1F] dark:border-white/[0.1] dark:bg-[#1C1C1E] dark:text-[#EBEBF5]">
+              {redactionPreview.sanitizedLines.length > 0
+                ? redactionPreview.sanitizedLines.slice(0, 320).join('\n')
+                : '（無可送出文字）'}
+            </pre>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setShowRedactionPreview(false)}
+                className="rounded-xl bg-white py-2 text-[12px] font-semibold text-[#6E6E73] transition active:scale-[0.98] dark:bg-[#1C1C1E] dark:text-[#AEAEB2]"
+              >
+                取消（維持純本機）
+              </button>
+              <button
+                type="button"
+                disabled={aiParsing || redactionPreview.sanitizedLines.length === 0}
+                onClick={() => void handleByokAiParse()}
+                className="lf-accent-bg flex items-center justify-center gap-1 rounded-xl py-2 text-[12px] font-bold transition active:scale-[0.98] disabled:opacity-50"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                {aiParsing ? 'AI 解析中...' : '確認送出至個人 AI'}
+              </button>
+            </div>
           </div>
         )}
 
@@ -764,12 +826,12 @@ export function PdfImportModal({
                   <button
                     type="button"
                     disabled={aiParsing}
-                    onClick={() => void handleByokAiParse()}
-                    title="送出至個人 AI 前會於本機自動遮蔽姓名、戶口／卡號、身份證、電話與地址"
+                    onClick={() => setShowRedactionPreview((v) => !v)}
+                    title="送出至個人 AI 前檢視本機去敏後的實際文字"
                     className="inline-flex items-center gap-1 rounded-full bg-[#5856D6]/14 px-2.5 py-0.5 text-[11px] font-semibold text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]"
                   >
-                    <Sparkles className="h-3 w-3" />
-                    {aiParsing ? '去敏解析中...' : 'AI 去敏重析'}
+                    <Eye className="h-3 w-3" />
+                    {aiParsing ? '去敏解析中...' : showRedactionPreview ? '隱藏去敏預覽' : 'AI 去敏重析'}
                   </button>
                 )}
               </div>

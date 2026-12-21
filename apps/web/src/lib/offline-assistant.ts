@@ -11,6 +11,7 @@ import {
   computeLocalDashboardSummary,
 } from './local-engine/vault-analytics';
 import { loadVault, type LedgerVaultData } from './local-engine/vault-store';
+import { computeUpcomingBillGuard } from './cashflow-guard';
 import { computePurchaseAffordabilityPlan } from './purchase-planner';
 import { computeSavingsRateTrend } from './savings-rate-trend';
 import {
@@ -27,6 +28,7 @@ export type OfflineIntentKind =
   | 'vault_health'
   | 'sinking_funds'
   | 'subscriptions'
+  | 'bill_guard'
   | 'card_debt'
   | 'cycle_summary'
   | 'entry_draft'
@@ -150,6 +152,7 @@ export function classifyOfflineIntent(
     vault_health: 0,
     sinking_funds: 0,
     subscriptions: 0,
+    bill_guard: 0,
     card_debt: 0,
     cycle_summary: 0,
   };
@@ -219,6 +222,11 @@ export function classifyOfflineIntent(
   // --- 5. 固定訂閱與自動扣帳查詢 ---
   if (/訂閱|月費|固定開支|固定帳單|自動扣帳|自動轉帳.*月費|每個月固定/i.test(msg)) {
     scores.subscriptions += 7;
+  }
+
+  // --- 5b. 未來 14 日防透支與到期帳單查詢 ---
+  if (/彈票|透支|夠唔夠錢扣|夠不夠錢扣|未來.*(?:到期|扣帳|帳單)|近期.*(?:到期|扣帳)|下.*星期.*扣/i.test(msg)) {
+    scores.bill_guard += 8;
   }
 
   // --- 6. 信用卡結欠查詢 ---
@@ -466,6 +474,31 @@ export async function askOfflineLocalAssistant(
           ),
         '👉 可去「設定 → 固定循環」一鍵加入雷達追蹤。',
       );
+    }
+    return {
+      intent: 'qa_answer',
+      answer: lines.join('\n'),
+      drafts: [],
+      requiresConfirmation: false,
+    };
+  }
+
+  // 5b. 未來 14 日自動扣帳防透支雷達
+  if (match.intent === 'bill_guard') {
+    const guard = computeUpcomingBillGuard(vault, { horizonDays: 14 });
+    const lines: string[] = [
+      guard.isSafe
+        ? `🟢 **未來 14 日扣帳安全**（活期現金 ${formatHkd(guard.liquidBalanceCents)} 足夠應付 ${formatHkd(guard.upcomingTotalCents)}）`
+        : `🟠 **未來 14 日防透支預警：尚差 ${formatHkd(guard.shortfallCents)}**（活期 ${formatHkd(guard.liquidBalanceCents)} vs 扣帳 ${formatHkd(guard.upcomingTotalCents)}）`,
+    ];
+    if (guard.items.length === 0) {
+      lines.push('• 未來 14 日內暫無即將到期之信用卡還款、未付固定帳單或分期扣帳。');
+    } else {
+      for (const it of guard.items.slice(0, 5)) {
+        lines.push(
+          `• ${it.daysUntilDue === 0 ? '今日' : `${it.daysUntilDue} 日後`}（${it.dueDateKey.slice(5)}）：${it.title} ${formatHkd(it.amountCents)}`,
+        );
+      }
     }
     return {
       intent: 'qa_answer',

@@ -4,6 +4,10 @@ import {
   compute30DayCashflowForecast,
   type CashflowForecastResult,
 } from '../../lib/cashflow-forecast';
+import {
+  computeUpcomingBillGuard,
+  type UpcomingBillGuardReport,
+} from '../../lib/cashflow-guard';
 import { loadVault } from '../../lib/local-engine/vault-store';
 import { displayHkd } from '../../lib/privacy';
 
@@ -17,6 +21,7 @@ export function CashflowForecastView({
   refreshNonce = 0,
 }: CashflowForecastViewProps) {
   const [forecast, setForecast] = useState<CashflowForecastResult | null>(null);
+  const [billGuard, setBillGuard] = useState<UpcomingBillGuardReport | null>(null);
   const [selectedDayIndex, setSelectedDayIndex] = useState<number | null>(null);
 
   useEffect(() => {
@@ -25,6 +30,7 @@ export function CashflowForecastView({
       if (!active) return;
       const res = compute30DayCashflowForecast(vault);
       setForecast(res);
+      setBillGuard(computeUpcomingBillGuard(vault, { horizonDays: 14 }));
       // 預設聚焦首個有事件或最低餘額的日子
       const firstEventDay = res.points.find((p) => p.events.length > 0)?.dayIndex;
       setSelectedDayIndex(firstEventDay ?? 0);
@@ -92,6 +98,46 @@ export function CashflowForecastView({
 
   return (
     <div className="space-y-4 animate-tab-enter">
+      {/* v6.4: 未來 14 日自動扣帳防透支雷達 */}
+      {billGuard && billGuard.items.length > 0 && (
+        <section
+          className={`space-y-2 rounded-[20px] border p-3.5 ${
+            billGuard.isSafe
+              ? 'border-[#34C759]/25 bg-[#34C759]/8 dark:border-[#30D158]/25 dark:bg-[#30D158]/12'
+              : 'border-[#FF3B30]/30 bg-[#FF3B30]/10 dark:border-[#FF453A]/30 dark:bg-[#FF453A]/14'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              {billGuard.isSafe ? (
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-[#248A3D] dark:text-[#30D158]" />
+              ) : (
+                <AlertTriangle className="h-4 w-4 shrink-0 text-[#D70015] dark:text-[#FF453A]" />
+              )}
+              <p className="text-[13px] font-bold text-[#1D1D1F] dark:text-white">
+                {billGuard.isSafe
+                  ? `未來 14 日扣帳充足（${billGuard.items.length} 項）`
+                  : `未來 14 日防透支預警：尚差 ${displayHkd(billGuard.shortfallCents, hideAmounts, { hideZeroCents: true })}`}
+              </p>
+            </div>
+            <span className="shrink-0 text-[11px] font-bold tabular-nums text-[#6E6E73] dark:text-[#AEAEB2]">
+              共 {displayHkd(billGuard.upcomingTotalCents, hideAmounts, { hideZeroCents: true })}
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {billGuard.items.slice(0, 4).map((it) => (
+              <span
+                key={it.id}
+                className="rounded-lg bg-white/85 px-2 py-0.5 text-[10px] font-medium tabular-nums text-[#1D1D1F] dark:bg-[#1C1C1E]/85 dark:text-[#EBEBF5]"
+              >
+                {it.daysUntilDue === 0 ? '今日' : `${it.daysUntilDue}日後`} · {it.title}{' '}
+                {displayHkd(it.amountCents, hideAmounts, { hideZeroCents: true })}
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* 1. 綜合財務健康評分卡 (0–100) */}
       <section className="ios-card space-y-3.5 p-4">
         <div className="flex items-center justify-between gap-3">

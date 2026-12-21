@@ -33,6 +33,7 @@ const PurchasePlannerModal = lazy(() =>
 import { SpendingAnomalyCard } from '../components/analytics/SpendingAnomalyCard';
 import { TagStatsSection } from '../components/analytics/TagStatsSection';
 import { TopMerchantsCard } from '../components/analytics/TopMerchantsCard';
+import { NoSpendPulseCard } from '../components/analytics/NoSpendPulseCard';
 import { TripBudgetSection } from '../components/analytics/TripBudgetSection';
 import { displayHkd } from '../lib/privacy';
 
@@ -423,6 +424,14 @@ export function AnalyticsPage({
           />
         </div>
       )}
+
+      {/* v6.4: 本期「零消費日 🌿」正向打卡與近 7 日小結 */}
+      <NoSpendPulseCard
+        cycleStartDate={analytics.cycleStartDate}
+        cycleEndDate={analytics.cycleEndDate}
+        hideAmounts={hideAmounts}
+        refreshNonce={refreshNonce}
+      />
 
       {/* v4.4: 消費異常提醒（0 異常時完全隱藏不佔位；偵測到重複扣款或開支飆升立即提示） */}
       <SpendingAnomalyCard

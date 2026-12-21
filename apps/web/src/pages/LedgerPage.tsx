@@ -19,6 +19,7 @@ import { LedgerEntryList } from '../components/ledger/LedgerEntryList';
 import { LedgerFilterBar } from '../components/ledger/LedgerFilterBar';
 import { LedgerHeatmap } from '../components/ledger/LedgerHeatmap';
 import { api, type FetchLedgerParams, type RefreshScope } from '../lib/api';
+import { computeMerchantInsight } from '../lib/cashflow-guard';
 import { findSamePaymentDuplicateGroups } from '../lib/duplicate-entries';
 import { localRestoreTrashedEntry } from '../lib/local-engine/vault-core';
 import { displayHkd } from '../lib/privacy';
@@ -893,6 +894,34 @@ export function LedgerPage({
           expenseAccounts={ledger.expenseAccounts}
         />
       )}
+
+      {viewMode === 'list' &&
+        (() => {
+          const insight = computeMerchantInsight(displayedEntries, debouncedQ);
+          if (!insight) return null;
+          return (
+            <section className="ios-card grid grid-cols-3 gap-2 p-3 text-center">
+              <div className="rounded-xl bg-[#F2F2F7]/85 px-2 py-1.5 dark:bg-[#2C2C2E]">
+                <p className="truncate text-[10px] text-[#8E8E93]">「{insight.query}」次數</p>
+                <p className="mt-0.5 text-[13px] font-bold tabular-nums text-[#1D1D1F] dark:text-white">
+                  {insight.visitCount} 次
+                </p>
+              </div>
+              <div className="rounded-xl bg-[#F2F2F7]/85 px-2 py-1.5 dark:bg-[#2C2C2E]">
+                <p className="text-[10px] text-[#8E8E93]">平均每次</p>
+                <p className="mt-0.5 text-[13px] font-bold tabular-nums text-[#007AFF] dark:text-[#64D2FF]">
+                  {displayHkd(insight.avgTicketCents, hideAmounts, { hideZeroCents: true })}
+                </p>
+              </div>
+              <div className="rounded-xl bg-[#F2F2F7]/85 px-2 py-1.5 dark:bg-[#2C2C2E]">
+                <p className="text-[10px] text-[#8E8E93]">近 30 日 ({insight.last30DaysCount}次)</p>
+                <p className="mt-0.5 text-[13px] font-bold tabular-nums text-[#FF9500] dark:text-[#FF9F0A]">
+                  {displayHkd(insight.last30DaysSpentCents, hideAmounts, { hideZeroCents: true })}
+                </p>
+              </div>
+            </section>
+          );
+        })()}
 
       {viewMode !== 'accounts' && duplicateGroups.length > 0 && (
         <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-[#FF9500]/28 bg-[#FF9500]/10 px-3.5 py-2.5 dark:border-[#FF9F0A]/28 dark:bg-[#FF9F0A]/14">

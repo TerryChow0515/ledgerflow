@@ -1161,7 +1161,7 @@ export function App() {
                 setQuickAutoReceipt(false);
                 handleOpenQuickEntry();
               }}
-              className="lf-accent-bg lf-accent-pill-shadow flex h-12 flex-1 items-center justify-center gap-1.5 rounded-full px-4 text-[14px] font-bold tracking-tight transition active:scale-[0.97]"
+              className="lf-accent-cta flex h-12 flex-1 items-center justify-center gap-1.5 rounded-full px-4 text-[14px] font-bold tracking-tight transition duration-150 active:scale-[0.97]"
               aria-label="記一筆收入或支出"
             >
               <Plus className="h-4.5 w-4.5" strokeWidth={2.5} />
@@ -1170,7 +1170,7 @@ export function App() {
             <button
               type="button"
               onClick={() => setVoiceModalOpen(true)}
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-black/[0.06] bg-white/92 text-[#1D1D1F] shadow-md backdrop-blur-xl transition active:scale-92 dark:border-white/[0.1] dark:bg-[#2C2C2E]/92 dark:text-white"
+              className="lf-glass-icon-btn flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-[#1D1D1F] transition duration-150 active:scale-92 dark:text-white"
               aria-label="用講的記帳（免費本機粵語）"
               title="用講的記帳（免 AI）"
             >
@@ -1214,7 +1214,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setScanMenuOpen((v) => !v)}
-                className="flex h-12 w-12 items-center justify-center rounded-full border border-black/[0.06] bg-white/92 text-[#1D1D1F] shadow-md backdrop-blur-xl transition active:scale-92 dark:border-white/[0.1] dark:bg-[#2C2C2E]/92 dark:text-white"
+                className="lf-glass-icon-btn flex h-12 w-12 items-center justify-center rounded-full text-[#1D1D1F] transition duration-150 active:scale-92 dark:text-white"
                 aria-label="讀取 PDF 月結單或拍攝收據"
                 title="讀取 PDF 月結單／拍攝收據"
               >

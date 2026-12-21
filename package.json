@@ -1,6 +1,6 @@
 {
   "name": "ledgerflow",
-  "version": "6.4.0",
+  "version": "6.5.0",
   "private": true,
   "description": "智帳通 LedgerFlow — 香港零伺服器本機優先複式記帳 PWA & iOS App",
   "workspaces": [

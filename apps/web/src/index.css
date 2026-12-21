@@ -101,6 +101,37 @@
   color: #ffffff;
 }
 
+.lf-accent-cta {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--lf-accent) 92%, #ffffff 8%) 0%,
+    var(--lf-accent) 100%
+  );
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 10px 24px -6px var(--lf-accent-shadow),
+    0 2px 6px rgba(0, 0, 0, 0.12);
+}
+
+.lf-glass-icon-btn {
+  background-color: rgba(255, 255, 255, 0.86);
+  backdrop-filter: saturate(200%) blur(24px);
+  -webkit-backdrop-filter: saturate(200%) blur(24px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 6px 18px -6px rgba(0, 0, 0, 0.12),
+    0 0 0 0.5px rgba(0, 0, 0, 0.08);
+}
+
+.dark .lf-glass-icon-btn {
+  background-color: rgba(44, 44, 46, 0.84);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 8px 20px -6px rgba(0, 0, 0, 0.55),
+    0 0 0 0.5px rgba(255, 255, 255, 0.12);
+}
+
 .lf-accent-text {
   color: var(--lf-accent);
 }
@@ -156,58 +187,72 @@
 
 /* Apple Vibrancy / Frosted Translucent Bar */
 .ios-vibrancy {
-  background-color: rgba(242, 242, 247, 0.78);
-  backdrop-filter: saturate(190%) blur(24px);
-  -webkit-backdrop-filter: saturate(190%) blur(24px);
+  background-color: rgba(242, 242, 247, 0.76);
+  backdrop-filter: saturate(210%) blur(28px);
+  -webkit-backdrop-filter: saturate(210%) blur(28px);
 }
 
 .dark .ios-vibrancy {
-  background-color: rgba(0, 0, 0, 0.76);
+  background-color: rgba(0, 0, 0, 0.72);
 }
 
 .ios-tabbar {
-  background-color: rgba(255, 255, 255, 0.82);
-  backdrop-filter: saturate(200%) blur(28px);
-  -webkit-backdrop-filter: saturate(200%) blur(28px);
+  background-color: rgba(255, 255, 255, 0.8);
+  backdrop-filter: saturate(220%) blur(32px);
+  -webkit-backdrop-filter: saturate(220%) blur(32px);
   border-top: 0.5px solid var(--ios-separator);
+  box-shadow: 0 -4px 24px -12px rgba(0, 0, 0, 0.08);
 }
 
 .dark .ios-tabbar {
-  background-color: rgba(28, 28, 30, 0.84);
+  background-color: rgba(24, 24, 26, 0.82);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.08),
+    0 -8px 28px -12px rgba(0, 0, 0, 0.75);
 }
 
-/* Authentic iOS Inset Grouped Card */
+/* Authentic iOS 18 Inset Grouped Card with subtle specular rim */
 .ios-card {
   background-color: var(--ios-card);
-  border-radius: 20px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 0 0 0.5px rgba(0, 0, 0, 0.03);
+  border-radius: 22px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 2px 8px -2px rgba(0, 0, 0, 0.04),
+    0 1px 2px rgba(0, 0, 0, 0.03),
+    0 0 0 0.5px rgba(0, 0, 0, 0.045);
+  transition: box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .dark .ios-card {
-  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.06);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.09),
+    0 6px 18px -10px rgba(0, 0, 0, 0.55),
+    0 0 0 0.5px rgba(255, 255, 255, 0.075);
 }
 
 /* Apple Card Titanium Pearl / Midnight Hero Surface */
 .apple-card-hero {
   background:
-    radial-gradient(120% 90% at 95% 5%, var(--lf-accent-glow) 0%, rgba(0, 0, 0, 0) 58%),
-    radial-gradient(90% 80% at 15% 100%, rgba(52, 199, 89, 0.11) 0%, rgba(52, 199, 89, 0) 55%),
-    linear-gradient(155deg, #ffffff 0%, #f8f9fc 100%);
-  border-radius: 24px;
+    radial-gradient(125% 95% at 96% 2%, var(--lf-accent-glow) 0%, rgba(0, 0, 0, 0) 60%),
+    radial-gradient(95% 85% at 10% 100%, rgba(52, 199, 89, 0.13) 0%, rgba(52, 199, 89, 0) 58%),
+    linear-gradient(160deg, #ffffff 0%, #f5f7fb 100%);
+  border-radius: 26px;
   box-shadow:
-    0 10px 30px -12px rgba(0, 0, 0, 0.09),
-    0 1px 3px rgba(0, 0, 0, 0.04),
-    0 0 0 0.5px rgba(0, 0, 0, 0.05);
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 16px 36px -14px rgba(0, 0, 0, 0.11),
+    0 2px 6px rgba(0, 0, 0, 0.04),
+    0 0 0 0.5px rgba(0, 0, 0, 0.055);
 }
 
 .dark .apple-card-hero {
   background:
-    radial-gradient(120% 90% at 95% 5%, var(--lf-accent-glow) 0%, rgba(0, 0, 0, 0) 58%),
-    radial-gradient(90% 80% at 10% 100%, rgba(48, 209, 88, 0.14) 0%, rgba(48, 209, 88, 0) 55%),
-    linear-gradient(155deg, #242426 0%, #161618 100%);
+    radial-gradient(125% 95% at 96% 2%, var(--lf-accent-glow) 0%, rgba(0, 0, 0, 0) 60%),
+    radial-gradient(95% 85% at 8% 100%, rgba(48, 209, 88, 0.16) 0%, rgba(48, 209, 88, 0) 58%),
+    linear-gradient(160deg, #27272a 0%, #151517 100%);
   box-shadow:
-    0 14px 32px -12px rgba(0, 0, 0, 0.65),
-    0 0 0 0.5px rgba(255, 255, 255, 0.1);
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 18px 40px -14px rgba(0, 0, 0, 0.78),
+    0 0 0 0.5px rgba(255, 255, 255, 0.11);
 }
 
 /* Hairline iOS divider */
@@ -218,21 +263,25 @@
 /* Authentic UISegmentedControl */
 .ios-segmented {
   background-color: var(--ios-fill);
-  border-radius: 10px;
-  padding: 2px;
+  border-radius: 12px;
+  padding: 2.5px;
 }
 
 .ios-segmented-item-active {
   background-color: #ffffff;
   color: #1d1d1f;
-  border-radius: 8px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1), 0 0.5px 1px rgba(0, 0, 0, 0.05);
+  border-radius: 9.5px;
+  box-shadow:
+    0 2px 6px -1px rgba(0, 0, 0, 0.1),
+    0 0.5px 1px rgba(0, 0, 0, 0.06);
 }
 
 .dark .ios-segmented-item-active {
-  background-color: #636366;
+  background-color: #48484a;
   color: #ffffff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.14),
+    0 2px 6px rgba(0, 0, 0, 0.38);
 }
 
 /* iOS Section Eyebrow Label */

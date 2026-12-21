@@ -1,4 +1,5 @@
 import {
+  cleanBankMerchantPrefix,
   getDaysInMonth,
   getHkDateKey,
   getHkDateParts,
@@ -6,8 +7,10 @@ import {
   parseHkdStringToCents,
   type AccountDto,
   type JournalEntryDto,
+  type LocalLearningMemoryDto,
   type MerchantRuleDto,
 } from '@ledgerflow/shared';
+import { lookupBankHintLearning, lookupLearningSuggestion } from './learning-memory';
 
 export class PdfPasswordRequiredError extends Error {
   readonly reason: 'need_password' | 'incorrect_password';
@@ -41,6 +44,7 @@ export interface ParsedStatementRow {
   expenseAccountId: string | null;
   expenseAccountName: string | null;
   counterAccountId?: string | null;
+  learningMatched?: boolean;
   isDuplicate: boolean;
   isPaymentNotice: boolean;
   isGenericFpsTransfer: boolean;
@@ -64,18 +68,43 @@ const MONTH_MAP: Record<string, number> = {
   DEC: 12,
 };
 
-const BANK_HINTS: Array<{ keyword: RegExp; label: string; accountTokens: string[] }> = [
-  { keyword: /\bhsbc\b|滙豐|匯豐/i, label: 'HSBC 滙豐', accountTokens: ['hsbc', '滙豐', '匯豐', 'red', 'everymile'] },
-  { keyword: /hang\s*seng|恒生|恆生/i, label: '恒生銀行', accountTokens: ['恒生', '恆生', 'hang seng', 'mmpower'] },
-  { keyword: /\bboc\b|bank\s+of\s+china|中銀/i, label: '中銀香港 BOC', accountTokens: ['boc', '中銀', 'cheers', 'chill'] },
-  { keyword: /\bmox\b/i, label: 'Mox Bank', accountTokens: ['mox'] },
-  { keyword: /\bciti\b|花旗/i, label: 'Citi 花旗', accountTokens: ['citi', '花旗'] },
-  { keyword: /standard\s*chartered|渣打/i, label: '渣打銀行', accountTokens: ['渣打', 'sc', 'smart', 'cathay', '國泰'] },
-  { keyword: /\bdbs\b|星展/i, label: 'DBS 星展', accountTokens: ['dbs', '星展', 'live fresh', 'compass'] },
-  { keyword: /\bza\s*bank\b|眾安/i, label: 'ZA Bank', accountTokens: ['za', '眾安'] },
-  { keyword: /\bpayme\b/i, label: 'PayMe', accountTokens: ['payme'] },
-  { keyword: /\balipay/i, label: 'AlipayHK', accountTokens: ['alipay', '支付寶'] },
-  { keyword: /\boctopus\b|八達通/i, label: '八達通', accountTokens: ['八達通', 'octopus'] },
+interface BankHintRule {
+  keyword: RegExp;
+  label: string;
+  accountTokens: string[];
+  kind: 'bank' | 'wallet' | 'fps';
+}
+
+const BANK_HINTS: BankHintRule[] = [
+  // 電子錢包（於標頭兩行內優先識別，避免「PayMe from HSBC」或錢包電郵正文提及綁定銀行時被覆蓋）
+  { keyword: /\bpayme\b/i, label: 'PayMe', accountTokens: ['payme'], kind: 'wallet' },
+  { keyword: /\balipay(?:\s*hk)?\b|支付寶/i, label: 'AlipayHK', accountTokens: ['alipay', '支付寶'], kind: 'wallet' },
+  { keyword: /wechat\s*pay(?:\s*hk)?|微信支付/i, label: 'WeChat Pay HK', accountTokens: ['wechat', '微信'], kind: 'wallet' },
+  { keyword: /\boctopus\b|八達通/i, label: '八達通', accountTokens: ['八達通', 'octopus'], kind: 'wallet' },
+
+  // 香港傳統銀行／信用卡／虛擬銀行
+  { keyword: /\bhsbc\b|滙豐|匯豐/i, label: 'HSBC 滙豐', accountTokens: ['hsbc', '滙豐', '匯豐', 'red', 'everymile'], kind: 'bank' },
+  { keyword: /hang\s*seng|恒生|恆生/i, label: '恒生銀行', accountTokens: ['恒生', '恆生', 'hang seng', 'mmpower'], kind: 'bank' },
+  { keyword: /\bboc\b|bochk|bank\s+of\s+china|中銀/i, label: '中銀香港 BOC', accountTokens: ['boc', 'bochk', '中銀', 'cheers', 'chill'], kind: 'bank' },
+  { keyword: /\bbea\b|bank\s+of\s+east\s+asia|東亞/i, label: '東亞銀行 BEA', accountTokens: ['bea', '東亞', 'supremegold'], kind: 'bank' },
+  { keyword: /\bmox\b/i, label: 'Mox Bank', accountTokens: ['mox'], kind: 'bank' },
+  { keyword: /\bciti(?:bank)?\b|花旗/i, label: 'Citi 花旗', accountTokens: ['citi', '花旗'], kind: 'bank' },
+  { keyword: /standard\s*chartered|\bsc\b\s*(?:bank|card|hk|simply|cathay)|渣打/i, label: '渣打銀行', accountTokens: ['渣打', 'sc', 'smart', 'cathay', '國泰'], kind: 'bank' },
+  { keyword: /\bdbs\b|星展/i, label: 'DBS 星展', accountTokens: ['dbs', '星展', 'live fresh', 'compass'], kind: 'bank' },
+  { keyword: /\bza\s*bank\b|\bza\s*card\b|眾安/i, label: 'ZA Bank', accountTokens: ['za', '眾安'], kind: 'bank' },
+  { keyword: /\blivi(?:\s*bank)?\b/i, label: 'Livi Bank', accountTokens: ['livi'], kind: 'bank' },
+  { keyword: /\bwelab(?:\s*bank)?\b|匯立/i, label: 'WeLab Bank', accountTokens: ['welab', '匯立'], kind: 'bank' },
+  { keyword: /\bairstar\b|天星/i, label: 'Airstar 天星', accountTokens: ['airstar', '天星'], kind: 'bank' },
+  { keyword: /\bpaobank\b|\bpao\s*bank\b|平安壹賬通/i, label: 'PAObank', accountTokens: ['paobank', 'pao'], kind: 'bank' },
+  { keyword: /american\s*express|\bamex\b|美國運通/i, label: 'American Express', accountTokens: ['amex', 'american express', '美國運通'], kind: 'bank' },
+
+  // 通用 FPS 轉數快（僅於標頭兩行內未命中銀行或錢包時採用）
+  {
+    keyword: /\bfps\b\s*(?:payment|faster|transfer|edda|advice)|faster\s+payment\s+system|轉數快/i,
+    label: 'FPS 轉數快',
+    accountTokens: ['fps', '轉數快'],
+    kind: 'fps',
+  },
 ];
 
 const NOISE_PATTERNS: RegExp[] = [
@@ -132,44 +161,106 @@ export function detectGenericFpsTransfer(merchantName: string): boolean {
 const ENGLISH_CATEGORY_HINTS: Array<{ keywords: RegExp; categoryTokens: string[] }> = [
   {
     keywords:
-      /tamjai|譚仔|mcdonald|麥當勞|starbucks|星巴克|pacific\s*coffee|fairwood|大快活|cafe\s*de\s*coral|大家樂|mx\b|美心|deliveroo|foodpanda|keeta|sushi|sushiro|壽司郎|genki|元気|kfc|pizza|yoshinoya|吉野家|restaurant|cafe|bakery|茶餐廳|冰室|燒味|麵|拉麵|火鍋/i,
+      /tamjai|譚仔|mcdonald|麥當勞|starbucks|星巴克|pacific\s*coffee|fairwood|大快活|cafe\s*de\s*coral|大家樂|mx\b|美心|deliveroo|foodpanda|keeta|sushi|sushiro|壽司郎|genki|元気|元氣|tsui\s*wah|翠華|kfc|pizza|yoshinoya|吉野家|restaurant|cafe|bakery|茶餐廳|冰室|燒味|燒鵝|米線|麵|拉麵|火鍋|點心|dim\s*sum/i,
     categoryTokens: ['餐飲', '飲食', '食'],
   },
   {
-    keywords: /mtr|港鐵|kmb|九巴|citybus|城巴|uber|taxi|的士|octopus|八達通|star\s*ferry|shell|esso|caltex|sinopec|parking|停車場|隧道/i,
+    keywords:
+      /mtr|港鐵|kmb|九巴|citybus|城巴|uber|taxi|的士|octopus|八達通|star\s*ferry|天星小輪|cathay\s*pacific|國泰|hk\s*express|airport\s*express|機場快線|tram|電車|shell|esso|caltex|sinopec|parking|停車場|隧道/i,
     categoryTokens: ['交通', '出行'],
   },
   {
     keywords:
-      /parknshop|百佳|wellcome|惠康|market\s*place|7-eleven|7\s*eleven|circle\s*k|ok便利|mannings|萬寧|watsons|屈臣氏|don\s*don\s*donki|donki|aeon|yata|一田|sogo|崇光|ikea|宜家|hktvmall|uniqlo|muji|無印|decathlon|apple\s*store|fortress|豐澤|broadway|百老匯|sasa|莎莎/i,
+      /clinic|診所|hospital|醫院|dental|牙醫|pharmacy|藥房|medical|醫療|dr\.\s|mannings|萬寧|matsumoto\s*kiyoshi|松本清/i,
+    categoryTokens: ['醫療', '保健'],
+  },
+  {
+    keywords:
+      /parknshop|百佳|wellcome|惠康|market\s*place|7-eleven|7\s*eleven|7-11|circle\s*k|ok便利|watsons|屈臣氏|don\s*don\s*donki|donki|aeon|yata|一田|sogo|崇光|ikea|宜家|hktvmall|uniqlo|muji|無印|decathlon|apple\s*store|fortress|豐澤|broadway|百老匯|sasa|莎莎/i,
     categoryTokens: ['日常', '雜費', '日用', '超市', '購物'],
   },
   {
-    keywords: /netflix|spotify|disney\+|youtube|icloud|apple\.com\/bill|steam|playstation|nintendo|cinema|戲院|emperor\s*cinemas|mcl|movie|kkbox|chatgpt|openai|claude/i,
-    categoryTokens: ['娛樂', '消遣', '訂閱'],
+    keywords:
+      /netflix|spotify|disney\+|youtube|icloud|apple\.com\/bill|steam|playstation|nintendo|cinema|戲院|emperor\s*cinemas|mcl|movie|kkbox|chatgpt|openai|claude|don\s*quijote/i,
+    categoryTokens: ['娛樂', '消遣', '訂閱', '購物'],
   },
   {
-    keywords: /clp|中電|hkelectric|港燈|towngas|煤氣|water\s*supplies|水務|cmhk|csl|3hk|smartone|hkt|netvigator|hkbn|香港寬頻|insurance|保險|aia|prudential|manulife|fwd|bupa|bowtie|management\s*fee|管理費|rates|差餉/i,
+    keywords:
+      /clp|中電|hkelectric|港燈|towngas|煤氣|water\s*supplies|水務|cmhk|csl|3hk|smartone|hkt|netvigator|hkbn|香港寬頻|insurance|保險|aia|prudential|manulife|fwd|bupa|bowtie|management\s*fee|管理費|rates|差餉/i,
     categoryTokens: ['固定', '訂閱', '帳單', '水電'],
   },
   {
-    keywords: /clinic|診所|hospital|醫院|dental|牙醫|pharmacy|藥房|medical|醫療|dr\.\s/i,
-    categoryTokens: ['醫療', '保健'],
+    keywords: /annual\s*fee|年費|finance\s*charge|財務費用|interest\s*charge|bank\s*fee|手續費/i,
+    categoryTokens: ['其他', '固定', '訂閱'],
   },
 ];
 
+/**
+ * 兩段式銀行／電子錢包標頭辨識：
+ * Pass 1：檢查前 1–2 行標頭（檔名 / email.from + email.subject / 月結單抬頭），同時涵蓋電子錢包與銀行，
+ *        確保「PayMe from HSBC」或「AlipayHK 通知」即使內文提及綁定銀行仍優先辨識為該錢包。
+ * Pass 2：若前 2 行未命中，掃描前 12 行（再退回全文）並優先匹配銀行／發卡行規則再匹配錢包。
+ */
 export function detectBankHint(text: string): string | null {
-  for (const bank of BANK_HINTS) {
-    if (bank.keyword.test(text)) return bank.label;
+  const nonEmptyLines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (nonEmptyLines.length === 0) return null;
+
+  const headerTwo = nonEmptyLines.slice(0, 2).join('\n');
+  const walletRules = BANK_HINTS.filter((b) => b.kind === 'wallet');
+  const bankRules = BANK_HINTS.filter((b) => b.kind === 'bank');
+  const fpsRules = BANK_HINTS.filter((b) => b.kind === 'fps');
+
+  // Pass 1: header lines 1-2 (wallets first, then banks, then explicit FPS advice header)
+  for (const rule of walletRules) {
+    if (rule.keyword.test(headerTwo)) return rule.label;
   }
+  for (const rule of bankRules) {
+    if (rule.keyword.test(headerTwo)) return rule.label;
+  }
+  for (const rule of fpsRules) {
+    if (rule.keyword.test(headerTwo)) return rule.label;
+  }
+
+  // Pass 2: lines 3-12 (banks first, then wallets)
+  const bodyWindow = nonEmptyLines.slice(0, 12).join('\n');
+  for (const rule of bankRules) {
+    if (rule.keyword.test(bodyWindow)) return rule.label;
+  }
+  for (const rule of walletRules) {
+    if (rule.keyword.test(bodyWindow)) return rule.label;
+  }
+
+  // Fallback for long multi-line text > 12 lines
+  if (nonEmptyLines.length > 12) {
+    for (const rule of bankRules) {
+      if (rule.keyword.test(text)) return rule.label;
+    }
+    for (const rule of walletRules) {
+      if (rule.keyword.test(text)) return rule.label;
+    }
+  }
+
   return null;
 }
 
 export function matchAccountForBankHint(
   bankHint: string | null,
   paymentAccounts: AccountDto[],
+  learningMemory?: LocalLearningMemoryDto | null,
 ): string {
   if (paymentAccounts.length === 0) return '';
+
+  if (bankHint && learningMemory) {
+    const validIds = new Set(paymentAccounts.map((a) => a.id));
+    const learnedHint = lookupBankHintLearning(learningMemory, bankHint, validIds);
+    if (learnedHint && validIds.has(learnedHint.accountId)) {
+      return learnedHint.accountId;
+    }
+  }
+
   if (bankHint) {
     const bank = BANK_HINTS.find((b) => b.label === bankHint);
     if (bank) {
@@ -301,44 +392,91 @@ function pad2(n: number): string {
 function detectStatementDateContext(lines: string[], fallbackYear: number): {
   year: number;
   statementMonth: number | null;
+  isSavingsContext: boolean;
 } {
   const sample = lines.slice(0, 40).join('\n');
+  const headerTop = lines.slice(0, 12).join('\n');
+  const isSavingsContext =
+    /(?:savings\s+account|current\s+account|cheque|checking|綜合儲蓄|儲蓄戶口|往來戶口|銀行存款)/i.test(
+      headerTop,
+    ) &&
+    !/(?:credit\s*card|mastercard|visa|chill\s*card|red\s*card|cash\s*back|simply\s*cash|live\s*fresh|信用卡)/i.test(
+      headerTop,
+    );
 
-  // 2026年12月05日 / 2026-12-05 / 05 DEC 2026 / 05/12/2026
+  // 2026年12月05日 / 2026-12-05 / 2026/12/05
   const isoMatch = /(20\d{2})[-/年](\d{1,2})[-/月](\d{1,2})/.exec(sample);
   if (isoMatch) {
-    return { year: Number(isoMatch[1]), statementMonth: Number(isoMatch[2]) };
+    return {
+      year: Number(isoMatch[1]),
+      statementMonth: Number(isoMatch[2]),
+      isSavingsContext,
+    };
   }
 
-  const engMatch = /\b(\d{1,2})\s+(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)[A-Z]*\s+(20\d{2})\b/i.exec(
-    sample,
-  );
+  // 05 DEC 2026 / 05-DEC-2026
+  const engMatch =
+    /\b(\d{1,2})[\s-]+(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)[A-Z]*[\s-]+(20\d{2})\b/i.exec(
+      sample,
+    );
   if (engMatch) {
     return {
       year: Number(engMatch[3]),
       statementMonth: MONTH_MAP[engMatch[2]!.toUpperCase().slice(0, 3)] ?? null,
+      isSavingsContext,
     };
   }
 
-  const dmyMatch = /\b(\d{1,2})\/(\d{1,2})\/(20\d{2})\b/.exec(sample);
+  // DEC 05, 2026
+  const monDayYear =
+    /\b(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)[A-Z]*\s+(\d{1,2}),?\s+(20\d{2})\b/i.exec(
+      sample,
+    );
+  if (monDayYear) {
+    return {
+      year: Number(monDayYear[3]),
+      statementMonth: MONTH_MAP[monDayYear[1]!.toUpperCase().slice(0, 3)] ?? null,
+      isSavingsContext,
+    };
+  }
+
+  // 14/12/2026 or 14-12-2026
+  const dmyMatch = /\b(\d{1,2})[/-](\d{1,2})[/-](20\d{2})\b/.exec(sample);
   if (dmyMatch) {
-    return { year: Number(dmyMatch[3]), statementMonth: Number(dmyMatch[2]) };
+    return {
+      year: Number(dmyMatch[3]),
+      statementMonth: Number(dmyMatch[2]),
+      isSavingsContext,
+    };
   }
 
   const yearOnly = /\b(20\d{2})\b/.exec(sample);
-  return { year: yearOnly ? Number(yearOnly[1]) : fallbackYear, statementMonth: null };
+  return {
+    year: yearOnly ? Number(yearOnly[1]) : fallbackYear,
+    statementMonth: null,
+    isSavingsContext,
+  };
 }
 
-function resolveYearForMonth(month: number, ctx: { year: number; statementMonth: number | null }): number {
-  // 跨年處理：例如 2026 年 1 月結單內的 12 月交易屬於 2025 年
+function resolveYearForMonth(
+  month: number,
+  ctx: { year: number; statementMonth: number | null; sawDecember?: boolean },
+): number {
+  // 跨年處理：1 月／2 月結單內的 11–12 月交易屬於前一年
   if (ctx.statementMonth !== null && ctx.statementMonth <= 2 && month >= 11) {
     return ctx.year - 1;
+  }
+  // 12 月結單脈絡中若前文曾見 12 月而後續出現 1 月交易，遞進為下一年
+  if (ctx.statementMonth === 12 && ctx.sawDecember && month === 1) {
+    return ctx.year + 1;
   }
   return ctx.year;
 }
 
 interface DatePrefixMatch {
   dateKey: string;
+  month: number;
+  hasExplicitYear: boolean;
   rest: string;
 }
 
@@ -350,12 +488,12 @@ function isValidCalendarDate(year: number, month: number, day: number): boolean 
 
 function extractLeadingDate(
   line: string,
-  ctx: { year: number; statementMonth: number | null },
+  ctx: { year: number; statementMonth: number | null; sawDecember?: boolean },
 ): DatePrefixMatch | null {
   const s = line.trim();
 
   // 1. YYYY-MM-DD 或 YYYY/MM/DD（可跟第二個記帳日期）
-  const ymd = /^(20\d{2})[-/](\d{1,2})[-/](\d{1,2})(?:\s+(?:20\d{2}[-/])?\d{1,2}[-/]\d{1,2})?\s+(.+)$/.exec(
+  const ymd = /^(20\d{2})[-/](\d{1,2})[-/](\d{1,2})(?:\s+(?:20\d{2}[-/])?\d{1,2}[-/]\d{1,2})?(?:\s+(.*))?$/.exec(
     s,
   );
   if (ymd) {
@@ -363,83 +501,179 @@ function extractLeadingDate(
     const m = Number(ymd[2]);
     const d = Number(ymd[3]);
     if (isValidCalendarDate(y, m, d)) {
-      return { dateKey: `${y}-${pad2(m)}-${pad2(d)}`, rest: ymd[4]!.trim() };
+      return {
+        dateKey: `${y}-${pad2(m)}-${pad2(d)}`,
+        month: m,
+        hasExplicitYear: true,
+        rest: (ymd[4] ?? '').trim(),
+      };
     }
   }
 
-  // 2. DD/MM/YYYY 或 DD/MM（常見恒生／中銀／渣打／Mox；可帶第二個過數日期）
+  // 2. DD/MM/YYYY、DD-MM-YYYY、DD/MM、DD-MM（常見恒生／中銀／渣打／東亞／Mox）
   const dmy =
-    /^(\d{1,2})\/(\d{1,2})(?:\/(20\d{2}|\d{2}))?(?:\s+\d{1,2}\/\d{1,2}(?:\/(?:20\d{2}|\d{2}))?)?\s+(.+)$/.exec(
+    /^(\d{1,2})([/-])(\d{1,2})(?:\2(20\d{2}|\d{2}))?(?:\s+\d{1,2}[/-]\d{1,2}(?:[/-](?:20\d{2}|\d{2}))?)?(?:\s+(.*))?$/.exec(
       s,
     );
   if (dmy) {
     const d = Number(dmy[1]);
-    const m = Number(dmy[2]);
-    const y = dmy[3]
-      ? dmy[3].length === 2
-        ? 2000 + Number(dmy[3])
-        : Number(dmy[3])
+    const m = Number(dmy[3]);
+    const hasYear = Boolean(dmy[4]);
+    const y = dmy[4]
+      ? dmy[4].length === 2
+        ? 2000 + Number(dmy[4])
+        : Number(dmy[4])
       : resolveYearForMonth(m, ctx);
     if (isValidCalendarDate(y, m, d)) {
-      return { dateKey: `${y}-${pad2(m)}-${pad2(d)}`, rest: dmy[4]!.trim() };
+      return {
+        dateKey: `${y}-${pad2(m)}-${pad2(d)}`,
+        month: m,
+        hasExplicitYear: hasYear,
+        rest: (dmy[5] ?? '').trim(),
+      };
     }
   }
 
-  // 3. DD MMM [YYYY] [DD MMM [YYYY]]（HSBC / Citi / DBS / SC 最常見格式：例 05 NOV 07 NOV TAMJAI 64.00 或 05NOV 07NOV ...）
+  // 3. DD MMM [YYYY] / DD-MMM-YYYY / DD-MMM-YY / DDMMM
   const dMon =
-    /^(\d{1,2})\s*(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)(?:\s*(20\d{2}))?(?:\s+\d{1,2}\s*(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)(?:\s*20\d{2})?)?\s+(.+)$/i.exec(
+    /^(\d{1,2})[\s-]*(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)(?:(?:[\s-]+(20\d{2})|-(\d{2})(?=\s|$)))?(?:\s+\d{1,2}[\s-]*(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)(?:(?:[\s-]+20\d{2}|-\d{2}(?=\s|$)))?)?(?:\s+(.*))?$/i.exec(
       s,
     );
   if (dMon) {
     const d = Number(dMon[1]);
     const m = MONTH_MAP[dMon[2]!.toUpperCase().slice(0, 3)];
     if (m) {
-      const y = dMon[3] ? Number(dMon[3]) : resolveYearForMonth(m, ctx);
+      const yrStr = dMon[3] ?? dMon[4];
+      const hasYear = Boolean(yrStr);
+      const y = yrStr
+        ? yrStr.length === 2
+          ? 2000 + Number(yrStr)
+          : Number(yrStr)
+        : resolveYearForMonth(m, ctx);
       if (isValidCalendarDate(y, m, d)) {
-        return { dateKey: `${y}-${pad2(m)}-${pad2(d)}`, rest: dMon[4]!.trim() };
+        return {
+          dateKey: `${y}-${pad2(m)}-${pad2(d)}`,
+          month: m,
+          hasExplicitYear: hasYear,
+          rest: (dMon[5] ?? '').trim(),
+        };
       }
     }
   }
 
-  // 4. MMM DD [YYYY]（美式／部分虛擬銀行）
+  // 4. MMM DD[, YYYY]（美式／部分虛擬銀行）
   const monD =
-    /^(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)\s+(\d{1,2})(?:,?\s*(20\d{2}))?\s+(.+)$/i.exec(
+    /^(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)\s+(\d{1,2})(?:,?\s*(20\d{2}))?(?:\s+(.*))?$/i.exec(
       s,
     );
   if (monD) {
     const m = MONTH_MAP[monD[1]!.toUpperCase().slice(0, 3)];
     const d = Number(monD[2]);
     if (m) {
+      const hasYear = Boolean(monD[3]);
       const y = monD[3] ? Number(monD[3]) : resolveYearForMonth(m, ctx);
       if (isValidCalendarDate(y, m, d)) {
-        return { dateKey: `${y}-${pad2(m)}-${pad2(d)}`, rest: monD[4]!.trim() };
+        return {
+          dateKey: `${y}-${pad2(m)}-${pad2(d)}`,
+          month: m,
+          hasExplicitYear: hasYear,
+          rest: (monD[4] ?? '').trim(),
+        };
       }
     }
   }
 
   // 5. 中文日期：12月03日 或 2026年12月03日
-  const cnDate = /^(?:(20\d{2})年)?(\d{1,2})月(\d{1,2})日?\s+(.+)$/.exec(s);
+  const cnDate = /^(?:(20\d{2})年)?(\d{1,2})月(\d{1,2})日?(?:\s+(.*))?$/.exec(s);
   if (cnDate) {
     const m = Number(cnDate[2]);
     const d = Number(cnDate[3]);
+    const hasYear = Boolean(cnDate[1]);
     const y = cnDate[1] ? Number(cnDate[1]) : resolveYearForMonth(m, ctx);
     if (isValidCalendarDate(y, m, d)) {
-      return { dateKey: `${y}-${pad2(m)}-${pad2(d)}`, rest: cnDate[4]!.trim() };
+      return {
+        dateKey: `${y}-${pad2(m)}-${pad2(d)}`,
+        month: m,
+        hasExplicitYear: hasYear,
+        rest: (cnDate[4] ?? '').trim(),
+      };
     }
   }
 
   return null;
 }
 
+const TRAILING_AMOUNT_CHECK_RE =
+  /(?:[+-]?\(?(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}\)?\s*(?:CR|DR)?)$/i;
+
+/**
+ * 預處理折行 PDF 交易：若某行以合法日期開頭但行尾無金額，且緊接下一行（非噪音、非新日期）補上金額，將其安全合併為單行。
+ */
+function mergeWrappedStatementLines(
+  lines: string[],
+  ctx: { year: number; statementMonth: number | null },
+): string[] {
+  const merged: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const cur = lines[i]!.trim();
+    if (!cur) continue;
+    const dm = extractLeadingDate(cur, ctx);
+    if (dm && !TRAILING_AMOUNT_CHECK_RE.test(dm.rest) && i + 1 < lines.length) {
+      const next = lines[i + 1]!.trim();
+      if (
+        next &&
+        !NOISE_PATTERNS.some((re) => re.test(next)) &&
+        !extractLeadingDate(next, ctx)
+      ) {
+        const combined = `${cur} ${next}`.replace(/\s+/g, ' ').trim();
+        const combinedDm = extractLeadingDate(combined, ctx);
+        if (combinedDm && TRAILING_AMOUNT_CHECK_RE.test(combinedDm.rest)) {
+          merged.push(combined);
+          i += 1;
+          continue;
+        }
+        if (i + 2 < lines.length) {
+          const next2 = lines[i + 2]!.trim();
+          if (
+            next2 &&
+            !NOISE_PATTERNS.some((re) => re.test(next2)) &&
+            !extractLeadingDate(next2, ctx)
+          ) {
+            const combined2 = `${combined} ${next2}`.replace(/\s+/g, ' ').trim();
+            const combined2Dm = extractLeadingDate(combined2, ctx);
+            if (combined2Dm && TRAILING_AMOUNT_CHECK_RE.test(combined2Dm.rest)) {
+              merged.push(combined2);
+              i += 2;
+              continue;
+            }
+          }
+        }
+      }
+    }
+    merged.push(cur);
+  }
+  return merged;
+}
+
 function guessCategoryForStatementMerchant(
   merchant: string,
   merchantRules: MerchantRuleDto[],
   expenseAccounts: AccountDto[],
-): { id: string | null; name: string | null } {
+  txKind: 'expense' | 'income' | 'refund' | 'transfer',
+  learningMemory?: LocalLearningMemoryDto | null,
+): {
+  id: string | null;
+  name: string | null;
+  canonicalMerchantName: string | null;
+  preferredTxKind: 'expense' | 'income' | 'refund' | 'transfer' | null;
+  counterAccountId: string | null;
+  learningMatched: boolean;
+} {
   const norm = normalizeMerchantName(merchant);
   const activeExpense = expenseAccounts.filter((a) => a.kind === 'expense' && a.isActive);
+  const validExpIds = new Set(activeExpense.map((a) => a.id));
 
-  // 1. 用戶自訂商戶規則優先（priority 數字愈小愈優先）
+  // 1. 用戶顯式建立之商戶規則最優先（priority 數字愈小愈優先）
   const matchedRule = merchantRules
     .filter((r) => r.isActive)
     .sort((a, b) => a.priority - b.priority)
@@ -449,21 +683,130 @@ function guessCategoryForStatementMerchant(
     });
   if (matchedRule) {
     const acc = activeExpense.find((a) => a.id === matchedRule.expenseAccountId);
-    if (acc) return { id: acc.id, name: acc.name };
+    if (acc) {
+      return {
+        id: acc.id,
+        name: acc.name,
+        canonicalMerchantName: null,
+        preferredTxKind: null,
+        counterAccountId: null,
+        learningMatched: false,
+      };
+    }
   }
 
-  // 2. 香港常見商戶英／中文關鍵字
+  // 2. 本機持續學習記憶
+  if (learningMemory) {
+    const learned = lookupLearningSuggestion(learningMemory, merchant, txKind, validExpIds);
+    if (learned) {
+      const acc = learned.expenseAccountId
+        ? activeExpense.find((a) => a.id === learned.expenseAccountId)
+        : undefined;
+      return {
+        id: acc?.id ?? null,
+        name: acc?.name ?? null,
+        canonicalMerchantName: learned.canonicalMerchantName,
+        preferredTxKind: learned.preferredTxKind,
+        counterAccountId: learned.counterAccountId,
+        learningMatched: true,
+      };
+    }
+  }
+
+  // 3. 香港常見商戶英／中文關鍵字
   for (const hint of ENGLISH_CATEGORY_HINTS) {
     if (hint.keywords.test(merchant)) {
       const acc = activeExpense.find((a) =>
         hint.categoryTokens.some((tok) => a.name.includes(tok)),
       );
-      if (acc) return { id: acc.id, name: acc.name };
+      if (acc) {
+        return {
+          id: acc.id,
+          name: acc.name,
+          canonicalMerchantName: null,
+          preferredTxKind: null,
+          counterAccountId: null,
+          learningMatched: false,
+        };
+      }
     }
   }
 
   const fallback = activeExpense.find((a) => a.name === '待分類') ?? activeExpense[0] ?? null;
-  return { id: fallback?.id ?? null, name: fallback?.name ?? null };
+  return {
+    id: fallback?.id ?? null,
+    name: fallback?.name ?? null,
+    canonicalMerchantName: null,
+    preferredTxKind: null,
+    counterAccountId: null,
+    learningMatched: false,
+  };
+}
+
+const STORE_OR_CODE_PREFIX_RE =
+  /(?:\b(?:store|shop|branch|unit|room|rm|flat|floor|block|blk|lot|no\.?|number|ref|id|code|terminal|pos|stn|station|gate|counter|hk)|#)\s*$/i;
+const FX_PREFIX_RE =
+  /(?:\b(?:USD|JPY|EUR|GBP|CNY|RMB|TWD|SGD|AUD|CAD|KRW|THB|CHF|NZD|MYR)|@)\s*$/i;
+
+function extractTrailingAmountFields(rest: string): { descPart: string; amtToken: string } | null {
+  // 標準金額 token（逗號千分位或純數字，避免把 MANNINGS STORE 104 的分店號誤併為 104,168.00）
+  const STD_NUM = '(?:\\d{1,3}(?:,\\d{3})+|\\d+)\\.\\d{2}';
+  const STD_TOKEN = `([+-]?\\(?${STD_NUM}\\)?(?:\\s*(?:CR|DR))?)`;
+
+  const twoStdRe = new RegExp(
+    `^(.*?)\\s+(?:HKD|HK\\$|\\$)?\\s*${STD_TOKEN}\\s+(?:HKD|HK\\$|\\$)?\\s*${STD_TOKEN}$`,
+    'i',
+  );
+  const twoMatch = twoStdRe.exec(rest);
+  if (twoMatch && twoMatch[1]!.trim().length >= 2) {
+    const rawDesc = twoMatch[1]!.trim();
+    const firstAmt = twoMatch[2]!.trim();
+    const secondAmt = twoMatch[3]!.trim();
+    // 若第一個金額前緊接外幣代碼或 @（如 OPENAI LLC USD 20.00 156.40），最後一個金額才是港幣結算額
+    if (FX_PREFIX_RE.test(rawDesc)) {
+      return {
+        descPart: `${rawDesc} ${firstAmt}`.trim(),
+        amtToken: secondAmt,
+      };
+    }
+    return {
+      descPart: rawDesc,
+      amtToken: firstAmt,
+    };
+  }
+
+  // 支援空白千分位（如 05 JAN SHOPPING 1 234.50），但若前綴為 STORE/BRANCH/NO 等分店編號則排除
+  const SPACE_NUM = '\\d{1,3}(?: \\d{3})+\\.\\d{2}';
+  const SPACE_TOKEN = `([+-]?\\(?${SPACE_NUM}\\)?(?:\\s*(?:CR|DR))?)`;
+  const oneSpaceRe = new RegExp(
+    `^(.*?)\\s+(?:HKD|HK\\$|\\$)?\\s*${SPACE_TOKEN}$`,
+    'i',
+  );
+  const spaceMatch = oneSpaceRe.exec(rest);
+  if (
+    spaceMatch &&
+    spaceMatch[1]!.trim().length >= 2 &&
+    !STORE_OR_CODE_PREFIX_RE.test(spaceMatch[1]!.trim())
+  ) {
+    return {
+      descPart: spaceMatch[1]!.trim(),
+      amtToken: spaceMatch[2]!.trim(),
+    };
+  }
+
+  const oneStdRe = new RegExp(
+    `^(.*?)\\s+(?:HKD|HK\\$|\\$)?\\s*${STD_TOKEN}$`,
+    'i',
+  );
+  const oneMatch = oneStdRe.exec(rest);
+  if (oneMatch && oneMatch[1]!.trim().length >= 2) {
+    return {
+      descPart: oneMatch[1]!.trim(),
+      amtToken: oneMatch[2]!.trim(),
+    };
+  }
+
+  return null;
 }
 
 /**
@@ -476,13 +819,16 @@ export function parseHkBankStatementLines(
     existingEntries?: JournalEntryDto[];
     merchantRules?: MerchantRuleDto[];
     expenseAccounts?: AccountDto[];
+    learningMemory?: LocalLearningMemoryDto | null;
   },
 ): ParsedStatementRow[] {
   const fallbackYear = options?.fallbackYear ?? getHkDateParts().year;
-  const ctx = detectStatementDateContext(lines, fallbackYear);
+  const baseCtx = detectStatementDateContext(lines, fallbackYear);
+  const ctx = { ...baseCtx, sawDecember: false };
   const existingEntries = options?.existingEntries ?? [];
   const merchantRules = options?.merchantRules ?? [];
   const expenseAccounts = options?.expenseAccounts ?? [];
+  const learningMemory = options?.learningMemory ?? null;
 
   const existingFingerprints = new Set<string>();
   const existingDateAmountKeys = new Set<string>();
@@ -494,46 +840,26 @@ export function parseHkBankStatementLines(
     }
   }
 
+  const normalizedLines = mergeWrappedStatementLines(lines, ctx);
   const results: ParsedStatementRow[] = [];
 
-  // 匹配行尾金額（例：64.00、1234.50、1,280.50、1 280.50、HKD 68.00、68.00 CR、-68.00、(68.00)）
-  // 註：銀行儲蓄月結單行尾可能有「交易金額 + 結餘」兩欄，此時優先取倒數第二個金額作為交易額
-  const AMT_NUM = '(?:\\d{1,3}(?:,\\d{3})+|\\d{1,3}(?: \\d{3})+|\\d+)\\.\\d{2}';
-  const AMT_TOKEN = `([+-]?\\(?${AMT_NUM}\\)?\\s*(?:CR|DR)?)`;
-  const trailingTwoAmountsRe = new RegExp(
-    `^(.*?)\\s+(?:HKD|HK\\$|\\$)?\\s*${AMT_TOKEN}\\s+(?:HKD|HK\\$|\\$)?\\s*${AMT_TOKEN}$`,
-    'i',
-  );
-  const trailingOneAmountRe = new RegExp(
-    `^(.*?)\\s+(?:HKD|HK\\$|\\$)?\\s*${AMT_TOKEN}$`,
-    'i',
-  );
-
-  for (let i = 0; i < lines.length; i++) {
-    const rawLine = lines[i]!.trim();
+  for (let i = 0; i < normalizedLines.length; i++) {
+    const rawLine = normalizedLines[i]!.trim();
     if (!rawLine) continue;
     if (NOISE_PATTERNS.some((re) => re.test(rawLine))) continue;
 
     const dateMatch = extractLeadingDate(rawLine, ctx);
-    if (!dateMatch) continue;
+    if (!dateMatch || !dateMatch.rest) continue;
+    if (dateMatch.month === 12) ctx.sawDecember = true;
 
-    let descPart = '';
-    let amtToken = '';
+    const extracted = extractTrailingAmountFields(dateMatch.rest);
+    if (!extracted) continue;
 
-    const twoMatch = trailingTwoAmountsRe.exec(dateMatch.rest);
-    if (twoMatch && twoMatch[1]!.trim().length >= 2) {
-      descPart = twoMatch[1]!.trim();
-      amtToken = twoMatch[2]!.trim();
-    } else {
-      const oneMatch = trailingOneAmountRe.exec(dateMatch.rest);
-      if (!oneMatch || oneMatch[1]!.trim().length < 2) continue;
-      descPart = oneMatch[1]!.trim();
-      amtToken = oneMatch[2]!.trim();
-    }
-
+    const { descPart, amtToken } = extracted;
     if (NOISE_PATTERNS.some((re) => re.test(descPart))) continue;
 
     const isCr = /\bCR\b/i.test(amtToken) || amtToken.startsWith('+') || /^\(.*\)$/.test(amtToken);
+    const isDr = /\bDR\b/i.test(amtToken);
     const isMinus = amtToken.startsWith('-');
     const numericStr = amtToken.replace(/[^0-9.]/g, '');
     let amountCents: number;
@@ -544,36 +870,77 @@ export function parseHkBankStatementLines(
     }
     if (!Number.isSafeInteger(amountCents) || amountCents <= 0) continue;
 
-    // 清理常見尾巴幣種字樣（如 "TAMJAI SAMGOR HK HKD" -> "TAMJAI SAMGOR HK"）
-    const merchantName = descPart
-      .replace(/\s+(?:HKD|USD|JPY|CNY|RMB|GBP|EUR|TWD|SGD)$/i, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 120);
+    // 清理 ## / 卡種前綴、尾巴幣種與冗餘 HKG / HONG KONG 顯示雜訊
+    let merchantName = cleanBankMerchantPrefix(
+      descPart.replace(/\s+(?:HKD|USD|JPY|CNY|RMB|GBP|EUR|TWD|SGD)$/i, ''),
+    );
+    const withoutGeo = merchantName.replace(/(?:\s+(?:HONG\s*KONG|HKG))+$/i, '').trim();
+    if (withoutGeo.length >= 2) {
+      merchantName = withoutGeo;
+    }
+    merchantName = merchantName.replace(/\s+/g, ' ').trim().slice(0, 120);
     if (!merchantName) continue;
 
     const isPaymentNotice = CREDIT_CARD_PAYMENT_PATTERNS.some((re) => re.test(merchantName));
-    const looksLikeSalary = /salary|payroll|出糧|薪金|interest\s+paid|利息|dividend|股息/i.test(
-      merchantName,
-    );
+    const looksLikeIncome =
+      /salary|payroll|出糧|薪金|interest\s+paid|利息|dividend|股息|fps\s+in|存入/i.test(
+        merchantName,
+      );
+    const looksLikeRefundWord = /\b(?:refund|cashback|rebate)\b|退款|退回|回贈/i.test(merchantName);
 
-    const txKind: 'expense' | 'income' | 'refund' = looksLikeSalary
-      ? 'income'
-      : isCr || isMinus
-        ? 'refund'
-        : 'expense';
+    let txKind: 'expense' | 'income' | 'refund' | 'transfer';
+    if (ctx.isSavingsContext) {
+      if (isDr || isMinus) {
+        txKind = 'expense';
+      } else if (looksLikeIncome || isCr) {
+        txKind = 'income';
+      } else {
+        txKind = 'expense';
+      }
+    } else {
+      txKind = looksLikeIncome
+        ? 'income'
+        : isCr || isMinus || looksLikeRefundWord
+          ? 'refund'
+          : 'expense';
+    }
 
     const cat =
       txKind === 'expense' || txKind === 'refund'
-        ? guessCategoryForStatementMerchant(merchantName, merchantRules, expenseAccounts)
-        : { id: null, name: null };
+        ? guessCategoryForStatementMerchant(
+            merchantName,
+            merchantRules,
+            expenseAccounts,
+            txKind,
+            learningMemory,
+          )
+        : {
+            id: null,
+            name: null,
+            canonicalMerchantName: null,
+            preferredTxKind: null,
+            counterAccountId: null,
+            learningMatched: false,
+          };
+
+    if (cat.canonicalMerchantName) {
+      merchantName = cat.canonicalMerchantName.slice(0, 120);
+    }
+    if (
+      cat.learningMatched &&
+      cat.preferredTxKind === 'transfer' &&
+      cat.counterAccountId &&
+      !isPaymentNotice
+    ) {
+      txKind = 'transfer';
+    }
 
     const fp = `${dateMatch.dateKey}|${amountCents}|${normalizeMerchantName(merchantName)}`;
     const isDuplicate =
       existingFingerprints.has(fp) ||
       (txKind === 'expense' && existingDateAmountKeys.has(`${dateMatch.dateKey}|${amountCents}`));
     const isGenericFpsTransfer =
-      !isPaymentNotice && !looksLikeSalary && detectGenericFpsTransfer(merchantName);
+      !isPaymentNotice && !looksLikeIncome && detectGenericFpsTransfer(merchantName);
 
     results.push({
       id: `pdf_${i}_${dateMatch.dateKey}_${amountCents}`,
@@ -582,9 +949,10 @@ export function parseHkBankStatementLines(
       merchantName,
       amountCents,
       txKind,
-      expenseAccountId: cat.id,
-      expenseAccountName: cat.name,
-      counterAccountId: null,
+      expenseAccountId: txKind === 'expense' || txKind === 'refund' ? cat.id : null,
+      expenseAccountName: txKind === 'expense' || txKind === 'refund' ? cat.name : null,
+      counterAccountId: cat.counterAccountId ?? null,
+      learningMatched: cat.learningMatched,
       isDuplicate,
       isPaymentNotice,
       isGenericFpsTransfer,

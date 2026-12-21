@@ -9,6 +9,7 @@ import {
   formatHkd,
   getHkBillingCycle,
   getHkDateParts,
+  learningFeedbackInputSchema,
   manualBatchTransactionsSchema,
   manualTransactionSchema,
   normalizeMerchantName,
@@ -34,6 +35,8 @@ import {
   type CreateSinkingFundInput,
   type JournalEntryDto,
   type JournalLineDto,
+  type LearningFeedbackInput,
+  type LocalLearningMemoryDto,
   type ManualBatchTransactionsInput,
   type ManualTransactionInput,
   type QuickTemplateDto,
@@ -52,6 +55,15 @@ import {
 } from '@ledgerflow/shared';
 import { deleteReceiptFromGoogleDrive } from '../google-drive';
 import { getInstallmentAmountCents } from '../installment-plans';
+import {
+  createEmptyLearningMemory,
+  deleteLearningRule,
+  normalizeLearningMemory,
+  pruneDeletedAccountFromLearningMemory,
+  recordLearningFeedbackInMemory,
+  resetLearningMemory,
+  toggleLearningRuleActive,
+} from '../learning-memory';
 import { computeLocalDashboardSummary } from './vault-analytics';
 import {
   buildEnvelopeDtos,
@@ -489,6 +501,18 @@ export async function localUpdateTransaction(
       lines,
     };
 
+    const prevMerchant = current.merchantName;
+    const prevKind = current.txKind;
+    const prevExpId = existingExpLine?.accountId ?? null;
+    const prevPayId =
+      current.txKind === 'transfer'
+        ? (current.lines.find((l) => l.side === 'credit')?.accountId ?? existingPayLine?.accountId ?? null)
+        : (existingPayLine?.accountId ?? null);
+    const prevCounterId =
+      current.txKind === 'transfer'
+        ? (current.lines.find((l) => l.side === 'debit')?.accountId ?? null)
+        : null;
+
     vault.entries[idx] = updated;
     if (options && options.warrantyMonths !== undefined) {
       applyWarrantyInVault(vault, updated.id, options.warrantyMonths, updated.occurredAt);
@@ -497,6 +521,42 @@ export async function localUpdateTransaction(
       const existingW = vault.warranties[updated.id]!;
       applyWarrantyInVault(vault, updated.id, existingW.months, updated.occurredAt);
     }
+
+    const nextExpId = updated.lines.find((l) => l.accountKind === 'expense')?.accountId ?? null;
+    const nextPayId =
+      nextKind === 'transfer'
+        ? (updated.lines.find((l) => l.side === 'credit')?.accountId ?? null)
+        : (updated.lines.find((l) => l.accountKind === 'asset' || l.accountKind === 'liability')?.accountId ?? null);
+    const nextCounterId =
+      nextKind === 'transfer'
+        ? (updated.lines.find((l) => l.side === 'debit')?.accountId ?? null)
+        : null;
+
+    const merchantChanged =
+      d.merchantName !== undefined && d.merchantName.trim() !== prevMerchant.trim();
+    const kindChanged = nextKind !== prevKind;
+    const expChanged =
+      (nextKind === 'expense' || nextKind === 'refund') && nextExpId !== prevExpId;
+    const payChanged = nextPayId !== prevPayId;
+    const counterChanged = nextKind === 'transfer' && nextCounterId !== prevCounterId;
+
+    if (merchantChanged || kindChanged || expChanged || payChanged || counterChanged) {
+      vault.learningMemory = recordLearningFeedbackInMemory(
+        vault.learningMemory,
+        {
+          rawMerchantName: prevMerchant,
+          correctedMerchantName: merchantChanged ? updated.merchantName : null,
+          txKind: nextKind,
+          accountId: nextPayId,
+          counterAccountId: nextCounterId,
+          expenseAccountId: nextExpId,
+          wasCorrected: true,
+          source: 'edit_entry',
+        },
+        vault.accounts,
+      );
+    }
+
     recomputeAllAccountBalances(vault);
     await saveVault(vault);
     return { entry: updated };
@@ -827,6 +887,9 @@ export async function localConfirmTransaction(
     const idx = vault.entries.findIndex((e) => e.id === id);
     if (idx < 0) throw new LocalEngineError('找不到指定的待確認交易', 404);
     const cur = vault.entries[idx]!;
+    const prevMerchant = cur.merchantName;
+    const prevKind = cur.txKind;
+    const prevExpLine = cur.lines.find((l) => l.accountKind === 'expense');
     let createdRuleKeyword: string | null = null;
 
     const payLine = cur.lines.find((l) => l.accountKind === 'asset' || l.accountKind === 'liability');
@@ -884,6 +947,40 @@ export async function localConfirmTransaction(
     }
     cur.status = 'confirmed';
     cur.isUserLocked = true;
+
+    const finalKind = cur.txKind === 'adjustment' ? 'expense' : cur.txKind;
+    const finalExpId = cur.lines.find((l) => l.accountKind === 'expense')?.accountId ?? null;
+    const finalCounterId =
+      finalKind === 'transfer'
+        ? (d.destinationAccountId ?? cur.lines.find((l) => l.side === 'debit')?.accountId ?? null)
+        : null;
+    const merchantCorrected =
+      Boolean(d.merchantName?.trim()) && d.merchantName!.trim() !== prevMerchant.trim();
+    const wasCorrected =
+      (d.action === 'transfer' && prevKind !== 'transfer') ||
+      merchantCorrected ||
+      Boolean(
+        d.expenseAccountId &&
+          prevExpLine &&
+          (prevExpLine.accountName === SYSTEM_UNCAT_NAME ||
+            d.expenseAccountId !== prevExpLine.accountId),
+      );
+
+    vault.learningMemory = recordLearningFeedbackInMemory(
+      vault.learningMemory,
+      {
+        rawMerchantName: prevMerchant,
+        correctedMerchantName: merchantCorrected ? cur.merchantName : null,
+        txKind: finalKind,
+        accountId: payAccountId || null,
+        counterAccountId: finalCounterId,
+        expenseAccountId: finalExpId,
+        wasCorrected,
+        source: 'review_queue',
+      },
+      vault.accounts,
+    );
+
     recomputeAllAccountBalances(vault);
     await saveVault(vault);
     return { entry: cur, createdRuleKeyword };
@@ -1059,6 +1156,7 @@ export async function localDeleteCategoryAccount(
     vault.accounts = vault.accounts.filter((a) => a.id !== id);
     vault.envelopes = vault.envelopes.filter((e) => e.expenseAccountId !== id);
     vault.merchantRules = vault.merchantRules.filter((r) => r.expenseAccountId !== id);
+    vault.learningMemory = pruneDeletedAccountFromLearningMemory(vault.learningMemory, id);
     await saveVault(vault);
     return { deleted: true, mode: 'hard_delete', usageCount: 0 };
   }
@@ -1111,6 +1209,12 @@ export async function localDeleteCategoryAccount(
   }
   vault.accounts = vault.accounts.filter((a) => a.id !== id);
   vault.envelopes = vault.envelopes.filter((e) => e.expenseAccountId !== id);
+  vault.learningMemory = pruneDeletedAccountFromLearningMemory(
+    vault.learningMemory,
+    id,
+    target.id,
+    target.name,
+  );
   recomputeAllAccountBalances(vault);
   await saveVault(vault);
   return { deleted: true, mode: 'reassigned', usageCount, reassignToAccountId: target.id };
@@ -1479,6 +1583,11 @@ export async function localUpdateSettings(
       }
       for (const r of vault.merchantRules) {
         if (r.expenseAccountId === cat.id) r.expenseAccountName = u.name;
+      }
+      if (vault.learningMemory) {
+        for (const lr of vault.learningMemory.merchantRules) {
+          if (lr.expenseAccountId === cat.id) lr.expenseAccountName = u.name;
+        }
       }
     }
     if (u.icon !== undefined) cat.icon = u.icon;
@@ -2394,5 +2503,69 @@ export async function localPostNextInstallment(planId: string): Promise<{
     recomputeAllAccountBalances(vault);
     await saveVault(vault);
     return { plan: { ...plan }, entry, installmentNumber: nextNumber, amountCents };
+  });
+}
+
+// --- R3: 本機持續學習記憶操作（全數經 runVaultTransaction 序列化） ---
+
+export async function localGetLearningMemory(): Promise<LocalLearningMemoryDto> {
+  const vault = await loadVault();
+  return vault.learningMemory
+    ? normalizeLearningMemory(vault.learningMemory)
+    : createEmptyLearningMemory();
+}
+
+export async function localRecordLearningFeedback(
+  input: LearningFeedbackInput,
+): Promise<LocalLearningMemoryDto> {
+  const parsed = learningFeedbackInputSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new LocalEngineError(parsed.error.issues[0]?.message ?? '學習回饋資料格式無效', 400);
+  }
+  return runVaultTransaction(async () => {
+    const vault = await loadVault();
+    const next = recordLearningFeedbackInMemory(
+      vault.learningMemory,
+      parsed.data,
+      vault.accounts,
+    );
+    vault.learningMemory = next;
+    await saveVault(vault);
+    return next;
+  });
+}
+
+export async function localToggleLearningRule(
+  ruleId: string,
+  isActive?: boolean,
+): Promise<LocalLearningMemoryDto> {
+  return runVaultTransaction(async () => {
+    const vault = await loadVault();
+    const next = toggleLearningRuleActive(vault.learningMemory, ruleId, isActive);
+    vault.learningMemory = next;
+    await saveVault(vault);
+    return next;
+  });
+}
+
+export async function localDeleteLearningRule(
+  ruleId: string,
+): Promise<LocalLearningMemoryDto> {
+  return runVaultTransaction(async () => {
+    const vault = await loadVault();
+    const next = deleteLearningRule(vault.learningMemory, ruleId);
+    vault.learningMemory = next;
+    await saveVault(vault);
+    return next;
+  });
+}
+
+export async function localResetLearningMemory(): Promise<LocalLearningMemoryDto> {
+  return runVaultTransaction(async () => {
+    const vault = await loadVault();
+    const next = resetLearningMemory();
+    vault.learningMemory = next;
+    await saveVault(vault);
+    return next;
   });
 }

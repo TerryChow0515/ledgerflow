@@ -1,0 +1,25 @@
+{
+  "id": "public_sroie_X51005719842",
+  "datasetClass": "receipt_photo",
+  "sourceType": "public_schema_mirror",
+  "sourceRef": "ICDAR-2019-SROIE",
+  "filePath": "generated/receipt_photos/public_sroie_X51005719842.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": null,
+  "expectedCurrency": "MYR",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-10",
+      "merchantName": "SHELL STATION TAMAN MOLEK",
+      "merchantAliases": [
+        "SHELL STATION TAMAN MOLEK"
+      ],
+      "amountCents": 8500,
+      "txKind": "expense",
+      "expectedCategoryName": "交通",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "ocrText": "SHELL STATION TAMAN MOLEK\n10/12/2026 19:05\nFUELRON 95 PUMP 04 85.00\nTOTAL PAID VISA 85.00"
+}

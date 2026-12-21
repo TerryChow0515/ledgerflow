@@ -607,3 +607,99 @@ export interface PushTestResultDto {
   removed: number;
   message: string;
 }
+
+// --- R3: Local Continual Learning & De-Identified Optional Sync ---
+export type LearningFeedbackSource =
+  | 'quick_entry'
+  | 'edit_entry'
+  | 'review_queue'
+  | 'pdf_import'
+  | 'gmail_import'
+  | 'csv_import'
+  | 'ocr_draft';
+
+export interface MerchantLearningRuleDto {
+  id: string;
+  normalizedPattern: string;
+  displayPattern: string;
+  canonicalMerchantName: string | null;
+  expenseAccountId: string | null;
+  expenseAccountName: string | null;
+  preferredAccountId: string | null;
+  preferredTxKind: 'expense' | 'income' | 'refund' | 'transfer' | null;
+  counterAccountId: string | null;
+  confidenceScore: number;
+  confirmCount: number;
+  correctionCount: number;
+  isActive: boolean;
+  lastSource: LearningFeedbackSource;
+  createdAt: string;
+  updatedAt: string;
+  lastUsedAt: string;
+}
+
+export interface BankTemplateHintDto {
+  id: string;
+  bankHint: string;
+  accountId: string;
+  preferredFpsTargetAccountId: string | null;
+  hitCount: number;
+  updatedAt: string;
+}
+
+export interface LocalLearningMemoryDto {
+  version: 1;
+  merchantRules: MerchantLearningRuleDto[];
+  bankHints: BankTemplateHintDto[];
+  totalFeedbackEvents: number;
+  updatedAt: string;
+}
+
+export interface LearningFeedbackInput {
+  rawMerchantName: string;
+  correctedMerchantName?: string | null;
+  txKind: 'expense' | 'income' | 'refund' | 'transfer';
+  accountId?: string | null;
+  counterAccountId?: string | null;
+  expenseAccountId?: string | null;
+  bankHint?: string | null;
+  wasCorrected: boolean;
+  source: LearningFeedbackSource;
+}
+
+export interface DeidentifiedLearningRuleDto {
+  normalizedPattern: string;
+  canonicalMerchantName: string | null;
+  expenseCategoryName: string | null;
+  preferredAccountSubType: AccountSubType | null;
+  preferredTxKind: 'expense' | 'income' | 'refund' | 'transfer' | null;
+  counterAccountSubType: AccountSubType | null;
+  confidenceScore: number;
+  confirmCount: number;
+  correctionCount: number;
+  lastSource: LearningFeedbackSource;
+  monthBucket: string; // 'YYYY-MM'
+}
+
+export interface DeidentifiedBankHintDto {
+  bankHint: string;
+  accountSubType: AccountSubType | null;
+  preferredFpsTargetSubType: AccountSubType | null;
+  hitCount: number;
+  monthBucket: string; // 'YYYY-MM'
+}
+
+export interface DeidentifiedLearningBatchDto {
+  schemaVersion: 1;
+  exportedMonth: string; // 'YYYY-MM'
+  rules: DeidentifiedLearningRuleDto[];
+  bankHints: DeidentifiedBankHintDto[];
+  filteredRuleCount: number;
+}
+
+export interface LearningSyncResult {
+  status: 'offline' | 'disabled' | 'error' | 'synced';
+  uploadedCount: number;
+  lastSyncedAt?: string | null;
+  message?: string;
+}

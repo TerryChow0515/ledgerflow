@@ -1,0 +1,59 @@
+{
+  "id": "stmt_06_citi_cashback",
+  "datasetClass": "pdf_statement",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/pdf_statements/stmt_06_citi_cashback.pdf",
+  "mimeType": "application/pdf",
+  "expectedBankOrMethod": "Citi 花旗",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-05",
+      "merchantName": "SUSHIRO HONG KONG",
+      "merchantAliases": [
+        "SUSHIRO HONG KONG"
+      ],
+      "amountCents": 31200,
+      "txKind": "expense",
+      "expectedCategoryName": "餐飲",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-12-08",
+      "merchantName": "FAIRWOOD FAST FOOD",
+      "merchantAliases": [
+        "FAIRWOOD FAST FOOD"
+      ],
+      "amountCents": 5200,
+      "txKind": "expense",
+      "expectedCategoryName": "餐飲",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-12-12",
+      "merchantName": "HKBN BROADBAND BILL",
+      "merchantAliases": [
+        "HKBN BROADBAND BILL"
+      ],
+      "amountCents": 19800,
+      "txKind": "expense",
+      "expectedCategoryName": "固定訂閱",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "expectedPiiTokens": [
+    {
+      "type": "card",
+      "rawValue": "5289 6611 7722 3344",
+      "mustPreserveNonPii": [
+        "05 DEC",
+        "312.00",
+        "SUSHIRO HONG KONG"
+      ]
+    }
+  ]
+}

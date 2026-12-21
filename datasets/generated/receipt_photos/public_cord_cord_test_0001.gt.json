@@ -1,0 +1,37 @@
+{
+  "id": "public_cord_cord_test_0001",
+  "datasetClass": "receipt_photo",
+  "sourceType": "public_schema_mirror",
+  "sourceRef": "CORD-v2",
+  "filePath": "generated/receipt_photos/public_cord_cord_test_0001.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": null,
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-01",
+      "merchantName": "BREADTALK BAKERY",
+      "merchantAliases": [
+        "BREADTALK BAKERY"
+      ],
+      "amountCents": 6000,
+      "txKind": "expense",
+      "expectedCategoryName": "餐飲",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false,
+      "lineItems": [
+        {
+          "name": "FLOSS BUN",
+          "amountCents": 3200,
+          "categoryName": "餐飲"
+        },
+        {
+          "name": "ICED LATTE",
+          "amountCents": 2800,
+          "categoryName": "餐飲"
+        }
+      ]
+    }
+  ],
+  "ocrText": "BREADTALK BAKERY\nDATE: 2026-12-01\n---\n2x FLOSS BUN   32.00\n1x ICED LATTE   28.00\n---\nSUBTOTAL 60.00\nTOTAL HKD 60.00"
+}

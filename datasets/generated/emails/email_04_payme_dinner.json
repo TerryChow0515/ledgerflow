@@ -1,0 +1,15 @@
+{
+  "id": "email_04_payme_dinner",
+  "from": "no-reply@payme.hsbc.com.hk",
+  "subject": "PayMe Payment Sent",
+  "bodyText": "Payee: CHAN TAI MAN\nAmount: HKD 185.50\nRemaining balance: HKD 1,240.50.",
+  "internalDateMs": 1796443200000,
+  "expected": {
+    "merchantName": "CHAN TAI MAN",
+    "amountCents": 18550,
+    "txKind": "expense",
+    "bankHint": "PayMe",
+    "category": "餐飲",
+    "isPaymentNotice": false
+  }
+}

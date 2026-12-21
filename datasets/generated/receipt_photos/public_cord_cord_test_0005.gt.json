@@ -1,0 +1,37 @@
+{
+  "id": "public_cord_cord_test_0005",
+  "datasetClass": "receipt_photo",
+  "sourceType": "public_schema_mirror",
+  "sourceRef": "CORD-v2",
+  "filePath": "generated/receipt_photos/public_cord_cord_test_0005.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": null,
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-11",
+      "merchantName": "MUJI CAFE & MEAL",
+      "merchantAliases": [
+        "MUJI CAFE & MEAL"
+      ],
+      "amountCents": 11800,
+      "txKind": "expense",
+      "expectedCategoryName": "餐飲",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false,
+      "lineItems": [
+        {
+          "name": "3 DELI SET",
+          "amountCents": 8800,
+          "categoryName": "餐飲"
+        },
+        {
+          "name": "HOJICHA PUDDING",
+          "amountCents": 3000,
+          "categoryName": "餐飲"
+        }
+      ]
+    }
+  ],
+  "ocrText": "MUJI CAFE & MEAL\nDATE: 2026-12-11\n---\n1x 3 DELI SET   88.00\n1x HOJICHA PUDDING   30.00\n---\nSUBTOTAL 118.00\nTOTAL HKD 118.00"
+}

@@ -1,0 +1,18 @@
+{
+  "id": "cord_test_0003",
+  "merchantName": "STARBUCKS COFFEE",
+  "dateKey": "2026-12-06",
+  "currency": "HKD",
+  "categoryName": "餐飲",
+  "ground_truth": "{\"gt_parse\":{\"menu\":[{\"nm\":\"GRANDE AMERICANO\",\"cnt\":\"1\",\"price\":\"39.00\"},{\"nm\":\"CROISSANT\",\"cnt\":\"1\",\"price\":\"26.00\"}],\"sub_total\":{\"subtotal_price\":\"65.00\"},\"total\":{\"total_price\":\"65.00\"}}}",
+  "ocrLines": [
+    "STARBUCKS COFFEE",
+    "DATE: 2026-12-06",
+    "---",
+    "1x GRANDE AMERICANO   39.00",
+    "1x CROISSANT   26.00",
+    "---",
+    "SUBTOTAL 65.00",
+    "TOTAL HKD 65.00"
+  ]
+}

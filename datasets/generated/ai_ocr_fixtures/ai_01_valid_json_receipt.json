@@ -1,0 +1,11 @@
+{
+  "id": "ai_01_valid_json_receipt",
+  "kind": "receipt_ocr",
+  "rawAiResponse": "{\"receiptType\":\"restaurant\",\"accountHint\":\"PayMe\",\"merchantName\":\"TAMJAI SAMGOR MIXIAN\",\"occurredAt\":\"2026-12-03T13:15:00+08:00\",\"originalCurrency\":\"HKD\",\"originalAmountCents\":6400,\"suggestedExpenseAccountId\":\"cat_food\",\"confidence\":\"high\"}",
+  "expected": {
+    "merchantName": "TAMJAI SAMGOR MIXIAN",
+    "amountCents": 6400,
+    "categoryName": "餐飲",
+    "currency": "HKD"
+  }
+}

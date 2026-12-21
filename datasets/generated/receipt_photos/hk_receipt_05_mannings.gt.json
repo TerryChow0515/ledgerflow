@@ -1,0 +1,38 @@
+{
+  "id": "hk_receipt_05_mannings",
+  "datasetClass": "receipt_photo",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/receipt_photos/hk_receipt_05_mannings.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": "AlipayHK",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-07",
+      "merchantName": "MANNINGS STORE #205",
+      "merchantAliases": [
+        "萬寧",
+        "MANNINGS"
+      ],
+      "amountCents": 16000,
+      "txKind": "expense",
+      "expectedCategoryName": "醫療保健",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false,
+      "lineItems": [
+        {
+          "name": "PANADOL EXTRA 24S",
+          "amountCents": 6200,
+          "categoryName": "醫療保健"
+        },
+        {
+          "name": "SUNSCREEN SPF50",
+          "amountCents": 9800,
+          "categoryName": "日常雜費"
+        }
+      ]
+    }
+  ],
+  "ocrText": "MANNINGS STORE #205\nDATE: 2026-12-07 15:40\nPANADOL EXTRA 24S 62.00\nSUNSCREEN SPF50 98.00\nTOTAL HK$ 160.00"
+}

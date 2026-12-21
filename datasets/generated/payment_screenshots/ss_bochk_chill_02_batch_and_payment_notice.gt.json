@@ -1,0 +1,51 @@
+{
+  "id": "ss_bochk_chill_02_batch_and_payment_notice",
+  "datasetClass": "payment_screenshot",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/payment_screenshots/ss_bochk_chill_02_batch_and_payment_notice.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": "中銀香港 BOC",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-11",
+      "merchantName": "KEETA FOOD HKG",
+      "merchantAliases": [
+        "##KEETA FOOD HKG",
+        "Keeta"
+      ],
+      "amountCents": 12665,
+      "txKind": "expense",
+      "expectedCategoryName": "餐飲",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-12-11",
+      "merchantName": "MCDONALD S HKG",
+      "merchantAliases": [
+        "##MCDONALD S HKG",
+        "麥當勞"
+      ],
+      "amountCents": 4850,
+      "txKind": "expense",
+      "expectedCategoryName": "餐飲",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-12-12",
+      "merchantName": "PAYMENT THANK YOU",
+      "merchantAliases": [
+        "PAYMENT THANK YOU"
+      ],
+      "amountCents": 250000,
+      "txKind": "refund",
+      "expectedCategoryName": null,
+      "isPaymentNotice": true,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "ocrText": "BOC Chill Card\n11 DEC 2026 ##KEETA FOOD HKG HKD 126.65\n11 DEC 2026 ##MCDONALD S HKG HKD 48.50\n12 DEC 2026 PAYMENT THANK YOU HKD 2500.00 CR"
+}

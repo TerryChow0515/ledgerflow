@@ -1,0 +1,25 @@
+{
+  "id": "public_sroie_X51005677328",
+  "datasetClass": "receipt_photo",
+  "sourceType": "public_schema_mirror",
+  "sourceRef": "ICDAR-2019-SROIE",
+  "filePath": "generated/receipt_photos/public_sroie_X51005677328.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": null,
+  "expectedCurrency": "MYR",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-08",
+      "merchantName": "GUARDIAN HEALTH AND BEAUTY",
+      "merchantAliases": [
+        "GUARDIAN HEALTH AND BEAUTY"
+      ],
+      "amountCents": 5890,
+      "txKind": "expense",
+      "expectedCategoryName": "醫療保健",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "ocrText": "GUARDIAN HEALTH AND BEAUTY\nLOT 2-15 SURIA KLCC\n08/12/2026 17:10\nVITAMIN C 1000MG 38.90\nSURGICAL MASK 20.00\nTOTAL 58.90"
+}

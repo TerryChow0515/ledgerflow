@@ -1,0 +1,18 @@
+{
+  "id": "cord_test_0005",
+  "merchantName": "MUJI CAFE & MEAL",
+  "dateKey": "2026-12-11",
+  "currency": "HKD",
+  "categoryName": "餐飲",
+  "ground_truth": "{\"gt_parse\":{\"menu\":[{\"nm\":\"3 DELI SET\",\"cnt\":\"1\",\"price\":\"88.00\"},{\"nm\":\"HOJICHA PUDDING\",\"cnt\":\"1\",\"price\":\"30.00\"}],\"sub_total\":{\"subtotal_price\":\"118.00\"},\"total\":{\"total_price\":\"118.00\"}}}",
+  "ocrLines": [
+    "MUJI CAFE & MEAL",
+    "DATE: 2026-12-11",
+    "---",
+    "1x 3 DELI SET   88.00",
+    "1x HOJICHA PUDDING   30.00",
+    "---",
+    "SUBTOTAL 118.00",
+    "TOTAL HKD 118.00"
+  ]
+}

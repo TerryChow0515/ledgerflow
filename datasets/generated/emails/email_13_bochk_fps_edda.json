@@ -1,0 +1,15 @@
+{
+  "id": "email_13_bochk_fps_edda",
+  "from": "alerts@bochk.com",
+  "subject": "中銀香港 FPS eDDA 扣帳通知",
+  "bodyText": "收款商戶：FPS ALIPAYHK EDDA\n金額：HKD 500.00",
+  "internalDateMs": 1796356800000,
+  "expected": {
+    "merchantName": "FPS ALIPAYHK EDDA",
+    "amountCents": 50000,
+    "txKind": "expense",
+    "bankHint": "中銀香港 BOC",
+    "isGenericFpsTransfer": true,
+    "isPaymentNotice": false
+  }
+}

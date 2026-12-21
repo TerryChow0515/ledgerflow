@@ -1,0 +1,70 @@
+{
+  "id": "stmt_03_bochk_chill",
+  "datasetClass": "pdf_statement",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/pdf_statements/stmt_03_bochk_chill.pdf",
+  "mimeType": "application/pdf",
+  "expectedBankOrMethod": "中銀香港 BOC",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-04",
+      "merchantName": "##KEETA FOOD HKG",
+      "merchantAliases": [
+        "Keeta",
+        "KEETA FOOD HKG"
+      ],
+      "amountCents": 12665,
+      "txKind": "expense",
+      "expectedCategoryName": "餐飲",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-12-07",
+      "merchantName": "##DON DON DONKI HKG",
+      "merchantAliases": [
+        "DONKI",
+        "DON DON DONKI HKG"
+      ],
+      "amountCents": 22800,
+      "txKind": "expense",
+      "expectedCategoryName": "日常雜費",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-12-12",
+      "merchantName": "PAYMENT THANK YOU",
+      "merchantAliases": [
+        "PAYMENT THANK YOU"
+      ],
+      "amountCents": 180000,
+      "txKind": "refund",
+      "expectedCategoryName": null,
+      "isPaymentNotice": true,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "expectedPiiTokens": [
+    {
+      "type": "card",
+      "rawValue": "4380 1122 5566 7788",
+      "mustPreserveNonPii": [
+        "04 DEC",
+        "126.65",
+        "KEETA FOOD HKG"
+      ]
+    },
+    {
+      "type": "hkid",
+      "rawValue": "C345678(9)",
+      "mustPreserveNonPii": [
+        "07 DEC",
+        "228.00",
+        "DON DON DONKI HKG"
+      ]
+    }
+  ]
+}

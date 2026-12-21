@@ -1,0 +1,9 @@
+{
+  "id": "ai_05_missing_ids_and_cn_category",
+  "kind": "receipt_ocr_batch",
+  "rawAiResponse": "[{\"merchantName\":\"翠華餐廳\",\"amountCents\":7000,\"categoryName\":\"餐飲\"},{\"merchantName\":\"港鐵\",\"amountCents\":1480,\"categoryName\":\"交通\"}]",
+  "expected": {
+    "batchCount": 2,
+    "fallbackUsed": true
+  }
+}

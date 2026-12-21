@@ -1,0 +1,16 @@
+{
+  "id": "pii_13_fps_id_digits",
+  "text": "FPS ID 85291234567 paid 2026-12-10 FAIRWOOD 52.00",
+  "spans": [
+    {
+      "type": "fps_id",
+      "raw": "85291234567",
+      "placeholder": "[ACCT]"
+    }
+  ],
+  "mustPreserveNonPii": [
+    "2026-12-10",
+    "FAIRWOOD",
+    "52.00"
+  ]
+}

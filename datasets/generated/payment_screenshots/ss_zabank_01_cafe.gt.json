@@ -1,0 +1,25 @@
+{
+  "id": "ss_zabank_01_cafe",
+  "datasetClass": "payment_screenshot",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/payment_screenshots/ss_zabank_01_cafe.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": "ZA Bank",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-13",
+      "merchantName": "CAFE DE CORAL CENTRAL",
+      "merchantAliases": [
+        "大家樂"
+      ],
+      "amountCents": 4900,
+      "txKind": "expense",
+      "expectedCategoryName": "餐飲",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "ocrText": "ZA Bank\n2026-12-13 11:20\nCAFE DE CORAL CENTRAL\nHKD 49.00"
+}

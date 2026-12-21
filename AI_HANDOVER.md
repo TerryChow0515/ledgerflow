@@ -1,12 +1,12 @@
 # 智帳通 LedgerFlow — 全新 AI 接管指南（Handover Guide）
 
-> **給接手的 AI 助手**：請在修改任何程式碼前先完整閱讀本文件。本專案已演進至 **v4.12**，為 **100% 零後端、零 Neon、零 Cloudflare** 的本機優先（Local-First）複式記帳 PWA 與 Capacitor iOS App。請以**簡潔香港繁體中文**與用戶溝通。
+> **給接手的 AI 助手**：請在修改任何程式碼前先完整閱讀本文件。本專案已演進至 **v5.0**，為 **100% 零後端、零 Neon、零 Cloudflare** 的本機優先（Local-First）複式記帳 PWA 與 Capacitor iOS App。請以**簡潔香港繁體中文**與用戶溝通。
 
 ---
 
 ## 1. 專案基本資料與現況
 
-- **專案名稱**：智帳通 LedgerFlow（當前版本：**v4.12**，iOS `MARKETING_VERSION = 4.12` / `CURRENT_PROJECT_VERSION = 22`）
+- **專案名稱**：智帳通 LedgerFlow（當前版本：**v5.0**，iOS `MARKETING_VERSION = 5.0` / `CURRENT_PROJECT_VERSION = 23`）
 - **唯一正式本機路徑**：`C:\Users\User\Desktop\ledgerflow`
 - **GitHub 倉庫**：`https://github.com/TerryChow0515/ledgerflow`（分支：`main`，Public）
 - **線上正式網址（GitHub Pages）**：`https://terrychow0515.github.io/ledgerflow/`

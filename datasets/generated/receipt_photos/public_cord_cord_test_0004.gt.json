@@ -1,0 +1,42 @@
+{
+  "id": "public_cord_cord_test_0004",
+  "datasetClass": "receipt_photo",
+  "sourceType": "public_schema_mirror",
+  "sourceRef": "CORD-v2",
+  "filePath": "generated/receipt_photos/public_cord_cord_test_0004.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": null,
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-09",
+      "merchantName": "GENKI SUSHI",
+      "merchantAliases": [
+        "GENKI SUSHI"
+      ],
+      "amountCents": 15180,
+      "txKind": "expense",
+      "expectedCategoryName": "餐飲",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false,
+      "lineItems": [
+        {
+          "name": "SALMON SASHIMI",
+          "amountCents": 7600,
+          "categoryName": "餐飲"
+        },
+        {
+          "name": "CHAWANMUSHI",
+          "amountCents": 2400,
+          "categoryName": "餐飲"
+        },
+        {
+          "name": "UDON SOUP",
+          "amountCents": 3800,
+          "categoryName": "餐飲"
+        }
+      ]
+    }
+  ],
+  "ocrText": "GENKI SUSHI\nDATE: 2026-12-09\n---\n2x SALMON SASHIMI   76.00\n1x CHAWANMUSHI   24.00\n1x UDON SOUP   38.00\n---\nSUBTOTAL 138.00\nSERVICE 13.80\nTOTAL HKD 151.80"
+}

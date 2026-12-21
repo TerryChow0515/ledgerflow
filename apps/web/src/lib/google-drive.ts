@@ -36,6 +36,7 @@ import {
   type E2eeCloudMeta,
 } from './drive-e2ee';
 import { isLocalDataUnlocked } from './local-crypto';
+import { mergeLearningMemory, normalizeLearningMemory } from './learning-memory';
 
 const GOOGLE_SCOPES = 'openid email profile https://www.googleapis.com/auth/drive.appdata';
 const GMAIL_READONLY_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
@@ -1262,6 +1263,10 @@ export function mergeDivergentVaults(
     installmentPlans: mergeById(
       primary.installmentPlans ?? [],
       secondary.installmentPlans ?? [],
+    ),
+    learningMemory: mergeLearningMemory(
+      normalizeLearningMemory(primary.learningMemory),
+      normalizeLearningMemory(secondary.learningMemory),
     ),
   };
 

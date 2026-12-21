@@ -1,0 +1,60 @@
+{
+  "id": "stmt_13_multicurrency_fx",
+  "datasetClass": "pdf_statement",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/pdf_statements/stmt_13_multicurrency_fx.pdf",
+  "mimeType": "application/pdf",
+  "expectedBankOrMethod": "HSBC 滙豐",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-06",
+      "merchantName": "OPENAI LLC USD 20.00",
+      "merchantAliases": [
+        "OPENAI LLC USD 20.00"
+      ],
+      "amountCents": 15640,
+      "txKind": "expense",
+      "expectedCategoryName": "娛樂購物",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-12-12",
+      "merchantName": "MATSUMOTO KIYOSHI JPY 3200",
+      "merchantAliases": [
+        "MATSUMOTO KIYOSHI JPY 3200"
+      ],
+      "amountCents": 16640,
+      "txKind": "expense",
+      "expectedCategoryName": "醫療保健",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-12-14",
+      "merchantName": "CATHAY PACIFIC HKG",
+      "merchantAliases": [
+        "CATHAY PACIFIC HKG"
+      ],
+      "amountCents": 328000,
+      "txKind": "expense",
+      "expectedCategoryName": "交通",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "expectedPiiTokens": [
+    {
+      "type": "card",
+      "rawValue": "4532 8810 2234 9901",
+      "mustPreserveNonPii": [
+        "06 DEC",
+        "156.40",
+        "12 DEC",
+        "166.40"
+      ]
+    }
+  ]
+}

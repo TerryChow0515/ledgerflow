@@ -1,0 +1,26 @@
+{
+  "id": "ss_payme_01_tamjai",
+  "datasetClass": "payment_screenshot",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/payment_screenshots/ss_payme_01_tamjai.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": "PayMe",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-03",
+      "merchantName": "TAMJAI SAMGOR MIXIAN",
+      "merchantAliases": [
+        "譚仔三哥",
+        "TAMJAI SAMGOR"
+      ],
+      "amountCents": 6400,
+      "txKind": "expense",
+      "expectedCategoryName": "餐飲",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "ocrText": "PayMe from HSBC\nDATE: 2026-12-03 13:18\nTO: TAMJAI SAMGOR MIXIAN\nAMOUNT HK$64.00\nSTATUS: PAID"
+}

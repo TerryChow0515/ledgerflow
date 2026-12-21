@@ -1,0 +1,16 @@
+{
+  "id": "pii_06_hsbc_account",
+  "text": "04/12 CLP POWER 542.60 from 123-456789-833",
+  "spans": [
+    {
+      "type": "account",
+      "raw": "123-456789-833",
+      "placeholder": "[ACCT]"
+    }
+  ],
+  "mustPreserveNonPii": [
+    "04/12",
+    "CLP POWER",
+    "542.60"
+  ]
+}

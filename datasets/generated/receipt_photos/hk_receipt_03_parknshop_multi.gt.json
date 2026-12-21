@@ -1,0 +1,48 @@
+{
+  "id": "hk_receipt_03_parknshop_multi",
+  "datasetClass": "receipt_photo",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/receipt_photos/hk_receipt_03_parknshop_multi.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": "HSBC 滙豐",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-04",
+      "merchantName": "PARKNSHOP (HK) LTD",
+      "merchantAliases": [
+        "百佳",
+        "PARKNSHOP"
+      ],
+      "amountCents": 19390,
+      "txKind": "expense",
+      "expectedCategoryName": "日常雜費",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false,
+      "lineItems": [
+        {
+          "name": "MEIJI FRESH MILK 946ML",
+          "amountCents": 2990,
+          "categoryName": "日常雜費"
+        },
+        {
+          "name": "JAPANESE RICE 5KG",
+          "amountCents": 11800,
+          "categoryName": "日常雜費"
+        },
+        {
+          "name": "TEMPO TISSUE 18 PACKS",
+          "amountCents": 4500,
+          "categoryName": "日常雜費"
+        },
+        {
+          "name": "BAG CHARGE",
+          "amountCents": 100,
+          "categoryName": "日常雜費"
+        }
+      ]
+    }
+  ],
+  "ocrText": "PARKNSHOP (HK) LTD\nDATE: 2026-12-04 18:50\nMEIJI FRESH MILK 946ML 29.90\nJAPANESE RICE 5KG 118.00\nTEMPO TISSUE 18 PACKS 45.00\nBAG CHARGE 1.00\nTOTAL HK$ 193.90"
+}

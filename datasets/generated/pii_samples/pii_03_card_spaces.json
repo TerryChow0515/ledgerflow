@@ -1,0 +1,16 @@
+{
+  "id": "pii_03_card_spaces",
+  "text": "Card 4532 8810 2234 9901 spent 438.90 at HKTVMALL on 06 DEC",
+  "spans": [
+    {
+      "type": "card",
+      "raw": "4532 8810 2234 9901",
+      "placeholder": "[CARD]"
+    }
+  ],
+  "mustPreserveNonPii": [
+    "438.90",
+    "HKTVMALL",
+    "06 DEC"
+  ]
+}

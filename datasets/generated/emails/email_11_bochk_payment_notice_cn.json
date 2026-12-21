@@ -1,0 +1,15 @@
+{
+  "id": "email_11_bochk_payment_notice_cn",
+  "from": "alerts@bochk.com",
+  "subject": "中銀信用卡自動轉帳還款通知",
+  "bodyText": "多謝付款：閣下已繳付卡數 HKD 1,800.00。",
+  "internalDateMs": 1797048000000,
+  "expected": {
+    "merchantName": "中銀信用卡自動轉帳還款通知",
+    "amountCents": 180000,
+    "txKind": "expense",
+    "bankHint": "中銀香港 BOC",
+    "category": null,
+    "isPaymentNotice": true
+  }
+}

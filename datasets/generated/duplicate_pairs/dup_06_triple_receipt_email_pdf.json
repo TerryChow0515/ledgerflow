@@ -1,0 +1,57 @@
+{
+  "id": "dup_06_triple_receipt_email_pdf",
+  "expectedDuplicate": true,
+  "entries": [
+    {
+      "id": "e1",
+      "txKind": "expense",
+      "merchantName": "PARKNSHOP (HK) LTD",
+      "amountCents": 19390,
+      "occurredAt": "2026-12-04T18:50:00+08:00",
+      "createdAt": "2026-12-04T18:50:00+08:00",
+      "receiptKey": "rcpt_pns",
+      "note": null,
+      "tags": [],
+      "lines": [
+        {
+          "accountId": "acc_hsbc",
+          "accountKind": "liability"
+        }
+      ]
+    },
+    {
+      "id": "e2",
+      "txKind": "expense",
+      "merchantName": "PARKNSHOP (HK) LTD",
+      "amountCents": 19390,
+      "occurredAt": "2026-12-04T18:52:00+08:00",
+      "createdAt": "2026-12-04T18:52:00+08:00",
+      "receiptKey": null,
+      "note": null,
+      "tags": [],
+      "lines": [
+        {
+          "accountId": "acc_hsbc",
+          "accountKind": "liability"
+        }
+      ]
+    },
+    {
+      "id": "e3",
+      "txKind": "expense",
+      "merchantName": "PARKNSHOP (HK) LTD",
+      "amountCents": 19390,
+      "occurredAt": "2026-12-06T12:00:00+08:00",
+      "createdAt": "2026-12-06T12:00:00+08:00",
+      "receiptKey": null,
+      "note": null,
+      "tags": [],
+      "lines": [
+        {
+          "accountId": "acc_hsbc",
+          "accountKind": "liability"
+        }
+      ]
+    }
+  ]
+}

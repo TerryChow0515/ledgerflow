@@ -1,0 +1,16 @@
+{
+  "id": "pii_11_header_address_drop",
+  "text": "Address: Flat A, 12/F, Tower 2, Taikoo Shing, Hong Kong\n05 DEC STARBUCKS 45.00",
+  "spans": [
+    {
+      "type": "address",
+      "raw": "Address: Flat A, 12/F, Tower 2, Taikoo Shing, Hong Kong",
+      "placeholder": "[DROPPED_HEADER]"
+    }
+  ],
+  "mustPreserveNonPii": [
+    "05 DEC",
+    "STARBUCKS",
+    "45.00"
+  ]
+}

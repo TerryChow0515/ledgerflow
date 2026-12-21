@@ -1,0 +1,26 @@
+{
+  "id": "ss_wechat_01_parknshop",
+  "datasetClass": "payment_screenshot",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/payment_screenshots/ss_wechat_01_parknshop.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": "WeChat Pay HK",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-08",
+      "merchantName": "PARKNSHOP SUPERMARKET",
+      "merchantAliases": [
+        "百佳",
+        "PARKNSHOP"
+      ],
+      "amountCents": 24680,
+      "txKind": "expense",
+      "expectedCategoryName": "日常雜費",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "ocrText": "WeChat Pay HK\nTIME: 2026-12-08 18:10\nMERCHANT: PARKNSHOP SUPERMARKET\nHK$246.80"
+}

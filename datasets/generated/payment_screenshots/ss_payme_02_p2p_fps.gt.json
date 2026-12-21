@@ -1,0 +1,25 @@
+{
+  "id": "ss_payme_02_p2p_fps",
+  "datasetClass": "payment_screenshot",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/payment_screenshots/ss_payme_02_p2p_fps.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": "PayMe",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-05",
+      "merchantName": "CHAN TAI MAN (FPS)",
+      "merchantAliases": [
+        "CHAN TAI MAN (FPS)"
+      ],
+      "amountCents": 18550,
+      "txKind": "expense",
+      "expectedCategoryName": "餐飲",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": true
+    }
+  ],
+  "ocrText": "PayMe FPS Transfer\nDATE: 2026-12-05 20:05\nTO: CHAN TAI MAN (FPS)\nAMOUNT HK$185.50"
+}

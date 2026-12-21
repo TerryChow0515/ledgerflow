@@ -1,0 +1,40 @@
+{
+  "id": "dup_03_hash_prefix_same_merchant_t1",
+  "expectedDuplicate": true,
+  "entries": [
+    {
+      "id": "e1",
+      "txKind": "expense",
+      "merchantName": "STARBUCKS COFFEE HKG",
+      "amountCents": 4500,
+      "occurredAt": "2026-12-05T09:10:00+08:00",
+      "createdAt": "2026-12-05T09:10:00+08:00",
+      "receiptKey": null,
+      "note": null,
+      "tags": [],
+      "lines": [
+        {
+          "accountId": "acc_boc",
+          "accountKind": "liability"
+        }
+      ]
+    },
+    {
+      "id": "e2",
+      "txKind": "expense",
+      "merchantName": "STARBUCKS COFFEE HKG",
+      "amountCents": 4500,
+      "occurredAt": "2026-12-06T12:00:00+08:00",
+      "createdAt": "2026-12-06T12:00:00+08:00",
+      "receiptKey": null,
+      "note": null,
+      "tags": [],
+      "lines": [
+        {
+          "accountId": "acc_hsbc",
+          "accountKind": "liability"
+        }
+      ]
+    }
+  ]
+}

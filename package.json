@@ -1,6 +1,6 @@
 {
   "name": "ledgerflow",
-  "version": "4.12.0",
+  "version": "5.0.0",
   "private": true,
   "description": "智帳通 LedgerFlow — 香港零伺服器本機優先複式記帳 PWA & iOS App",
   "workspaces": [
@@ -12,7 +12,10 @@
     "dev:web": "npm run dev --workspace=@ledgerflow/web",
     "build": "npm run build --workspace=@ledgerflow/shared && npm run build --workspace=@ledgerflow/web",
     "typecheck": "npm run typecheck --workspace=@ledgerflow/shared && npm run typecheck --workspace=@ledgerflow/web",
-    "test": "npm run test --workspace=@ledgerflow/web"
+    "test": "npm run test --workspace=@ledgerflow/web",
+    "dataset:fetch-public": "node scripts/dataset/fetch-public-datasets.mjs",
+    "dataset:generate": "node scripts/dataset/generate-hk-dataset.mjs",
+    "benchmark": "node scripts/benchmark/run-benchmark.mjs"
   },
   "devDependencies": {
     "typescript": "^5.8.2"

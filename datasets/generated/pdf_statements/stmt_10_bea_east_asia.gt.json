@@ -1,0 +1,59 @@
+{
+  "id": "stmt_10_bea_east_asia",
+  "datasetClass": "pdf_statement",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/pdf_statements/stmt_10_bea_east_asia.pdf",
+  "mimeType": "application/pdf",
+  "expectedBankOrMethod": "東亞銀行 BEA",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-03",
+      "merchantName": "WATSONS HONG KONG",
+      "merchantAliases": [
+        "WATSONS HONG KONG"
+      ],
+      "amountCents": 12900,
+      "txKind": "expense",
+      "expectedCategoryName": "日常雜費",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-12-09",
+      "merchantName": "KMB BUS FARE",
+      "merchantAliases": [
+        "KMB BUS FARE"
+      ],
+      "amountCents": 1280,
+      "txKind": "expense",
+      "expectedCategoryName": "交通",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-12-14",
+      "merchantName": "PPS PAYMENT RECEIVED",
+      "merchantAliases": [
+        "PPS PAYMENT RECEIVED"
+      ],
+      "amountCents": 60000,
+      "txKind": "refund",
+      "expectedCategoryName": null,
+      "isPaymentNotice": true,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "expectedPiiTokens": [
+    {
+      "type": "card",
+      "rawValue": "4510 3344 5566 7788",
+      "mustPreserveNonPii": [
+        "03/12",
+        "129.00",
+        "WATSONS HONG KONG"
+      ]
+    }
+  ]
+}

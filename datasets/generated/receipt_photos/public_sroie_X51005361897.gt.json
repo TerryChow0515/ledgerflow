@@ -1,0 +1,25 @@
+{
+  "id": "public_sroie_X51005361897",
+  "datasetClass": "receipt_photo",
+  "sourceType": "public_schema_mirror",
+  "sourceRef": "ICDAR-2019-SROIE",
+  "filePath": "generated/receipt_photos/public_sroie_X51005361897.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": null,
+  "expectedCurrency": "MYR",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-11-14",
+      "merchantName": "POPULAR BOOK CO (M) SDN BHD",
+      "merchantAliases": [
+        "POPULAR BOOK CO (M) SDN BHD"
+      ],
+      "amountCents": 4280,
+      "txKind": "expense",
+      "expectedCategoryName": "娛樂購物",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "ocrText": "POPULAR BOOK CO (M) SDN BHD\nLOT G12 GROUND FLOOR CITY SQUARE\nDATE 14/11/2026\nENGLISH WORKBOOK 24.90\nGEL PEN PACK 17.90\nTOTAL AMOUNT 42.80"
+}

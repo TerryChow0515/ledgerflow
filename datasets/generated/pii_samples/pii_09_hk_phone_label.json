@@ -1,0 +1,16 @@
+{
+  "id": "pii_09_hk_phone_label",
+  "text": "Tel: 6234 5678 10/12 NETFLIX 78.00",
+  "spans": [
+    {
+      "type": "phone",
+      "raw": "6234 5678",
+      "placeholder": "[PHONE]"
+    }
+  ],
+  "mustPreserveNonPii": [
+    "10/12",
+    "NETFLIX",
+    "78.00"
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "id": "hk_receipt_07_clp_bill",
+  "datasetClass": "receipt_photo",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/receipt_photos/hk_receipt_07_clp_bill.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": "FPS 轉數快",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-09",
+      "merchantName": "CLP POWER HONG KONG LTD",
+      "merchantAliases": [
+        "中電",
+        "CLP"
+      ],
+      "amountCents": 54260,
+      "txKind": "expense",
+      "expectedCategoryName": "固定訂閱",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "ocrText": "CLP POWER HONG KONG LTD\nBILL DATE: 2026-12-09\nTOTAL AMOUNT HK$ 542.60"
+}

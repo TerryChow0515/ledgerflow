@@ -1,0 +1,25 @@
+{
+  "id": "public_sroie_X51005230617",
+  "datasetClass": "receipt_photo",
+  "sourceType": "public_schema_mirror",
+  "sourceRef": "ICDAR-2019-SROIE",
+  "filePath": "generated/receipt_photos/public_sroie_X51005230617.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": null,
+  "expectedCurrency": "MYR",
+  "expectedTransactions": [
+    {
+      "dateKey": "2025-12-25",
+      "merchantName": "BOOK TA .K (TAMAN DAYA) SDN BHD",
+      "merchantAliases": [
+        "BOOK TA .K (TAMAN DAYA) SDN BHD"
+      ],
+      "amountCents": 900,
+      "txKind": "expense",
+      "expectedCategoryName": "日常雜費",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "ocrText": "BOOK TA .K (TAMAN DAYA) SDN BHD\nNO.53 55,57 & 59, JALAN SAGU 18\nTAMAN DAYA 81100 JOHOR BAHRU\nDATE: 25/12/2025 14:22\nSTATIONERY PEN & NOTEBOOK 9.00\nTOTAL INCL. GST 9.00"
+}

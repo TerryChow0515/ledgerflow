@@ -1,0 +1,15 @@
+{
+  "id": "email_10_hsbc_payment_notice",
+  "from": "hsbc@notification.hsbc.com.hk",
+  "subject": "HSBC Credit Card Payment - Thank You",
+  "bodyText": "We have received your Payment - Thank You of HKD 2,500.00 CR on 11 Dec 2026.",
+  "internalDateMs": 1796961600000,
+  "expected": {
+    "merchantName": "HSBC Credit Card Payment - Thank You",
+    "amountCents": 250000,
+    "txKind": "refund",
+    "bankHint": "HSBC 滙豐",
+    "category": null,
+    "isPaymentNotice": true
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "id": "public_cord_cord_test_0006",
+  "datasetClass": "receipt_photo",
+  "sourceType": "public_schema_mirror",
+  "sourceRef": "CORD-v2",
+  "filePath": "generated/receipt_photos/public_cord_cord_test_0006.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": null,
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-13",
+      "merchantName": "PACIFIC COFFEE",
+      "merchantAliases": [
+        "PACIFIC COFFEE"
+      ],
+      "amountCents": 6800,
+      "txKind": "expense",
+      "expectedCategoryName": "餐飲",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false,
+      "lineItems": [
+        {
+          "name": "OAT MILK FLAT WHITE",
+          "amountCents": 4400,
+          "categoryName": "餐飲"
+        },
+        {
+          "name": "BLUEBERRY MUFFIN",
+          "amountCents": 2400,
+          "categoryName": "餐飲"
+        }
+      ]
+    }
+  ],
+  "ocrText": "PACIFIC COFFEE\nDATE: 2026-12-13\n---\n1x OAT MILK FLAT WHITE   44.00\n1x BLUEBERRY MUFFIN   24.00\n---\nSUBTOTAL 68.00\nTOTAL HKD 68.00"
+}

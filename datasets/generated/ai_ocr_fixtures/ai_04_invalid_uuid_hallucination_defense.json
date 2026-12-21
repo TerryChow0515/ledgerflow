@@ -1,0 +1,10 @@
+{
+  "id": "ai_04_invalid_uuid_hallucination_defense",
+  "kind": "statement_reparse",
+  "rawAiResponse": "{\"transactions\":[{\"date\":\"2026-12-05\",\"merchantName\":\"STARBUCKS HK\",\"amountCents\":4500,\"txKind\":\"expense\",\"suggestedExpenseAccountId\":\"hallucinated-uuid-9999\"},{\"date\":\"2026-12-06\",\"merchantName\":\"SALARY\",\"amountCents\":3200000,\"txKind\":\"income\",\"suggestedExpenseAccountId\":\"cat_food\"}]}",
+  "expected": {
+    "validRowCount": 2,
+    "firstSuggestedExpenseAccountId": null,
+    "secondSuggestedExpenseAccountId": null
+  }
+}

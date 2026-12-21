@@ -1,0 +1,10 @@
+{
+  "id": "pii_15_clean_tx_no_redaction",
+  "text": "14 DEC DON DON DONKI HKG 228.00",
+  "spans": [],
+  "mustPreserveNonPii": [
+    "14 DEC",
+    "DON DON DONKI HKG",
+    "228.00"
+  ]
+}

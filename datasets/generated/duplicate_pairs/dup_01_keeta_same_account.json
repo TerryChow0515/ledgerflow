@@ -1,0 +1,40 @@
+{
+  "id": "dup_01_keeta_same_account",
+  "expectedDuplicate": true,
+  "entries": [
+    {
+      "id": "e1",
+      "txKind": "expense",
+      "merchantName": "棋哥燒鵝 (寶文街)",
+      "amountCents": 12665,
+      "occurredAt": "2026-12-11T12:15:00+08:00",
+      "createdAt": "2026-12-11T12:15:00+08:00",
+      "receiptKey": "rcpt_1",
+      "note": null,
+      "tags": [],
+      "lines": [
+        {
+          "accountId": "acc_boc",
+          "accountKind": "liability"
+        }
+      ]
+    },
+    {
+      "id": "e2",
+      "txKind": "expense",
+      "merchantName": "Keeta",
+      "amountCents": 12665,
+      "occurredAt": "2026-12-11T12:18:00+08:00",
+      "createdAt": "2026-12-11T12:18:00+08:00",
+      "receiptKey": null,
+      "note": null,
+      "tags": [],
+      "lines": [
+        {
+          "accountId": "acc_boc",
+          "accountKind": "liability"
+        }
+      ]
+    }
+  ]
+}

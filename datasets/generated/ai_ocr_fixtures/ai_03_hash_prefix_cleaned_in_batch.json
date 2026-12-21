@@ -1,0 +1,10 @@
+{
+  "id": "ai_03_hash_prefix_cleaned_in_batch",
+  "kind": "receipt_ocr_batch",
+  "rawAiResponse": "{\"receiptType\":\"general\",\"accountHint\":\"BOC Chill\",\"merchantName\":\"##KEETA FOOD HKG\",\"originalCurrency\":\"HKD\",\"originalAmountCents\":12665,\"batchItems\":[{\"merchantName\":\"##KEETA FOOD HKG\",\"occurredAt\":\"2026-12-11T12:00:00+08:00\",\"amountCents\":12665,\"txKind\":\"expense\",\"suggestedExpenseAccountId\":\"cat_food\",\"isPaymentNotice\":false},{\"merchantName\":\"##MCDONALD S HKG\",\"occurredAt\":\"2026-12-11T18:00:00+08:00\",\"amountCents\":4850,\"txKind\":\"expense\",\"suggestedExpenseAccountId\":\"cat_food\",\"isPaymentNotice\":false},{\"merchantName\":\"PAYMENT THANK YOU\",\"occurredAt\":\"2026-12-12T12:00:00+08:00\",\"amountCents\":250000,\"txKind\":\"refund\",\"isPaymentNotice\":true}]}",
+  "expected": {
+    "primaryMerchantName": "KEETA FOOD HKG",
+    "batchCount": 3,
+    "paymentNoticeCount": 1
+  }
+}

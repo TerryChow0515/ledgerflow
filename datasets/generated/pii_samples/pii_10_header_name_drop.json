@@ -1,0 +1,16 @@
+{
+  "id": "pii_10_header_name_drop",
+  "text": "Account Holder: CHAN TAI MAN\n03 DEC TAMJAI 64.00",
+  "spans": [
+    {
+      "type": "name",
+      "raw": "Account Holder: CHAN TAI MAN",
+      "placeholder": "[DROPPED_HEADER]"
+    }
+  ],
+  "mustPreserveNonPii": [
+    "03 DEC",
+    "TAMJAI",
+    "64.00"
+  ]
+}

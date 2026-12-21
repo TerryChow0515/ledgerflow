@@ -1,0 +1,40 @@
+{
+  "id": "dup_05_cross_year_ocr_rescan",
+  "expectedDuplicate": true,
+  "entries": [
+    {
+      "id": "e1",
+      "txKind": "expense",
+      "merchantName": "TSUI WAH RESTAURANT",
+      "amountCents": 7000,
+      "occurredAt": "2026-12-02T12:35:00+08:00",
+      "createdAt": "2026-12-15T10:00:00+08:00",
+      "receiptKey": null,
+      "note": null,
+      "tags": [],
+      "lines": [
+        {
+          "accountId": "acc_oct",
+          "accountKind": "liability"
+        }
+      ]
+    },
+    {
+      "id": "e2",
+      "txKind": "expense",
+      "merchantName": "TSUI WAH RESTAURANT",
+      "amountCents": 7000,
+      "occurredAt": "2025-12-02T12:35:00+08:00",
+      "createdAt": "2026-12-15T10:15:00+08:00",
+      "receiptKey": null,
+      "note": null,
+      "tags": [],
+      "lines": [
+        {
+          "accountId": "acc_oct",
+          "accountKind": "liability"
+        }
+      ]
+    }
+  ]
+}

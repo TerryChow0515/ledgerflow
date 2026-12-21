@@ -1,0 +1,25 @@
+{
+  "id": "ss_hsbc_01_red_card",
+  "datasetClass": "payment_screenshot",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/payment_screenshots/ss_hsbc_01_red_card.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": "HSBC 滙豐",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-08",
+      "merchantName": "HKTVMALL ONLINE",
+      "merchantAliases": [
+        "HKTVmall"
+      ],
+      "amountCents": 43890,
+      "txKind": "expense",
+      "expectedCategoryName": "日常雜費",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "ocrText": "HSBC HK Red Card\n08 DEC 2026\nHKTVMALL ONLINE\nHKD 438.90"
+}

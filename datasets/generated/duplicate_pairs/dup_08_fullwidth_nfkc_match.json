@@ -1,0 +1,40 @@
+{
+  "id": "dup_08_fullwidth_nfkc_match",
+  "expectedDuplicate": true,
+  "entries": [
+    {
+      "id": "e1",
+      "txKind": "expense",
+      "merchantName": "7-ELEVEN",
+      "amountCents": 2250,
+      "occurredAt": "2026-12-07T08:25:00+08:00",
+      "createdAt": "2026-12-07T08:25:00+08:00",
+      "receiptKey": null,
+      "note": null,
+      "tags": [],
+      "lines": [
+        {
+          "accountId": "acc_alipay",
+          "accountKind": "liability"
+        }
+      ]
+    },
+    {
+      "id": "e2",
+      "txKind": "expense",
+      "merchantName": "７－ＥＬＥＶＥＮ",
+      "amountCents": 2250,
+      "occurredAt": "2026-12-07T12:00:00+08:00",
+      "createdAt": "2026-12-07T12:00:00+08:00",
+      "receiptKey": null,
+      "note": null,
+      "tags": [],
+      "lines": [
+        {
+          "accountId": "acc_mox",
+          "accountKind": "liability"
+        }
+      ]
+    }
+  ]
+}

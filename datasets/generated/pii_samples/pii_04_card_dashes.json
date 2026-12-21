@@ -1,0 +1,16 @@
+{
+  "id": "pii_04_card_dashes",
+  "text": "Card No: 5412-7700-3311-8822 02/12 PARKNSHOP 218.40",
+  "spans": [
+    {
+      "type": "card",
+      "raw": "5412-7700-3311-8822",
+      "placeholder": "[CARD]"
+    }
+  ],
+  "mustPreserveNonPii": [
+    "02/12",
+    "PARKNSHOP",
+    "218.40"
+  ]
+}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Check, Mail, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import { formatHkd, type AccountDto } from '@ledgerflow/shared';
 import { api } from '../lib/api';
@@ -37,6 +37,7 @@ export function GmailImportModal({
   const [committing, setCommitting] = useState(false);
   const [scannedEmails, setScannedEmails] = useState<number | null>(null);
   const [rows, setRows] = useState<ParsedGmailAlertRow[]>([]);
+  const initialRowsRef = useRef<Map<string, ParsedGmailAlertRow>>(new Map());
   const [targetAccountId, setTargetAccountId] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
 
@@ -55,6 +56,7 @@ export function GmailImportModal({
     try {
       const res = await scanGmailBankAlerts({ days });
       setScannedEmails(res.scannedEmails);
+      initialRowsRef.current = new Map(res.rows.map((r) => [r.id, { ...r }]));
       setRows(res.rows);
       const firstSuggested = res.rows.find((r) => r.suggestedAccountId)?.suggestedAccountId;
       if (firstSuggested) {
@@ -108,6 +110,37 @@ export function GmailImportModal({
             note: `Gmail 交易通知匯入${r.bankHint ? `（${r.bankHint}）` : ''}`,
           })),
         });
+      }
+
+      for (const r of selectedRows) {
+        const orig = initialRowsRef.current.get(r.id);
+        const rawMerchant = orig?.merchantName ?? r.merchantName;
+        const finalMerchant = r.merchantName.trim() || '銀行電郵交易';
+        const finalExpId =
+          r.txKind === 'expense' || r.txKind === 'refund'
+            ? (r.expenseAccountId ?? defaultExp)
+            : null;
+        const finalAccId = r.suggestedAccountId || targetAccountId;
+        const wasCorrected = Boolean(
+          orig &&
+            (orig.merchantName !== finalMerchant ||
+              orig.expenseAccountId !== finalExpId ||
+              orig.txKind !== r.txKind),
+        );
+        try {
+          await api.recordLearningFeedback({
+            rawMerchantName: rawMerchant,
+            correctedMerchantName: finalMerchant !== rawMerchant ? finalMerchant : null,
+            txKind: r.txKind,
+            accountId: finalAccId,
+            expenseAccountId: finalExpId,
+            bankHint: r.bankHint ?? null,
+            wasCorrected,
+            source: 'gmail_import',
+          });
+        } catch {
+          // ignore non-fatal learning error
+        }
       }
 
       triggerHaptic('success');
@@ -281,6 +314,11 @@ export function GmailImportModal({
 
                   <div className="flex flex-wrap items-center justify-between gap-1.5 pl-6">
                     <div className="flex flex-wrap items-center gap-1">
+                      {row.learningMatched && (
+                        <span className="rounded-md bg-[#5856D6]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]">
+                          已套用學習記憶
+                        </span>
+                      )}
                       {row.bankHint && (
                         <span className="lf-accent-soft rounded-md px-1.5 py-0.5 text-[10px] font-bold">
                           {row.bankHint}

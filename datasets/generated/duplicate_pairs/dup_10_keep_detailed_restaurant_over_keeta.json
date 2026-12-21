@@ -1,0 +1,41 @@
+{
+  "id": "dup_10_keep_detailed_restaurant_over_keeta",
+  "expectedDuplicate": true,
+  "recommendedKeepId": "e2",
+  "entries": [
+    {
+      "id": "e1",
+      "txKind": "expense",
+      "merchantName": "Keeta",
+      "amountCents": 9500,
+      "occurredAt": "2026-12-09T12:30:00+08:00",
+      "createdAt": "2026-12-09T12:30:00+08:00",
+      "receiptKey": null,
+      "note": null,
+      "tags": [],
+      "lines": [
+        {
+          "accountId": "acc_hsbc",
+          "accountKind": "liability"
+        }
+      ]
+    },
+    {
+      "id": "e2",
+      "txKind": "expense",
+      "merchantName": "棋哥燒鵝 (寶文街)",
+      "amountCents": 9500,
+      "occurredAt": "2026-12-09T12:35:00+08:00",
+      "createdAt": "2026-12-09T12:35:00+08:00",
+      "receiptKey": null,
+      "note": null,
+      "tags": [],
+      "lines": [
+        {
+          "accountId": "acc_hsbc",
+          "accountKind": "liability"
+        }
+      ]
+    }
+  ]
+}

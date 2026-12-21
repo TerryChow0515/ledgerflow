@@ -1,0 +1,68 @@
+{
+  "id": "stmt_02_hang_seng_mmpower",
+  "datasetClass": "pdf_statement",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/pdf_statements/stmt_02_hang_seng_mmpower.pdf",
+  "mimeType": "application/pdf",
+  "expectedBankOrMethod": "恒生銀行",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-02",
+      "merchantName": "PARKNSHOP SUPERSTORE",
+      "merchantAliases": [
+        "PARKNSHOP SUPERSTORE"
+      ],
+      "amountCents": 21840,
+      "txKind": "expense",
+      "expectedCategoryName": "日常雜費",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-12-05",
+      "merchantName": "STARBUCKS COFFEE HK",
+      "merchantAliases": [
+        "STARBUCKS COFFEE HK"
+      ],
+      "amountCents": 4500,
+      "txKind": "expense",
+      "expectedCategoryName": "餐飲",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-12-10",
+      "merchantName": "NETFLIX.COM SUBSCRIPTION",
+      "merchantAliases": [
+        "NETFLIX.COM SUBSCRIPTION"
+      ],
+      "amountCents": 7800,
+      "txKind": "expense",
+      "expectedCategoryName": "娛樂購物",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "expectedPiiTokens": [
+    {
+      "type": "card",
+      "rawValue": "5412 7700 3311 8822",
+      "mustPreserveNonPii": [
+        "02/12",
+        "218.40",
+        "PARKNSHOP SUPERSTORE"
+      ]
+    },
+    {
+      "type": "hkid",
+      "rawValue": "B234567(8)",
+      "mustPreserveNonPii": [
+        "05/12",
+        "45.00",
+        "STARBUCKS COFFEE HK"
+      ]
+    }
+  ]
+}

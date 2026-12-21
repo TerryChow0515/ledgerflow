@@ -1,0 +1,59 @@
+{
+  "id": "stmt_08_mox_bank",
+  "datasetClass": "pdf_statement",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/pdf_statements/stmt_08_mox_bank.pdf",
+  "mimeType": "application/pdf",
+  "expectedBankOrMethod": "Mox Bank",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-03",
+      "merchantName": "7-ELEVEN HONG KONG",
+      "merchantAliases": [
+        "7-ELEVEN HONG KONG"
+      ],
+      "amountCents": 2250,
+      "txKind": "expense",
+      "expectedCategoryName": "日常雜費",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-12-06",
+      "merchantName": "UBER TRIP HONG KONG",
+      "merchantAliases": [
+        "UBER TRIP HONG KONG"
+      ],
+      "amountCents": 9240,
+      "txKind": "expense",
+      "expectedCategoryName": "交通",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-12-11",
+      "merchantName": "APPLE.COM/BILL REFUND",
+      "merchantAliases": [
+        "APPLE.COM/BILL REFUND"
+      ],
+      "amountCents": 6800,
+      "txKind": "refund",
+      "expectedCategoryName": "娛樂購物",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "expectedPiiTokens": [
+    {
+      "type": "account",
+      "rawValue": "387-123456-001",
+      "mustPreserveNonPii": [
+        "2026-12-03",
+        "22.50",
+        "7-ELEVEN HONG KONG"
+      ]
+    }
+  ]
+}

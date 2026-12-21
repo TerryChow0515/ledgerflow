@@ -1,0 +1,18 @@
+{
+  "id": "cord_test_0006",
+  "merchantName": "PACIFIC COFFEE",
+  "dateKey": "2026-12-13",
+  "currency": "HKD",
+  "categoryName": "餐飲",
+  "ground_truth": "{\"gt_parse\":{\"menu\":[{\"nm\":\"OAT MILK FLAT WHITE\",\"cnt\":\"1\",\"price\":\"44.00\"},{\"nm\":\"BLUEBERRY MUFFIN\",\"cnt\":\"1\",\"price\":\"24.00\"}],\"sub_total\":{\"subtotal_price\":\"68.00\"},\"total\":{\"total_price\":\"68.00\"}}}",
+  "ocrLines": [
+    "PACIFIC COFFEE",
+    "DATE: 2026-12-13",
+    "---",
+    "1x OAT MILK FLAT WHITE   44.00",
+    "1x BLUEBERRY MUFFIN   24.00",
+    "---",
+    "SUBTOTAL 68.00",
+    "TOTAL HKD 68.00"
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "id": "ss_octopus_02_fairwood",
+  "datasetClass": "payment_screenshot",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/payment_screenshots/ss_octopus_02_fairwood.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": "八達通",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-10",
+      "merchantName": "FAIRWOOD FAST FOOD",
+      "merchantAliases": [
+        "大快活",
+        "FAIRWOOD"
+      ],
+      "amountCents": 5200,
+      "txKind": "expense",
+      "expectedCategoryName": "餐飲",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "ocrText": "Octopus Wallet\n2026-12-10 12:45\nMERCHANT: FAIRWOOD FAST FOOD\nAMOUNT HK$52.00"
+}

@@ -1,0 +1,80 @@
+{
+  "id": "stmt_04_bochk_savings_fps",
+  "datasetClass": "pdf_statement",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/pdf_statements/stmt_04_bochk_savings_fps.pdf",
+  "mimeType": "application/pdf",
+  "expectedBankOrMethod": "中銀香港 BOC",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-01",
+      "merchantName": "PAYROLL SALARY DEPOSIT",
+      "merchantAliases": [
+        "PAYROLL SALARY DEPOSIT"
+      ],
+      "amountCents": 3200000,
+      "txKind": "income",
+      "expectedCategoryName": null,
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-12-04",
+      "merchantName": "FPS ALIPAYHK EDDA TOPUP",
+      "merchantAliases": [
+        "FPS ALIPAYHK EDDA TOPUP"
+      ],
+      "amountCents": 50000,
+      "txKind": "expense",
+      "expectedCategoryName": "其他支出",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": true
+    },
+    {
+      "dateKey": "2026-12-08",
+      "merchantName": "CLP POWER AUTOPAY",
+      "merchantAliases": [
+        "CLP POWER AUTOPAY"
+      ],
+      "amountCents": 54260,
+      "txKind": "expense",
+      "expectedCategoryName": "固定訂閱",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-12-10",
+      "merchantName": "FPS PAYME WALLET TRANSFER",
+      "merchantAliases": [
+        "FPS PAYME WALLET TRANSFER"
+      ],
+      "amountCents": 30000,
+      "txKind": "expense",
+      "expectedCategoryName": "其他支出",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": true
+    }
+  ],
+  "expectedPiiTokens": [
+    {
+      "type": "account",
+      "rawValue": "012-875-1-012345-6",
+      "mustPreserveNonPii": [
+        "01/12",
+        "32000.00",
+        "PAYROLL SALARY DEPOSIT"
+      ]
+    },
+    {
+      "type": "email",
+      "rawValue": "wingho.c@example.hk",
+      "mustPreserveNonPii": [
+        "04/12",
+        "500.00",
+        "FPS ALIPAYHK EDDA TOPUP"
+      ]
+    }
+  ]
+}

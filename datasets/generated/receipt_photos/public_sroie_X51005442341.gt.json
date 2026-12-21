@@ -1,0 +1,25 @@
+{
+  "id": "public_sroie_X51005442341",
+  "datasetClass": "receipt_photo",
+  "sourceType": "public_schema_mirror",
+  "sourceRef": "ICDAR-2019-SROIE",
+  "filePath": "generated/receipt_photos/public_sroie_X51005442341.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": null,
+  "expectedCurrency": "MYR",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-03",
+      "merchantName": "KOPITIAM ORIENTAL SDN BHD",
+      "merchantAliases": [
+        "KOPITIAM ORIENTAL SDN BHD"
+      ],
+      "amountCents": 2650,
+      "txKind": "expense",
+      "expectedCategoryName": "餐飲",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "ocrText": "KOPITIAM ORIENTAL SDN BHD\nNO.18 JALAN TUN RAZAK\n03/12/2026 08:45 AM\nHAINAN COFFEE 5.50\nKAYA BUTTER TOAST 6.00\nCURRY LAKSA 15.00\nTOTAL 26.50"
+}

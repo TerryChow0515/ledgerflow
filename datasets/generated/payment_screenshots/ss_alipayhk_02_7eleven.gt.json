@@ -1,0 +1,26 @@
+{
+  "id": "ss_alipayhk_02_7eleven",
+  "datasetClass": "payment_screenshot",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/payment_screenshots/ss_alipayhk_02_7eleven.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": "AlipayHK",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-07",
+      "merchantName": "7-ELEVEN HONG KONG",
+      "merchantAliases": [
+        "7-Eleven",
+        "7-11"
+      ],
+      "amountCents": 2250,
+      "txKind": "expense",
+      "expectedCategoryName": "日常雜費",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "ocrText": "AlipayHK QR PAY\n2026-12-07 08:25\nMERCHANT: 7-ELEVEN HONG KONG\nPAID HKD 22.50"
+}

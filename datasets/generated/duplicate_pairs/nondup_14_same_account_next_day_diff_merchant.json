@@ -1,0 +1,40 @@
+{
+  "id": "nondup_14_same_account_next_day_diff_merchant",
+  "expectedDuplicate": false,
+  "entries": [
+    {
+      "id": "e1",
+      "txKind": "expense",
+      "merchantName": "FAIRWOOD",
+      "amountCents": 5200,
+      "occurredAt": "2026-12-10T12:30:00+08:00",
+      "createdAt": "2026-12-10T12:30:00+08:00",
+      "receiptKey": null,
+      "note": null,
+      "tags": [],
+      "lines": [
+        {
+          "accountId": "acc_oct",
+          "accountKind": "liability"
+        }
+      ]
+    },
+    {
+      "id": "e2",
+      "txKind": "expense",
+      "merchantName": "CAFE DE CORAL",
+      "amountCents": 5200,
+      "occurredAt": "2026-12-11T12:30:00+08:00",
+      "createdAt": "2026-12-11T12:30:00+08:00",
+      "receiptKey": null,
+      "note": null,
+      "tags": [],
+      "lines": [
+        {
+          "accountId": "acc_oct",
+          "accountKind": "liability"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "id": "email_17_no_amount_newsletter",
+  "from": "promo@hsbc.com.hk",
+  "subject": "HSBC Premier Dining Offer",
+  "bodyText": "Enjoy 15% off dining privileges this December in Hong Kong.",
+  "internalDateMs": 1797048000000,
+  "expected": null
+}

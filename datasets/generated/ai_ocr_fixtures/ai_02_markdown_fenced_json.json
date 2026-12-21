@@ -1,0 +1,11 @@
+{
+  "id": "ai_02_markdown_fenced_json",
+  "kind": "receipt_ocr",
+  "rawAiResponse": "```json\n{\"receiptType\":\"supermarket\",\"merchantName\":\"PARKNSHOP (HK) LTD\",\"occurredAt\":\"2026-12-04T18:50:00+08:00\",\"originalCurrency\":\"HKD\",\"originalAmountCents\":19390,\"suggestedExpenseAccountId\":\"cat_daily\"}\n```",
+  "expected": {
+    "merchantName": "PARKNSHOP (HK) LTD",
+    "amountCents": 19390,
+    "categoryName": "日常雜費",
+    "currency": "HKD"
+  }
+}

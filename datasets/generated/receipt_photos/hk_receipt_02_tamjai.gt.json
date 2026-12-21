@@ -1,0 +1,38 @@
+{
+  "id": "hk_receipt_02_tamjai",
+  "datasetClass": "receipt_photo",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/receipt_photos/hk_receipt_02_tamjai.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": "PayMe",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-03",
+      "merchantName": "TAMJAI SAMGOR MIXIAN",
+      "merchantAliases": [
+        "譚仔三哥",
+        "TAMJAI"
+      ],
+      "amountCents": 6400,
+      "txKind": "expense",
+      "expectedCategoryName": "餐飲",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false,
+      "lineItems": [
+        {
+          "name": "MIXIAN 2 TOPPINGS",
+          "amountCents": 4600,
+          "categoryName": "餐飲"
+        },
+        {
+          "name": "GARLIC PORK BELLY",
+          "amountCents": 1800,
+          "categoryName": "餐飲"
+        }
+      ]
+    }
+  ],
+  "ocrText": "TAMJAI SAMGOR MIXIAN\nDATE: 2026-12-03 13:15\n1x MIXIAN 2 TOPPINGS 46.00\n1x GARLIC PORK BELLY 18.00\nTOTAL HKD 64.00"
+}

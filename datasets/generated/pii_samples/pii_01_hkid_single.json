@@ -1,0 +1,16 @@
+{
+  "id": "pii_01_hkid_single",
+  "text": "HKID: A123456(7) 03 DEC TAMJAI 64.00",
+  "spans": [
+    {
+      "type": "hkid",
+      "raw": "A123456(7)",
+      "placeholder": "[HKID]"
+    }
+  ],
+  "mustPreserveNonPii": [
+    "03 DEC",
+    "TAMJAI",
+    "64.00"
+  ]
+}

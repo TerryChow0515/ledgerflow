@@ -1,0 +1,26 @@
+{
+  "id": "ss_mox_01_supermarket",
+  "datasetClass": "payment_screenshot",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/payment_screenshots/ss_mox_01_supermarket.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": "Mox Bank",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-11",
+      "merchantName": "WELLCOME SUPERSTORE",
+      "merchantAliases": [
+        "惠康",
+        "WELLCOME"
+      ],
+      "amountCents": 16430,
+      "txKind": "expense",
+      "expectedCategoryName": "日常雜費",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "ocrText": "Mox Bank\n11 DEC 2026 17:45\nWELLCOME SUPERSTORE\nHKD 164.30"
+}

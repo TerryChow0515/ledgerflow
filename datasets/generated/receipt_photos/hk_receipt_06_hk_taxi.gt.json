@@ -1,0 +1,26 @@
+{
+  "id": "hk_receipt_06_hk_taxi",
+  "datasetClass": "receipt_photo",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/receipt_photos/hk_receipt_06_hk_taxi.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": "現金",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-08",
+      "merchantName": "HONG KONG TAXI",
+      "merchantAliases": [
+        "的士",
+        "HK TAXI"
+      ],
+      "amountCents": 11450,
+      "txKind": "expense",
+      "expectedCategoryName": "交通",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "ocrText": "HONG KONG TAXI RECEIPT\nDATE: 2026-12-08 23:42\nTUNNEL FEE: 20.00\nTOTAL FARE HK$ 114.50"
+}

@@ -1,0 +1,42 @@
+{
+  "id": "hk_receipt_08_japan_jpy",
+  "datasetClass": "receipt_photo",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/receipt_photos/hk_receipt_08_japan_jpy.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": "HSBC 滙豐",
+  "expectedCurrency": "JPY",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-12",
+      "merchantName": "MATSUMOTO KIYOSHI SHINJUKU",
+      "merchantAliases": [
+        "松本清"
+      ],
+      "amountCents": 3200,
+      "txKind": "expense",
+      "expectedCategoryName": "醫療保健",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false,
+      "lineItems": [
+        {
+          "name": "VITAMIN DROPS",
+          "amountCents": 1280,
+          "categoryName": "醫療保健"
+        },
+        {
+          "name": "EYE MASK 12PCS",
+          "amountCents": 1100,
+          "categoryName": "日常雜費"
+        },
+        {
+          "name": "MATCHA SNACK",
+          "amountCents": 820,
+          "categoryName": "餐飲"
+        }
+      ]
+    }
+  ],
+  "ocrText": "MATSUMOTO KIYOSHI SHINJUKU\nDATE: 2026-12-12 16:20\nTOTAL JPY 3200"
+}

@@ -1,0 +1,16 @@
+{
+  "id": "pii_08_hk_mobile_852",
+  "text": "Call +852 9123 4567 re: 07 DEC MANNINGS 168.00",
+  "spans": [
+    {
+      "type": "phone",
+      "raw": "+852 9123 4567",
+      "placeholder": "[PHONE]"
+    }
+  ],
+  "mustPreserveNonPii": [
+    "07 DEC",
+    "MANNINGS",
+    "168.00"
+  ]
+}

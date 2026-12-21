@@ -1,0 +1,41 @@
+{
+  "id": "dup_09_keep_receipt_over_plain",
+  "expectedDuplicate": true,
+  "recommendedKeepId": "e1",
+  "entries": [
+    {
+      "id": "e1",
+      "txKind": "expense",
+      "merchantName": "KEETA",
+      "amountCents": 8800,
+      "occurredAt": "2026-12-08T19:00:00+08:00",
+      "createdAt": "2026-12-08T19:00:00+08:00",
+      "receiptKey": "rcpt_k",
+      "note": null,
+      "tags": [],
+      "lines": [
+        {
+          "accountId": "acc_boc",
+          "accountKind": "liability"
+        }
+      ]
+    },
+    {
+      "id": "e2",
+      "txKind": "expense",
+      "merchantName": "大家樂",
+      "amountCents": 8800,
+      "occurredAt": "2026-12-08T19:05:00+08:00",
+      "createdAt": "2026-12-08T19:05:00+08:00",
+      "receiptKey": null,
+      "note": null,
+      "tags": [],
+      "lines": [
+        {
+          "accountId": "acc_boc",
+          "accountKind": "liability"
+        }
+      ]
+    }
+  ]
+}

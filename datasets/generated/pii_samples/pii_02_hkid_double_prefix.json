@@ -1,0 +1,15 @@
+{
+  "id": "pii_02_hkid_double_prefix",
+  "text": "Identity Card: AB654321(A) 05/12/2026 HKD 128.00",
+  "spans": [
+    {
+      "type": "hkid",
+      "raw": "AB654321(A)",
+      "placeholder": "[HKID]"
+    }
+  ],
+  "mustPreserveNonPii": [
+    "05/12/2026",
+    "128.00"
+  ]
+}

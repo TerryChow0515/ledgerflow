@@ -1,0 +1,26 @@
+{
+  "id": "ss_bochk_chill_01_hash_prefix",
+  "datasetClass": "payment_screenshot",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/payment_screenshots/ss_bochk_chill_01_hash_prefix.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": "中銀香港 BOC",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-05",
+      "merchantName": "STARBUCKS COFFEE HKG",
+      "merchantAliases": [
+        "##STARBUCKS COFFEE HKG",
+        "星巴克"
+      ],
+      "amountCents": 4500,
+      "txKind": "expense",
+      "expectedCategoryName": "餐飲",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "ocrText": "BOC Chill Card\n05 DEC 2026\n##STARBUCKS COFFEE HKG\nHKD 45.00"
+}

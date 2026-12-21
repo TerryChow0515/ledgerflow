@@ -140,6 +140,20 @@ export function CsvImportModal({
           note: r.note,
         })),
       });
+      for (const r of selectedRows) {
+        try {
+          await api.recordLearningFeedback({
+            rawMerchantName: r.merchantName,
+            txKind: r.txKind,
+            accountId,
+            expenseAccountId: r.txKind === 'income' ? null : (r.expenseAccountId ?? null),
+            wasCorrected: false,
+            source: 'csv_import',
+          });
+        } catch {
+          // ignore non-fatal learning error
+        }
+      }
       onSuccess();
       onClose();
     } catch (err) {

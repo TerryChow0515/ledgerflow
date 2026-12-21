@@ -1297,6 +1297,105 @@ const restoreJournalLineItemSchema = z
 
 const DANGEROUS_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
+function hasDangerousOwnKeys(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  return Object.getOwnPropertyNames(value).some((k) => DANGEROUS_OBJECT_KEYS.has(k));
+}
+
+function guardDangerousObjectKeys<T extends z.ZodTypeAny>(schema: T) {
+  return z
+    .unknown()
+    .superRefine((val, ctx) => {
+      if (hasDangerousOwnKeys(val)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: '包含不合法的原型屬性鍵',
+        });
+      }
+    })
+    .pipe(schema);
+}
+
+const safeLearningIdSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .refine((k) => !DANGEROUS_OBJECT_KEYS.has(k), '包含不合法的原型屬性鍵');
+
+const safeLearningTextSchema = (maxLen: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(maxLen)
+    .refine((k) => !DANGEROUS_OBJECT_KEYS.has(k), '包含不合法的原型屬性鍵');
+
+export const learningFeedbackSourceSchema = z.enum([
+  'quick_entry',
+  'edit_entry',
+  'review_queue',
+  'pdf_import',
+  'gmail_import',
+  'csv_import',
+  'ocr_draft',
+]);
+
+export const merchantLearningRuleSchema = guardDangerousObjectKeys(
+  z.object({
+    id: safeLearningIdSchema,
+    normalizedPattern: safeLearningTextSchema(120),
+    displayPattern: safeLearningTextSchema(120),
+    canonicalMerchantName: safeLearningTextSchema(120).nullable().optional().default(null),
+    expenseAccountId: safeLearningIdSchema.nullable().optional().default(null),
+    expenseAccountName: safeLearningTextSchema(80).nullable().optional().default(null),
+    preferredAccountId: safeLearningIdSchema.nullable().optional().default(null),
+    preferredTxKind: z.enum(['expense', 'income', 'refund', 'transfer']).nullable().optional().default(null),
+    counterAccountId: safeLearningIdSchema.nullable().optional().default(null),
+    confidenceScore: z.number().int().min(0).max(100),
+    confirmCount: z.number().int().min(0).max(1_000_000),
+    correctionCount: z.number().int().min(0).max(1_000_000),
+    isActive: z.boolean().default(true),
+    lastSource: learningFeedbackSourceSchema.default('review_queue'),
+    createdAt: restoreTimestampSchema,
+    updatedAt: restoreTimestampSchema,
+    lastUsedAt: restoreTimestampSchema,
+  }),
+);
+
+export const bankTemplateHintSchema = guardDangerousObjectKeys(
+  z.object({
+    id: safeLearningIdSchema,
+    bankHint: safeLearningTextSchema(80),
+    accountId: safeLearningIdSchema,
+    preferredFpsTargetAccountId: safeLearningIdSchema.nullable().optional().default(null),
+    hitCount: z.number().int().min(0).max(1_000_000),
+    updatedAt: restoreTimestampSchema,
+  }),
+);
+
+export const localLearningMemorySchema = guardDangerousObjectKeys(
+  z.object({
+    version: z.literal(1),
+    merchantRules: z.array(merchantLearningRuleSchema).max(500, '學習規則最多 500 條').default([]),
+    bankHints: z.array(bankTemplateHintSchema).max(100, '銀行範本提示最多 100 條').default([]),
+    totalFeedbackEvents: z.number().int().min(0).max(10_000_000).default(0),
+    updatedAt: restoreTimestampSchema,
+  }),
+);
+
+export const learningFeedbackInputSchema = z.object({
+  rawMerchantName: z.string().trim().min(1, '商戶名稱不可為空').max(200),
+  correctedMerchantName: z.string().trim().max(120).nullable().optional(),
+  txKind: z.enum(['expense', 'income', 'refund', 'transfer']),
+  accountId: safeLearningIdSchema.nullable().optional(),
+  counterAccountId: safeLearningIdSchema.nullable().optional(),
+  expenseAccountId: safeLearningIdSchema.nullable().optional(),
+  bankHint: z.string().trim().max(80).nullable().optional(),
+  wasCorrected: z.boolean(),
+  source: learningFeedbackSourceSchema,
+});
+
 const safeCategoryRateKeySchema = z
   .string()
   .min(1)
@@ -1555,6 +1654,7 @@ export const jsonRestorePayloadSchema = z.object({
     )
     .max(200)
     .optional(),
+  learningMemory: localLearningMemorySchema.optional(),
 });
 
 export const pairDeviceSchema = z.object({

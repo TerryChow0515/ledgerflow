@@ -1,0 +1,60 @@
+{
+  "id": "stmt_12_dec_jan_year_rollover",
+  "datasetClass": "pdf_statement",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/pdf_statements/stmt_12_dec_jan_year_rollover.pdf",
+  "mimeType": "application/pdf",
+  "expectedBankOrMethod": "HSBC 滙豐",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2025-12-29",
+      "merchantName": "MCDONALD S HONG KONG",
+      "merchantAliases": [
+        "MCDONALD S HONG KONG"
+      ],
+      "amountCents": 4250,
+      "txKind": "expense",
+      "expectedCategoryName": "餐飲",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2025-12-31",
+      "merchantName": "GENKI SUSHI HONG KONG",
+      "merchantAliases": [
+        "GENKI SUSHI HONG KONG"
+      ],
+      "amountCents": 15180,
+      "txKind": "expense",
+      "expectedCategoryName": "餐飲",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-01-02",
+      "merchantName": "MTR AIRPORT EXPRESS",
+      "merchantAliases": [
+        "MTR AIRPORT EXPRESS"
+      ],
+      "amountCents": 11000,
+      "txKind": "expense",
+      "expectedCategoryName": "交通",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "expectedPiiTokens": [
+    {
+      "type": "card",
+      "rawValue": "4532 8810 2234 9901",
+      "mustPreserveNonPii": [
+        "29 DEC",
+        "42.50",
+        "02 JAN",
+        "110.00"
+      ]
+    }
+  ]
+}

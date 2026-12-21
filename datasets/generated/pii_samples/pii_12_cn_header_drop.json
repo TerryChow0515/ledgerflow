@@ -1,0 +1,21 @@
+{
+  "id": "pii_12_cn_header_drop",
+  "text": "客戶姓名：陳大文\n通訊地址：九龍旺角彌敦道100號\n2026-12-08 大家樂 49.00",
+  "spans": [
+    {
+      "type": "name",
+      "raw": "客戶姓名：陳大文",
+      "placeholder": "[DROPPED_HEADER]"
+    },
+    {
+      "type": "address",
+      "raw": "通訊地址：九龍旺角彌敦道100號",
+      "placeholder": "[DROPPED_HEADER]"
+    }
+  ],
+  "mustPreserveNonPii": [
+    "2026-12-08",
+    "大家樂",
+    "49.00"
+  ]
+}

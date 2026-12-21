@@ -1,0 +1,11 @@
+{
+  "id": "ai_06_jpy_fx_conversion",
+  "kind": "receipt_ocr",
+  "rawAiResponse": "{\"receiptType\":\"travel\",\"merchantName\":\"MATSUMOTO KIYOSHI SHINJUKU\",\"occurredAt\":\"2026-12-12T16:20:00+08:00\",\"originalCurrency\":\"JPY\",\"originalAmountCents\":3200,\"suggestedExpenseAccountId\":\"cat_health\"}",
+  "expected": {
+    "merchantName": "MATSUMOTO KIYOSHI SHINJUKU",
+    "originalCurrency": "JPY",
+    "originalAmountCents": 3200,
+    "categoryName": "醫療保健"
+  }
+}

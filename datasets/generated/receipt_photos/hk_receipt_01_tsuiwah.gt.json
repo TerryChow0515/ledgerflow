@@ -1,0 +1,38 @@
+{
+  "id": "hk_receipt_01_tsuiwah",
+  "datasetClass": "receipt_photo",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/receipt_photos/hk_receipt_01_tsuiwah.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": "八達通",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-02",
+      "merchantName": "TSUI WAH RESTAURANT",
+      "merchantAliases": [
+        "翠華餐廳",
+        "TSUI WAH"
+      ],
+      "amountCents": 7000,
+      "txKind": "expense",
+      "expectedCategoryName": "餐飲",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false,
+      "lineItems": [
+        {
+          "name": "SATAY BEEF NOODLES",
+          "amountCents": 4800,
+          "categoryName": "餐飲"
+        },
+        {
+          "name": "MILK TEA HOT",
+          "amountCents": 2200,
+          "categoryName": "餐飲"
+        }
+      ]
+    }
+  ],
+  "ocrText": "TSUI WAH RESTAURANT (CENTRAL)\nDATE: 2026-12-02 12:35\n1x SATAY BEEF NOODLES 48.00\n1x MILK TEA HOT 22.00\nTOTAL HK$ 70.00\nPAID BY OCTOPUS"
+}

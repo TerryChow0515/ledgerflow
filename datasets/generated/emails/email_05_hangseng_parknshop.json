@@ -1,0 +1,15 @@
+{
+  "id": "email_05_hangseng_parknshop",
+  "from": "ebanking@hangseng.com",
+  "subject": "恒生信用卡簽賬通知",
+  "bodyText": "閣下於 百佳超級市場 簽帳 HKD 218.40。",
+  "internalDateMs": 1796529600000,
+  "expected": {
+    "merchantName": "百佳超級市場",
+    "amountCents": 21840,
+    "txKind": "expense",
+    "bankHint": "恒生銀行",
+    "category": "日常雜費",
+    "isPaymentNotice": false
+  }
+}

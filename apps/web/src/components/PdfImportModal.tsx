@@ -74,6 +74,7 @@ export function PdfImportModal({
   const [rawLines, setRawLines] = useState<string[]>([]);
   const [targetAccountId, setTargetAccountId] = useState<string>('');
   const [rows, setRows] = useState<ParsedStatementRow[]>([]);
+  const initialRowsRef = useRef<Map<string, ParsedStatementRow>>(new Map());
   const [rowFilter, setRowFilter] = useState<'all' | 'uncat' | 'fps'>('all');
   const [fpsTargetWalletId, setFpsTargetWalletId] = useState<string>('');
   const [bulkCategoryId, setBulkCategoryId] = useState<string>('');
@@ -132,16 +133,22 @@ export function PdfImportModal({
       setBankHint(extracted.detectedBankHint);
       setRawLines(extracted.lines);
 
-      const suggestedAccId = matchAccountForBankHint(extracted.detectedBankHint, paymentAccounts);
+      const vault = await loadVault();
+      const suggestedAccId = matchAccountForBankHint(
+        extracted.detectedBankHint,
+        paymentAccounts,
+        vault.learningMemory,
+      );
       if (suggestedAccId) setTargetAccountId(suggestedAccId);
 
-      const vault = await loadVault();
       const parsed = parseHkBankStatementLines(extracted.lines, {
         existingEntries: vault.entries,
         merchantRules: vault.merchantRules,
         expenseAccounts: vault.accounts,
+        learningMemory: vault.learningMemory,
       });
 
+      initialRowsRef.current = new Map(parsed.map((r) => [r.id, { ...r }]));
       setRows(parsed);
       setRowFilter('all');
       if (parsed.length === 0) {
@@ -196,10 +203,10 @@ export function PdfImportModal({
     setError(null);
     setAiParsing(true);
     try {
-      const [vault, aiRows] = await Promise.all([
-        loadVault(),
-        parseBankStatementWithByokAi(rawLines),
-      ]);
+      const vault = await loadVault();
+      const aiRows = await parseBankStatementWithByokAi(rawLines, {
+        learningMemory: vault.learningMemory,
+      });
       const catById = new Map(vault.accounts.map((a) => [a.id, a]));
       const fallbackCat = visibleExpenseAccounts[0] ?? expenseAccounts[0] ?? null;
 
@@ -209,6 +216,13 @@ export function PdfImportModal({
             `${getHkDateKey(e.occurredAt)}|${e.amountCents}|${normalizeMerchantName(e.merchantName)}`,
         ),
       );
+      const existingDateAmountSet = new Set(
+        vault.entries
+          .filter((e) => e.txKind === 'expense')
+          .map((e) => `${getHkDateKey(e.occurredAt)}|${e.amountCents}`),
+      );
+      const paymentNoticeRe =
+        /payment\s*[-–]?\s*thank\s+you|autopay\s+payment|pps\s+payment|fps\s+payment\s+received|繳付卡數|自動轉帳還款|多謝付款|繳款多謝|信用卡還款/i;
 
       const mapped: ParsedStatementRow[] = aiRows.map((r, idx) => {
         const expId =
@@ -216,7 +230,10 @@ export function PdfImportModal({
             ? (r.suggestedExpenseAccountId ?? fallbackCat?.id ?? null)
             : null;
         const fp = `${r.date}|${r.amountCents}|${normalizeMerchantName(r.merchantName)}`;
-        const isDuplicate = existingSet.has(fp);
+        const isDuplicate =
+          existingSet.has(fp) ||
+          (r.txKind === 'expense' && existingDateAmountSet.has(`${r.date}|${r.amountCents}`));
+        const isPaymentNotice = paymentNoticeRe.test(r.merchantName);
         return {
           id: `ai_pdf_${idx}_${r.date}_${r.amountCents}`,
           dateKey: r.date,
@@ -228,13 +245,14 @@ export function PdfImportModal({
           expenseAccountName: expId ? (catById.get(expId)?.name ?? null) : null,
           counterAccountId: null,
           isDuplicate,
-          isPaymentNotice: false,
-          isGenericFpsTransfer: detectGenericFpsTransfer(r.merchantName),
-          selected: !isDuplicate,
+          isPaymentNotice,
+          isGenericFpsTransfer: !isPaymentNotice && detectGenericFpsTransfer(r.merchantName),
+          selected: !isDuplicate && !isPaymentNotice,
           rawLine: r.note ?? r.merchantName,
         };
       });
 
+      initialRowsRef.current = new Map(mapped.map((r) => [r.id, { ...r }]));
       setRows(mapped);
       setRowFilter('all');
       if (mapped.length === 0) {
@@ -379,6 +397,38 @@ export function PdfImportModal({
           note: `PDF 月結單匯入${bankHint ? `（${bankHint}）` : ''}`,
         })),
       });
+      for (const r of selectedRows) {
+        const orig = initialRowsRef.current.get(r.id);
+        const rawMerchant = orig?.merchantName ?? r.merchantName;
+        const finalMerchant = r.merchantName.trim() || '月結單消費';
+        const finalExpId =
+          r.txKind === 'expense' || r.txKind === 'refund'
+            ? (r.expenseAccountId ?? defaultExp)
+            : null;
+        const wasCorrected = Boolean(
+          orig &&
+            (orig.merchantName !== finalMerchant ||
+              orig.expenseAccountId !== finalExpId ||
+              orig.txKind !== r.txKind ||
+              (orig.counterAccountId ?? null) !== (r.counterAccountId ?? null)),
+        );
+        try {
+          await api.recordLearningFeedback({
+            rawMerchantName: rawMerchant,
+            correctedMerchantName: finalMerchant !== rawMerchant ? finalMerchant : null,
+            txKind: r.txKind,
+            accountId: targetAccountId,
+            counterAccountId: r.txKind === 'transfer' ? (r.counterAccountId ?? null) : null,
+            expenseAccountId: finalExpId,
+            bankHint: bankHint ?? null,
+            wasCorrected,
+            source: 'pdf_import',
+          });
+        } catch {
+          // ignore non-fatal learning error
+        }
+      }
+
       triggerHaptic('success');
       onSuccess();
       onClose();
@@ -835,6 +885,11 @@ export function PdfImportModal({
                               : '收入'}
                       </button>
 
+                      {row.learningMatched && (
+                        <span className="rounded-md bg-[#5856D6]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]">
+                          已套用學習記憶
+                        </span>
+                      )}
                       {row.isGenericFpsTransfer && row.txKind !== 'transfer' && (
                         <span className="rounded-md bg-[#FF9500]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#C93400] dark:text-[#FF9F0A]">
                           FPS

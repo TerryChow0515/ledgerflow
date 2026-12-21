@@ -1,0 +1,59 @@
+{
+  "id": "stmt_05_sc_simply_cash",
+  "datasetClass": "pdf_statement",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/pdf_statements/stmt_05_sc_simply_cash.pdf",
+  "mimeType": "application/pdf",
+  "expectedBankOrMethod": "渣打銀行",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-03",
+      "merchantName": "WELLCOME SUPERSTORE",
+      "merchantAliases": [
+        "WELLCOME SUPERSTORE"
+      ],
+      "amountCents": 16430,
+      "txKind": "expense",
+      "expectedCategoryName": "日常雜費",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-12-07",
+      "merchantName": "MANNINGS STORE 104",
+      "merchantAliases": [
+        "MANNINGS STORE 104"
+      ],
+      "amountCents": 16800,
+      "txKind": "expense",
+      "expectedCategoryName": "醫療保健",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-12-11",
+      "merchantName": "AUTOPAY PAYMENT",
+      "merchantAliases": [
+        "AUTOPAY PAYMENT"
+      ],
+      "amountCents": 95000,
+      "txKind": "refund",
+      "expectedCategoryName": null,
+      "isPaymentNotice": true,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "expectedPiiTokens": [
+    {
+      "type": "card",
+      "rawValue": "4111 2233 4455 6677",
+      "mustPreserveNonPii": [
+        "03 DEC",
+        "164.30",
+        "WELLCOME SUPERSTORE"
+      ]
+    }
+  ]
+}

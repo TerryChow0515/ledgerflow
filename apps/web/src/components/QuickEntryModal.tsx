@@ -172,6 +172,12 @@ export function QuickEntryModal({
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const [parsingOcr, setParsingOcr] = useState(false);
   const [ocrDraft, setOcrDraft] = useState<ReceiptOcrDraftDto | null>(null);
+  const appliedOcrBaselineRef = useRef<{
+    rawMerchantName: string;
+    expenseAccountId: string | null;
+    accountId: string | null;
+    bankHint: string | null;
+  } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const ocrFileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -752,6 +758,12 @@ export function QuickEntryModal({
       }
     }
 
+    appliedOcrBaselineRef.current = {
+      rawMerchantName: draft.merchantName,
+      expenseAccountId: draft.suggestedExpenseAccountId || null,
+      accountId: targetAccountId || null,
+      bankHint: draft.accountHint ?? null,
+    };
     setOcrDraft(null);
     showBriefToast('已將 AI 讀單結果套用至表單，請檢查後按完成');
   }
@@ -784,6 +796,24 @@ export function QuickEntryModal({
           note: item.note ?? '銀行截圖 AI 批次讀單',
         })),
       });
+      for (const item of items) {
+        try {
+          await api.recordLearningFeedback({
+            rawMerchantName: item.merchantName.trim() || '銀行截圖消費',
+            txKind: item.txKind,
+            accountId: targetAccountId,
+            expenseAccountId:
+              item.txKind === 'expense' || item.txKind === 'refund'
+                ? (item.suggestedExpenseAccountId || defaultExp)
+                : null,
+            bankHint: ocrDraft?.accountHint ?? null,
+            wasCorrected: false,
+            source: 'ocr_draft',
+          });
+        } catch {
+          // ignore non-fatal learning error
+        }
+      }
       saveLastAccountId(targetAccountId);
       triggerHaptic('success');
       onSuccess();
@@ -832,6 +862,20 @@ export function QuickEntryModal({
         clientDedupeKey: `qm_${nextUuid()}`,
         tags: normalizedTags.length > 0 ? normalizedTags : undefined,
       });
+
+      try {
+        await api.recordLearningFeedback({
+          rawMerchantName: draft.merchantName,
+          txKind: 'expense',
+          accountId: targetAccountId,
+          expenseAccountId: hasSplits ? null : draft.suggestedExpenseAccountId || null,
+          bankHint: draft.accountHint ?? null,
+          wasCorrected: false,
+          source: 'ocr_draft',
+        });
+      } catch {
+        // ignore non-fatal learning error
+      }
 
       saveLastAccountId(targetAccountId);
       onSuccess();
@@ -1277,6 +1321,36 @@ export function QuickEntryModal({
         onCreated?.(created.entry);
       }
       triggerHaptic('success');
+
+      const ocrBaseline = appliedOcrBaselineRef.current;
+      appliedOcrBaselineRef.current = null;
+      if (finalMerchant && (ocrBaseline || (txKind === 'expense' && !useSplits && expenseAccountId))) {
+        const rawMerchant = ocrBaseline?.rawMerchantName ?? finalMerchant;
+        const wasCorrected = Boolean(
+          ocrBaseline &&
+            (ocrBaseline.rawMerchantName !== finalMerchant ||
+              ocrBaseline.expenseAccountId !== (expenseAccountId || null) ||
+              ocrBaseline.accountId !== (accountId || null)),
+        );
+        try {
+          await api.recordLearningFeedback({
+            rawMerchantName: rawMerchant,
+            correctedMerchantName: finalMerchant !== rawMerchant ? finalMerchant : null,
+            txKind,
+            accountId,
+            counterAccountId: txKind === 'transfer' ? counterAccountId : null,
+            expenseAccountId:
+              !useSplits && (txKind === 'expense' || txKind === 'refund')
+                ? expenseAccountId
+                : null,
+            bankHint: ocrBaseline?.bankHint ?? null,
+            wasCorrected,
+            source: ocrBaseline ? 'ocr_draft' : 'quick_entry',
+          });
+        } catch {
+          // ignore non-fatal learning error
+        }
+      }
 
       if (txKind === 'expense') {
         saveLastAccountId(accountId);

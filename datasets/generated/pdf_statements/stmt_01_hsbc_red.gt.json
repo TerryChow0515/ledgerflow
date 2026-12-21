@@ -1,0 +1,97 @@
+{
+  "id": "stmt_01_hsbc_red",
+  "datasetClass": "pdf_statement",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/pdf_statements/stmt_01_hsbc_red.pdf",
+  "mimeType": "application/pdf",
+  "expectedBankOrMethod": "HSBC 滙豐",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-03",
+      "merchantName": "TAMJAI SAMGOR MIXIAN HKG",
+      "merchantAliases": [
+        "TAMJAI SAMGOR MIXIAN HKG"
+      ],
+      "amountCents": 6400,
+      "txKind": "expense",
+      "expectedCategoryName": "餐飲",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-12-06",
+      "merchantName": "HKTVMALL ONLINE HK",
+      "merchantAliases": [
+        "HKTVMALL ONLINE HK"
+      ],
+      "amountCents": 43890,
+      "txKind": "expense",
+      "expectedCategoryName": "日常雜費",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-12-09",
+      "merchantName": "MTR CORPORATION HK",
+      "merchantAliases": [
+        "MTR CORPORATION HK"
+      ],
+      "amountCents": 1650,
+      "txKind": "expense",
+      "expectedCategoryName": "交通",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-12-11",
+      "merchantName": "PAYMENT - THANK YOU",
+      "merchantAliases": [
+        "PAYMENT - THANK YOU"
+      ],
+      "amountCents": 120000,
+      "txKind": "refund",
+      "expectedCategoryName": null,
+      "isPaymentNotice": true,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "expectedPiiTokens": [
+    {
+      "type": "card",
+      "rawValue": "4532 8810 2234 9901",
+      "mustPreserveNonPii": [
+        "03 DEC",
+        "64.00",
+        "TAMJAI SAMGOR MIXIAN HKG"
+      ]
+    },
+    {
+      "type": "hkid",
+      "rawValue": "A123456(7)",
+      "mustPreserveNonPii": [
+        "06 DEC",
+        "438.90",
+        "HKTVMALL ONLINE HK"
+      ]
+    },
+    {
+      "type": "phone",
+      "rawValue": "+852 9123 4567",
+      "mustPreserveNonPii": [
+        "09 DEC",
+        "16.50",
+        "MTR CORPORATION HK"
+      ]
+    },
+    {
+      "type": "email",
+      "rawValue": "taiman.chan@example.hk",
+      "mustPreserveNonPii": [
+        "11 DEC",
+        "1200.00"
+      ]
+    }
+  ]
+}

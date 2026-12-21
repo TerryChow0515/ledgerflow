@@ -1,0 +1,15 @@
+{
+  "id": "email_07_citi_sushiro",
+  "from": "alerts@citibank.com.hk",
+  "subject": "Citi Cash Back Transaction",
+  "bodyText": "Merchant: SUSHIRO HONG KONG\nAmount: HKD 312.00",
+  "internalDateMs": 1796702400000,
+  "expected": {
+    "merchantName": "SUSHIRO HONG KONG",
+    "amountCents": 31200,
+    "txKind": "expense",
+    "bankHint": "Citi 花旗",
+    "category": "餐飲",
+    "isPaymentNotice": false
+  }
+}

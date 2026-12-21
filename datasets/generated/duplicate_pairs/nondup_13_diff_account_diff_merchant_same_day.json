@@ -1,0 +1,40 @@
+{
+  "id": "nondup_13_diff_account_diff_merchant_same_day",
+  "expectedDuplicate": false,
+  "entries": [
+    {
+      "id": "e1",
+      "txKind": "expense",
+      "merchantName": "MTR CENTRAL",
+      "amountCents": 1500,
+      "occurredAt": "2026-12-10T09:00:00+08:00",
+      "createdAt": "2026-12-10T09:00:00+08:00",
+      "receiptKey": null,
+      "note": null,
+      "tags": [],
+      "lines": [
+        {
+          "accountId": "acc_oct",
+          "accountKind": "liability"
+        }
+      ]
+    },
+    {
+      "id": "e2",
+      "txKind": "expense",
+      "merchantName": "7-ELEVEN",
+      "amountCents": 1500,
+      "occurredAt": "2026-12-10T18:00:00+08:00",
+      "createdAt": "2026-12-10T18:00:00+08:00",
+      "receiptKey": null,
+      "note": null,
+      "tags": [],
+      "lines": [
+        {
+          "accountId": "acc_cash",
+          "accountKind": "liability"
+        }
+      ]
+    }
+  ]
+}

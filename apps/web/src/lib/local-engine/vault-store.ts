@@ -5,12 +5,17 @@ import {
   type BudgetSettingsDto,
   type EnvelopeDto,
   type JournalEntryDto,
+  type LocalLearningMemoryDto,
   type MerchantRuleDto,
   type QuickTemplateDto,
   type RecurringRuleDto,
   type SinkingFundDto,
   type SinkingFundEventDto,
 } from '@ledgerflow/shared';
+import {
+  createEmptyLearningMemory,
+  normalizeLearningMemory,
+} from '../learning-memory';
 import {
   isLocalEncodingActive,
   isLocalEnvelope,
@@ -146,6 +151,7 @@ export interface LedgerVaultData {
   cardRewardRules?: Record<string, CreditCardRewardConfig>;
   assetMeta?: Record<string, AssetPortfolioMeta>;
   installmentPlans?: InstallmentPlanRecord[];
+  learningMemory?: LocalLearningMemoryDto;
 }
 
 export interface StoredReceiptRecord {
@@ -581,6 +587,7 @@ export function createStarterVault(now = new Date()): LedgerVaultData {
     dedupeKeys: {},
     trashedEntries: [],
     warranties: {},
+    learningMemory: createEmptyLearningMemory(now),
   };
 }
 
@@ -767,6 +774,7 @@ export async function loadVault(): Promise<LedgerVaultData> {
   if (stored) {
     if (!Array.isArray(stored.trashedEntries)) stored.trashedEntries = [];
     if (!stored.warranties || typeof stored.warranties !== 'object') stored.warranties = {};
+    stored.learningMemory = normalizeLearningMemory(stored.learningMemory);
     cachedVault = stored;
     return stored;
   }
@@ -789,6 +797,9 @@ export async function saveVault(
     updatedAt: bump ? new Date().toISOString() : vault.updatedAt,
     trashedEntries: vault.trashedEntries ?? [],
     warranties: vault.warranties ?? {},
+    learningMemory: vault.learningMemory
+      ? normalizeLearningMemory(vault.learningMemory)
+      : createEmptyLearningMemory(),
   };
   cachedVault = next;
   await writeVaultToStorage(ledgerId, next);

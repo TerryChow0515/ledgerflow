@@ -18,6 +18,10 @@ import {
   type OrphanReceiptCleanupResultDto,
 } from '@ledgerflow/shared';
 import { deleteReceiptFromGoogleDrive } from '../google-drive';
+import {
+  createEmptyLearningMemory,
+  normalizeLearningMemory,
+} from '../learning-memory';
 import { insertManualIntoVault, LocalEngineError } from './vault-core';
 import {
   canonicalizeIsoTimestamp,
@@ -159,6 +163,7 @@ export async function buildLocalExportFile(
             cardRewardRules: vault.cardRewardRules ?? {},
             assetMeta: vault.assetMeta ?? {},
             installmentPlans: vault.installmentPlans ?? [],
+            ...(vault.learningMemory ? { learningMemory: vault.learningMemory } : {}),
           }
         : {}),
     };
@@ -760,6 +765,9 @@ export async function localCommitJsonRestore(
         lastPostedCycle: p.lastPostedCycle ?? null,
         note: p.note ?? null,
       })),
+      learningMemory: d.learningMemory
+        ? normalizeLearningMemory(d.learningMemory, new Set(d.accounts.map((a) => a.id)))
+        : createEmptyLearningMemory(),
     };
 
     recomputeAllAccountBalances(nextVault);

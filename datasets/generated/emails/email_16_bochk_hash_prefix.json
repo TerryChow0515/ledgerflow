@@ -1,0 +1,15 @@
+{
+  "id": "email_16_bochk_hash_prefix",
+  "from": "alerts@bochk.com",
+  "subject": "BOC Chill Card Alert",
+  "bodyText": "Spent HKD 126.65 at ##KEETA FOOD HKG on 11 Dec 2026.",
+  "internalDateMs": 1796961600000,
+  "expected": {
+    "merchantName": "KEETA FOOD HKG",
+    "amountCents": 12665,
+    "txKind": "expense",
+    "bankHint": "中銀香港 BOC",
+    "category": "餐飲",
+    "isPaymentNotice": false
+  }
+}

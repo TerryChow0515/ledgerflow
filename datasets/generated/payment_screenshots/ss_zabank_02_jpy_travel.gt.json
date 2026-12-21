@@ -1,0 +1,25 @@
+{
+  "id": "ss_zabank_02_jpy_travel",
+  "datasetClass": "payment_screenshot",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/payment_screenshots/ss_zabank_02_jpy_travel.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": "ZA Bank",
+  "expectedCurrency": "JPY",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-14",
+      "merchantName": "DON QUIJOTE SHINJUKU",
+      "merchantAliases": [
+        "DON QUIJOTE SHINJUKU"
+      ],
+      "amountCents": 6800,
+      "txKind": "expense",
+      "expectedCategoryName": "娛樂購物",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "ocrText": "ZA Bank\n2026-12-14 16:05\nDON QUIJOTE SHINJUKU\nJPY 6800"
+}

@@ -1,11 +1,14 @@
 import { normalizeMerchantName } from '@ledgerflow/shared';
+import { lookupLearningSuggestion } from './learning-memory';
 import { toEpochMs, type LedgerVaultData } from './local-engine/vault-store';
 
 export interface MerchantHistorySuggestion {
   accountId: string | null;
   expenseAccountId: string | null;
   matchedCount: number;
-  source: 'rule' | 'history' | 'rule_and_history';
+  source: 'rule' | 'learning' | 'history' | 'rule_and_history' | 'learning_and_history';
+  learningMatched?: boolean;
+  canonicalMerchantName?: string | null;
 }
 
 function pickMostFrequent(ids: string[]): string | null {
@@ -28,10 +31,10 @@ function pickMostFrequent(ids: string[]): string | null {
 }
 
 /**
- * v4.5: 純本機歷史智能預選引擎：
- * 1) 優先套用用戶已建立之商戶規則決定分類；
- * 2) 掃描帳本中同商戶（精確正規化優先，其次包含匹配）最近最多 5 筆同類型交易，
- *    自動推斷用戶最常用的啟用中付款帳戶與支出分類，每次記帳少按 2 下。
+ * v4.5 + R3: 純本機歷史與持續學習智能預選引擎：
+ * 1) 優先套用用戶顯式建立之商戶規則（`vault.merchantRules`）；
+ * 2) 其次查詢本機持續學習記憶（`vault.learningMemory`）；
+ * 3) 再掃描帳本中同商戶最近最多 5 筆同類型交易統計常用付款帳戶與分類。
  */
 export function suggestFromMerchantHistory(
   merchantInput: string,
@@ -52,8 +55,13 @@ export function suggestFromMerchantHistory(
   const activeExpenseIds = new Set(
     vault.accounts.filter((a) => a.kind === 'expense' && a.isActive).map((a) => a.id),
   );
+  const validAllActiveIds = new Set<string>([
+    ...activePaymentIds,
+    ...activeExpenseIds,
+  ]);
+  const allowedPaySet = txKind === 'income' ? activeAssetIds : activePaymentIds;
 
-  // 1. 先查商戶規則（僅適用於 expense / refund）
+  // 1. 先查顯式商戶規則（僅適用於 expense / refund）
   let ruleExpenseId: string | null = null;
   if (txKind === 'expense' || txKind === 'refund') {
     const matchedRule = vault.merchantRules
@@ -69,7 +77,29 @@ export function suggestFromMerchantHistory(
     }
   }
 
-  // 2. 掃描近期歷史交易（精確匹配優先，其次前綴／包含匹配）
+  // 2. 查詢本機持續學習記憶
+  const learned = lookupLearningSuggestion(
+    vault.learningMemory,
+    merchantInput,
+    txKind,
+    validAllActiveIds,
+  );
+  const learnedExpenseId =
+    (txKind === 'expense' || txKind === 'refund') &&
+    learned?.expenseAccountId &&
+    activeExpenseIds.has(learned.expenseAccountId)
+      ? learned.expenseAccountId
+      : null;
+  const learnedAccountId =
+    learned?.preferredAccountId && allowedPaySet.has(learned.preferredAccountId)
+      ? learned.preferredAccountId
+      : null;
+  const learnedCanonicalName = learned?.canonicalMerchantName ?? null;
+  const learningMatched = Boolean(
+    learned && (learnedExpenseId || learnedAccountId || learnedCanonicalName),
+  );
+
+  // 3. 掃描近期歷史交易（精確匹配優先，其次前綴／包含匹配）
   const sameKindEntries = vault.entries
     .filter((e) => e.txKind === txKind && !e.isSplit)
     .slice()
@@ -88,7 +118,6 @@ export function suggestFromMerchantHistory(
   }
 
   const topMatches = (exactMatches.length > 0 ? exactMatches : fuzzyMatches).slice(0, 5);
-  const allowedPaySet = txKind === 'income' ? activeAssetIds : activePaymentIds;
 
   const payIds: string[] = [];
   const expIds: string[] = [];
@@ -96,28 +125,38 @@ export function suggestFromMerchantHistory(
     const payLine = e.lines.find((l) => allowedPaySet.has(l.accountId));
     if (payLine) payIds.push(payLine.accountId);
     if (txKind === 'expense' || txKind === 'refund') {
-      const expLine = e.lines.find((l) => l.accountKind === 'expense' && activeExpenseIds.has(l.accountId));
+      const expLine = e.lines.find(
+        (l) => l.accountKind === 'expense' && activeExpenseIds.has(l.accountId),
+      );
       if (expLine) expIds.push(expLine.accountId);
     }
   }
 
   const historyAccountId = pickMostFrequent(payIds);
   const historyExpenseId = pickMostFrequent(expIds);
-  const finalExpenseId = ruleExpenseId ?? historyExpenseId;
+  const finalAccountId = learnedAccountId ?? historyAccountId;
+  const finalExpenseId = ruleExpenseId ?? learnedExpenseId ?? historyExpenseId;
 
-  if (!historyAccountId && !finalExpenseId) return null;
+  if (!finalAccountId && !finalExpenseId && !learnedCanonicalName) return null;
 
+  const hasHistory = Boolean(historyAccountId || historyExpenseId);
   const source: MerchantHistorySuggestion['source'] =
-    ruleExpenseId && historyAccountId
+    ruleExpenseId && (hasHistory || learningMatched)
       ? 'rule_and_history'
       : ruleExpenseId
         ? 'rule'
-        : 'history';
+        : learningMatched && hasHistory
+          ? 'learning_and_history'
+          : learningMatched
+            ? 'learning'
+            : 'history';
 
   return {
-    accountId: historyAccountId,
+    accountId: finalAccountId,
     expenseAccountId: txKind === 'income' ? null : finalExpenseId,
     matchedCount: topMatches.length,
     source,
+    learningMatched,
+    canonicalMerchantName: learnedCanonicalName,
   };
 }

@@ -1,0 +1,18 @@
+{
+  "id": "cord_test_0002",
+  "merchantName": "YOSHINOYA RESTAURANT",
+  "dateKey": "2026-12-04",
+  "currency": "HKD",
+  "categoryName": "餐飲",
+  "ground_truth": "{\"gt_parse\":{\"menu\":[{\"nm\":\"BEEF BOWL REGULAR\",\"cnt\":\"1\",\"price\":\"46.00\"},{\"nm\":\"GREEN TEA\",\"cnt\":\"1\",\"price\":\"8.00\"}],\"sub_total\":{\"subtotal_price\":\"54.00\"},\"total\":{\"total_price\":\"54.00\"}}}",
+  "ocrLines": [
+    "YOSHINOYA RESTAURANT",
+    "DATE: 2026-12-04",
+    "---",
+    "1x BEEF BOWL REGULAR   46.00",
+    "1x GREEN TEA   8.00",
+    "---",
+    "SUBTOTAL 54.00",
+    "TOTAL HKD 54.00"
+  ]
+}

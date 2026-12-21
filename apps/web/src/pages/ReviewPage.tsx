@@ -1,12 +1,26 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowLeftRight, CheckCircle2, Sparkles } from 'lucide-react';
 import {
   formatHkDateTime,
   formatHkd,
   type AccountDto,
   type JournalEntryDto,
+  type LocalLearningMemoryDto,
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
+import {
+  lookupLearningSuggestion,
+  type LearningSuggestionMatch,
+} from '../lib/learning-memory';
+
+export function findLearningMatchForPendingEntry(
+  memory: LocalLearningMemoryDto | null | undefined,
+  entry: JournalEntryDto,
+  validAccountIds?: ReadonlySet<string>,
+): LearningSuggestionMatch | null {
+  if (!memory || entry.txKind === 'adjustment') return null;
+  return lookupLearningSuggestion(memory, entry.merchantName, entry.txKind, validAccountIds);
+}
 
 interface ReviewPageProps {
   pendingEntries: JournalEntryDto[];
@@ -32,6 +46,77 @@ export function ReviewPage({
   const [destAccount, setDestAccount] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [learningMemory, setLearningMemory] = useState<LocalLearningMemoryDto | null>(null);
+  const [learningNotice, setLearningNotice] = useState<string | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
+
+  const refreshLearningMemory = useCallback(async () => {
+    try {
+      const mem = await api.getLearningMemory();
+      setLearningMemory(mem);
+    } catch {
+      // 非阻斷性讀取，不影響審核隊列運作
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void api
+      .getLearningMemory()
+      .then((mem) => {
+        if (active) setLearningMemory(mem);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [pendingEntries.length]);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+      }
+    };
+  }, []);
+
+  function showLearningNotice(message: string) {
+    setLearningNotice(message);
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
+    noticeTimerRef.current = window.setTimeout(() => {
+      setLearningNotice(null);
+      noticeTimerRef.current = null;
+    }, 3800);
+  }
+
+  const validActiveAccountIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const acc of expenseAccounts) {
+      if (acc.isActive) ids.add(acc.id);
+    }
+    for (const acc of paymentAccounts) {
+      if (acc.isActive) ids.add(acc.id);
+    }
+    return ids;
+  }, [expenseAccounts, paymentAccounts]);
+
+  const learningMatchByEntryId = useMemo(() => {
+    const map = new Map<string, LearningSuggestionMatch>();
+    if (!learningMemory) return map;
+    for (const entry of pendingEntries) {
+      const match = findLearningMatchForPendingEntry(
+        learningMemory,
+        entry,
+        validActiveAccountIds,
+      );
+      if (match) {
+        map.set(entry.id, match);
+      }
+    }
+    return map;
+  }, [learningMemory, pendingEntries, validActiveAccountIds]);
 
   function resolveDefaultCategoryId(entry: JournalEntryDto): string {
     const existingExp = entry.lines.find(
@@ -39,6 +124,10 @@ export function ReviewPage({
     );
     if (existingExp && visibleCategories.some((c) => c.id === existingExp.accountId)) {
       return existingExp.accountId;
+    }
+    const learnedExpId = learningMatchByEntryId.get(entry.id)?.expenseAccountId;
+    if (learnedExpId && visibleCategories.some((c) => c.id === learnedExpId)) {
+      return learnedExpId;
     }
     return visibleCategories[0]?.id ?? '';
   }
@@ -56,6 +145,8 @@ export function ReviewPage({
         rememberRule: rememberRule[entry.id] ?? true,
         ruleKeyword: entry.merchantName,
       });
+      showLearningNotice(`已確認「${entry.merchantName}」並更新本機持續學習記憶`);
+      void refreshLearningMemory();
       onConfirmed();
     } catch (err) {
       setError(err instanceof Error ? err.message : '確認失敗');
@@ -69,7 +160,14 @@ export function ReviewPage({
       (l) => l.accountKind === 'asset' || l.accountKind === 'liability',
     );
     const candidates = paymentAccounts.filter((a) => a.id !== paymentLine?.accountId);
-    const destinationAccountId = destAccount[entry.id] ?? candidates[0]?.id;
+    const learnedMatch = learningMatchByEntryId.get(entry.id);
+    const learnedCounterId =
+      learnedMatch?.preferredTxKind === 'transfer' &&
+      learnedMatch.counterAccountId &&
+      candidates.some((a) => a.id === learnedMatch.counterAccountId)
+        ? learnedMatch.counterAccountId
+        : undefined;
+    const destinationAccountId = destAccount[entry.id] ?? learnedCounterId ?? candidates[0]?.id;
     if (!destinationAccountId) return;
 
     setBusyId(entry.id);
@@ -79,6 +177,8 @@ export function ReviewPage({
         action: 'transfer',
         destinationAccountId,
       });
+      showLearningNotice(`已將「${entry.merchantName}」轉為內部轉帳並更新學習記憶`);
+      void refreshLearningMemory();
       onConfirmed();
     } catch (err) {
       setError(err instanceof Error ? err.message : '轉換內部轉帳失敗');
@@ -118,6 +218,16 @@ export function ReviewPage({
         </div>
       )}
 
+      {learningNotice && (
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-2xl bg-[#007AFF]/10 px-3.5 py-2.5 text-xs font-medium text-[#007AFF] dark:bg-[#0A84FF]/16 dark:text-[#0A84FF]"
+        >
+          <Sparkles className="h-3.5 w-3.5 shrink-0" />
+          <span>{learningNotice}</span>
+        </div>
+      )}
+
       {pendingEntries.length === 0 ? (
         <div className="ios-card flex flex-col items-center justify-center border border-dashed border-black/[0.12] px-6 py-12 text-center dark:border-white/[0.14]">
           <CheckCircle2 className="h-10 w-10 text-[#34C759] dark:text-[#30D158]" />
@@ -134,13 +244,21 @@ export function ReviewPage({
             const paymentLine = entry.lines.find(
               (l) => l.accountKind === 'asset' || l.accountKind === 'liability',
             );
+            const learningMatch = learningMatchByEntryId.get(entry.id) ?? null;
             const isTransfer = Boolean(transferMode[entry.id]);
             const chosenCat = selectedCategory[entry.id] ?? resolveDefaultCategoryId(entry);
             const shouldRemember = rememberRule[entry.id] ?? true;
             const transferCandidates = paymentAccounts.filter(
               (a) => a.id !== paymentLine?.accountId,
             );
-            const chosenDest = destAccount[entry.id] ?? transferCandidates[0]?.id ?? '';
+            const learnedCounterId =
+              learningMatch?.preferredTxKind === 'transfer' &&
+              learningMatch.counterAccountId &&
+              transferCandidates.some((a) => a.id === learningMatch.counterAccountId)
+                ? learningMatch.counterAccountId
+                : undefined;
+            const chosenDest =
+              destAccount[entry.id] ?? learnedCounterId ?? transferCandidates[0]?.id ?? '';
             const isBusy = busyId === entry.id;
 
             return (
@@ -154,6 +272,26 @@ export function ReviewPage({
                       {entry.isRecurring && (
                         <span className="rounded-md bg-[#5856D6]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]">
                           固定帳單到期
+                        </span>
+                      )}
+                      {learningMatch && (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                            learningMatch.preferredTxKind === 'transfer'
+                              ? 'bg-[#5856D6]/12 text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]'
+                              : 'bg-[#007AFF]/12 text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#0A84FF]'
+                          }`}
+                        >
+                          <Sparkles className="h-2.5 w-2.5" />
+                          已匹配學習記憶
+                          {learningMatch.preferredTxKind === 'transfer'
+                            ? ' · 建議轉帳'
+                            : learningMatch.expenseAccountName
+                              ? ` · ${learningMatch.expenseAccountName}`
+                              : learningMatch.canonicalMerchantName
+                                ? ` · ${learningMatch.canonicalMerchantName}`
+                                : ''}
+                          （{learningMatch.confidenceScore}%）
                         </span>
                       )}
                     </div>

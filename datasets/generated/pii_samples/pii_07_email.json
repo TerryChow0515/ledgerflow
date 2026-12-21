@@ -1,0 +1,16 @@
+{
+  "id": "pii_07_email",
+  "text": "Send statement to taiman.chan@example.hk for 09 DEC MTR 16.50",
+  "spans": [
+    {
+      "type": "email",
+      "raw": "taiman.chan@example.hk",
+      "placeholder": "[EMAIL]"
+    }
+  ],
+  "mustPreserveNonPii": [
+    "09 DEC",
+    "MTR",
+    "16.50"
+  ]
+}

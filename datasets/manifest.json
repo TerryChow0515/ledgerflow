@@ -1,0 +1,1024 @@
+{
+  "schemaVersion": "1.0",
+  "seed": 20261215,
+  "prngCheck": 337916595,
+  "counts": {
+    "payment_screenshots": 18,
+    "pdf_statements": 13,
+    "receipt_photos": 21,
+    "receipt_photos_public": 12,
+    "receipt_photos_synthetic_hk": 9,
+    "emails": 17,
+    "pii_samples": 15,
+    "duplicate_pairs": 16,
+    "ai_ocr_fixtures": 6,
+    "totalPrimarySamples": 52,
+    "totalCompanionItems": 54
+  },
+  "samples": [
+    {
+      "id": "ss_payme_01_tamjai",
+      "datasetClass": "payment_screenshot",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/payment_screenshots/ss_payme_01_tamjai.png",
+      "gtPath": "generated/payment_screenshots/ss_payme_01_tamjai.gt.json",
+      "mimeType": "image/png",
+      "sha256": "befab55830ee3497b62016878aa73a8a49ea4773c81a6b9ea2f75179b31d8fb9",
+      "gtSha256": "b7de666cdbe36c82a1dd35e8d8f0eceb9aeaf17b2bf49528387c4d3536f65fec",
+      "bytes": 4001
+    },
+    {
+      "id": "ss_payme_02_p2p_fps",
+      "datasetClass": "payment_screenshot",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/payment_screenshots/ss_payme_02_p2p_fps.png",
+      "gtPath": "generated/payment_screenshots/ss_payme_02_p2p_fps.gt.json",
+      "mimeType": "image/png",
+      "sha256": "75f7873a7b5f33bb1927633f5a9a9e01f6132590be57025231c513dcaf0adafd",
+      "gtSha256": "fce1840913edfeb0d98d609a369e09dad81c2161cdf9a44747da4bed6ece8261",
+      "bytes": 3810
+    },
+    {
+      "id": "ss_alipayhk_01_keeta",
+      "datasetClass": "payment_screenshot",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/payment_screenshots/ss_alipayhk_01_keeta.png",
+      "gtPath": "generated/payment_screenshots/ss_alipayhk_01_keeta.gt.json",
+      "mimeType": "image/png",
+      "sha256": "8a2643500ad773fd34f54a7dc1e45f3b5777157900c948cce06c54b859a62b13",
+      "gtSha256": "38dfb8b5bc9d0d821693c77ef9a7aa2d956ff133d71bacd101d851faed3d5a80",
+      "bytes": 3824
+    },
+    {
+      "id": "ss_alipayhk_02_7eleven",
+      "datasetClass": "payment_screenshot",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/payment_screenshots/ss_alipayhk_02_7eleven.png",
+      "gtPath": "generated/payment_screenshots/ss_alipayhk_02_7eleven.gt.json",
+      "mimeType": "image/png",
+      "sha256": "f574f14dcc1bd347acb6bdfefa31f37f14c0790ccee743b614eae048b4f09add",
+      "gtSha256": "b27b394b0a1480f511e0041aa20ef77996d8a8a27aa52f1ad696c6aac58fa5ab",
+      "bytes": 3659
+    },
+    {
+      "id": "ss_wechat_01_parknshop",
+      "datasetClass": "payment_screenshot",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/payment_screenshots/ss_wechat_01_parknshop.png",
+      "gtPath": "generated/payment_screenshots/ss_wechat_01_parknshop.gt.json",
+      "mimeType": "image/png",
+      "sha256": "6d461bfaa80abb0e66c0344c623d7997b1d9084706e07a64553c3bafb8bf7a04",
+      "gtSha256": "ae11da7334dad1807f12ec8e98ed14e2b5c39c72f24428d8d274b4d6edc6597c",
+      "bytes": 3982
+    },
+    {
+      "id": "ss_wechat_02_sushiro",
+      "datasetClass": "payment_screenshot",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/payment_screenshots/ss_wechat_02_sushiro.png",
+      "gtPath": "generated/payment_screenshots/ss_wechat_02_sushiro.gt.json",
+      "mimeType": "image/png",
+      "sha256": "21f6ab0c23c14b358316e6eb034d0f3846ba165d5bdf065d5830d66a70eed0d9",
+      "gtSha256": "eaed450403970832a5061fecb2c6b532dd861afe26714141a44a9cc3189fe007",
+      "bytes": 3425
+    },
+    {
+      "id": "ss_octopus_01_mtr_topup",
+      "datasetClass": "payment_screenshot",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/payment_screenshots/ss_octopus_01_mtr_topup.png",
+      "gtPath": "generated/payment_screenshots/ss_octopus_01_mtr_topup.gt.json",
+      "mimeType": "image/png",
+      "sha256": "4f99f9f140f31a9fbf1b572a56b2fd7b0aae87ece73281c15fc32044799546c9",
+      "gtSha256": "e1badbfdae9b79f8c3c90a4440859da7888880d2097ab07689296f05367d9f05",
+      "bytes": 3599
+    },
+    {
+      "id": "ss_octopus_02_fairwood",
+      "datasetClass": "payment_screenshot",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/payment_screenshots/ss_octopus_02_fairwood.png",
+      "gtPath": "generated/payment_screenshots/ss_octopus_02_fairwood.gt.json",
+      "mimeType": "image/png",
+      "sha256": "23f34d734ad7f0c0dfa997548ddb4eefbf3393a29243fa85845d2cd403ff521c",
+      "gtSha256": "0c142259f417e264485869b9a74b7d4d8601840b09760ae289a649b19624f8d2",
+      "bytes": 3526
+    },
+    {
+      "id": "ss_fps_01_hkbn",
+      "datasetClass": "payment_screenshot",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/payment_screenshots/ss_fps_01_hkbn.png",
+      "gtPath": "generated/payment_screenshots/ss_fps_01_hkbn.gt.json",
+      "mimeType": "image/png",
+      "sha256": "bf811a2ccd961972de4a6f9b7e4520550ee9c96918593d4617938bede0c0cba9",
+      "gtSha256": "6961ed97f8f3bd8b904f544a79f2c7e22585dd1113fd60a269d0514fc9564038",
+      "bytes": 3903
+    },
+    {
+      "id": "ss_fps_02_edda_wallet",
+      "datasetClass": "payment_screenshot",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/payment_screenshots/ss_fps_02_edda_wallet.png",
+      "gtPath": "generated/payment_screenshots/ss_fps_02_edda_wallet.gt.json",
+      "mimeType": "image/png",
+      "sha256": "040b146e39893420831dccc0ce976b5b5474406916fd98487679d7e695d73c23",
+      "gtSha256": "b4ca4a3ea562b603f14f6f878b0ebddfde1c67b6b19866d93d36d13f49ea678c",
+      "bytes": 3457
+    },
+    {
+      "id": "ss_bochk_chill_01_hash_prefix",
+      "datasetClass": "payment_screenshot",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/payment_screenshots/ss_bochk_chill_01_hash_prefix.png",
+      "gtPath": "generated/payment_screenshots/ss_bochk_chill_01_hash_prefix.gt.json",
+      "mimeType": "image/png",
+      "sha256": "b731b67a66740f52a9fcf5d2edaf7ab6ea276631c67aa29084a529839a636382",
+      "gtSha256": "96b074c106e91c8f3a9313c2df982e36597c410cb3149a24a379b96c7cc4fa9e",
+      "bytes": 3403
+    },
+    {
+      "id": "ss_bochk_chill_02_batch_and_payment_notice",
+      "datasetClass": "payment_screenshot",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/payment_screenshots/ss_bochk_chill_02_batch_and_payment_notice.png",
+      "gtPath": "generated/payment_screenshots/ss_bochk_chill_02_batch_and_payment_notice.gt.json",
+      "mimeType": "image/png",
+      "sha256": "712c62ec8d479cfec3bf7edfd658a6aef301fb948ed9b78bad1e7f3bf510233f",
+      "gtSha256": "4b0b0183dddd6ac75a2026416ecb1bae7ba6b2bf80f7dbc19874ccaffad9d58b",
+      "bytes": 4524
+    },
+    {
+      "id": "ss_hsbc_01_red_card",
+      "datasetClass": "payment_screenshot",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/payment_screenshots/ss_hsbc_01_red_card.png",
+      "gtPath": "generated/payment_screenshots/ss_hsbc_01_red_card.gt.json",
+      "mimeType": "image/png",
+      "sha256": "15d5c739ae0063185e6832820ef2f1de73c2ad557a1dc58056f64b9ffa74cf42",
+      "gtSha256": "0d201a159b3a0aa6062e99e4658273d900d5a619e255e9adf97ff3579d8cc968",
+      "bytes": 3653
+    },
+    {
+      "id": "ss_hsbc_02_everymile_batch",
+      "datasetClass": "payment_screenshot",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/payment_screenshots/ss_hsbc_02_everymile_batch.png",
+      "gtPath": "generated/payment_screenshots/ss_hsbc_02_everymile_batch.gt.json",
+      "mimeType": "image/png",
+      "sha256": "d9543266ed830084c236c0c2265e58c7e4128b7c84f5a375153eaa6e925347ae",
+      "gtSha256": "2230c3d86546e41661074666cb1c858ff3460a10ca74b6cffa73d9df3bc6dffc",
+      "bytes": 3771
+    },
+    {
+      "id": "ss_mox_01_supermarket",
+      "datasetClass": "payment_screenshot",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/payment_screenshots/ss_mox_01_supermarket.png",
+      "gtPath": "generated/payment_screenshots/ss_mox_01_supermarket.gt.json",
+      "mimeType": "image/png",
+      "sha256": "4e47d782c176a7c100ab371cd28ac9326cf8e72197305b774abca89c3ee28fe9",
+      "gtSha256": "a5ebac05d42eedf137bfbfc98e742f5a79553e99a4c9ad280d65f764245fb202",
+      "bytes": 3717
+    },
+    {
+      "id": "ss_mox_02_refund",
+      "datasetClass": "payment_screenshot",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/payment_screenshots/ss_mox_02_refund.png",
+      "gtPath": "generated/payment_screenshots/ss_mox_02_refund.gt.json",
+      "mimeType": "image/png",
+      "sha256": "9d68862d6d2f1c6fd90aa25b9ca7fd69bee5c44153cdc554ec0aacadd279eaab",
+      "gtSha256": "0043adfb3ee42759b34d6454e99f1df709c743b2ecf0c3b0add0723f143d61a3",
+      "bytes": 3439
+    },
+    {
+      "id": "ss_zabank_01_cafe",
+      "datasetClass": "payment_screenshot",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/payment_screenshots/ss_zabank_01_cafe.png",
+      "gtPath": "generated/payment_screenshots/ss_zabank_01_cafe.gt.json",
+      "mimeType": "image/png",
+      "sha256": "c4d5496e9d49ba0273eb2a539f408daafb6c57149c1757ea525cb09f97daeb06",
+      "gtSha256": "df679bf0fe4abd2a09e7fe23f6d3357a579b52a5da529522a9068ff3f77cd89f",
+      "bytes": 3209
+    },
+    {
+      "id": "ss_zabank_02_jpy_travel",
+      "datasetClass": "payment_screenshot",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/payment_screenshots/ss_zabank_02_jpy_travel.png",
+      "gtPath": "generated/payment_screenshots/ss_zabank_02_jpy_travel.gt.json",
+      "mimeType": "image/png",
+      "sha256": "bf0eed4b157623705e30670b3e51e840e657585d03d9ceb737a42e173cbb7819",
+      "gtSha256": "ab488ede28f7b839479965ca9010271099b537b89e4f6dbb1e1815efd0f5f5ac",
+      "bytes": 3449
+    },
+    {
+      "id": "stmt_01_hsbc_red",
+      "datasetClass": "pdf_statement",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/pdf_statements/stmt_01_hsbc_red.pdf",
+      "gtPath": "generated/pdf_statements/stmt_01_hsbc_red.gt.json",
+      "mimeType": "application/pdf",
+      "sha256": "863259d4bad5ac88292add044a4f734e19bedd15b663a27bab64132f73549234",
+      "gtSha256": "e59dfe9539f69338c7c0b9bd8fa95dc8adc51beab91cd2266107e392a1b40ce0",
+      "bytes": 2076
+    },
+    {
+      "id": "stmt_02_hang_seng_mmpower",
+      "datasetClass": "pdf_statement",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/pdf_statements/stmt_02_hang_seng_mmpower.pdf",
+      "gtPath": "generated/pdf_statements/stmt_02_hang_seng_mmpower.gt.json",
+      "mimeType": "application/pdf",
+      "sha256": "26ad7b3c984eff84ae668c950a24bdb2136845a52e3a5c9b9029482ba0a6a8bb",
+      "gtSha256": "84d36f84890847625c92c840f558e17a5459e975818f1e4fda51445b38f0bd31",
+      "bytes": 1975
+    },
+    {
+      "id": "stmt_03_bochk_chill",
+      "datasetClass": "pdf_statement",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/pdf_statements/stmt_03_bochk_chill.pdf",
+      "gtPath": "generated/pdf_statements/stmt_03_bochk_chill.gt.json",
+      "mimeType": "application/pdf",
+      "sha256": "ad15141633468d4665e8d4baf95b530f68d1c2f8efaba4f39ea0a6b0edccbf8d",
+      "gtSha256": "39a4478382dc226bcc74e54417fd467f55fa8a413adcb653e8ecaf3cc0ad7b97",
+      "bytes": 1986
+    },
+    {
+      "id": "stmt_04_bochk_savings_fps",
+      "datasetClass": "pdf_statement",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/pdf_statements/stmt_04_bochk_savings_fps.pdf",
+      "gtPath": "generated/pdf_statements/stmt_04_bochk_savings_fps.gt.json",
+      "mimeType": "application/pdf",
+      "sha256": "2e55bac7e8258b7682bf9e4f9f4440c4e2f06a629ff3cce54dc67b1f50ba8e12",
+      "gtSha256": "14cc98a2ba970d9c7c542683fd8fee461c8ad3f571784381c748e5063fa961af",
+      "bytes": 2128
+    },
+    {
+      "id": "stmt_05_sc_simply_cash",
+      "datasetClass": "pdf_statement",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/pdf_statements/stmt_05_sc_simply_cash.pdf",
+      "gtPath": "generated/pdf_statements/stmt_05_sc_simply_cash.gt.json",
+      "mimeType": "application/pdf",
+      "sha256": "636099e2e75d3eaecc83562c1bda29a30c2bff2da0a10144b0db756924a09a65",
+      "gtSha256": "b4d8f6270b3344e66a560e0110515e4bf64eb75d8cfcb61ac50e4acc1594f5e7",
+      "bytes": 2031
+    },
+    {
+      "id": "stmt_06_citi_cashback",
+      "datasetClass": "pdf_statement",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/pdf_statements/stmt_06_citi_cashback.pdf",
+      "gtPath": "generated/pdf_statements/stmt_06_citi_cashback.gt.json",
+      "mimeType": "application/pdf",
+      "sha256": "872af2bcd60e1ca64f6cde71c6691dcff54bdddcf57ebf4ba3ecaa77e1ea507f",
+      "gtSha256": "7444d0ede7a2243147891ae47e16a886d5eabf3a895d47dbca7599df5c3482ff",
+      "bytes": 1988
+    },
+    {
+      "id": "stmt_07_dbs_live_fresh",
+      "datasetClass": "pdf_statement",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/pdf_statements/stmt_07_dbs_live_fresh.pdf",
+      "gtPath": "generated/pdf_statements/stmt_07_dbs_live_fresh.gt.json",
+      "mimeType": "application/pdf",
+      "sha256": "8d56c95b11bccab16db04905f81002712e7aecefb0c728b02205c2508dd50de5",
+      "gtSha256": "fdabde431b41e0ba67bd22f4562c64060895f751c1a6cafbe9e62508c220086c",
+      "bytes": 1981
+    },
+    {
+      "id": "stmt_08_mox_bank",
+      "datasetClass": "pdf_statement",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/pdf_statements/stmt_08_mox_bank.pdf",
+      "gtPath": "generated/pdf_statements/stmt_08_mox_bank.gt.json",
+      "mimeType": "application/pdf",
+      "sha256": "52d4896ac4e987d2d3e3d676f928cb55790893c2d4222ad63bf79f576932ed29",
+      "gtSha256": "f491e23d68b681b6bd830290b9029ddd2fe211fb8f16da0f3c32aef34f78a444",
+      "bytes": 1968
+    },
+    {
+      "id": "stmt_09_za_bank",
+      "datasetClass": "pdf_statement",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/pdf_statements/stmt_09_za_bank.pdf",
+      "gtPath": "generated/pdf_statements/stmt_09_za_bank.gt.json",
+      "mimeType": "application/pdf",
+      "sha256": "ad60b6f55fbe8d879ba268a20405d5f0608ccabc726f000a1170809b5b6ad61d",
+      "gtSha256": "634a880acc32d4aa59f16ca6232d7f7661fd7784411a3b97b2a99f293ee7e3fe",
+      "bytes": 1930
+    },
+    {
+      "id": "stmt_10_bea_east_asia",
+      "datasetClass": "pdf_statement",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/pdf_statements/stmt_10_bea_east_asia.pdf",
+      "gtPath": "generated/pdf_statements/stmt_10_bea_east_asia.gt.json",
+      "mimeType": "application/pdf",
+      "sha256": "2a8444596a01802dce2ae7ebe30082451784e29d6668990da0cda8007aacd74a",
+      "gtSha256": "4da1febf52eacdbac308569a9b427ac1bb6d480498bf23314a53b25f767bd990",
+      "bytes": 1985
+    },
+    {
+      "id": "stmt_11_alipayhk_estatement",
+      "datasetClass": "pdf_statement",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/pdf_statements/stmt_11_alipayhk_estatement.pdf",
+      "gtPath": "generated/pdf_statements/stmt_11_alipayhk_estatement.gt.json",
+      "mimeType": "application/pdf",
+      "sha256": "bf78aeadc16eaab04d4333eb7ba8c8496299cc419becbd376cb015bdbd187483",
+      "gtSha256": "2432d4593af0ed723b8382ca999154ffc19356b3e3257ffaed9e6aae1e696c9b",
+      "bytes": 1939
+    },
+    {
+      "id": "stmt_12_dec_jan_year_rollover",
+      "datasetClass": "pdf_statement",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/pdf_statements/stmt_12_dec_jan_year_rollover.pdf",
+      "gtPath": "generated/pdf_statements/stmt_12_dec_jan_year_rollover.gt.json",
+      "mimeType": "application/pdf",
+      "sha256": "977e134c1e58982eac14cd4cdcc06bb59d9db20acd51f6c7716aac8ef97a0fbd",
+      "gtSha256": "377c7abaa535bdaa40227a99a03c3886136dc40ec19ac44a3b0b91e76fc65f96",
+      "bytes": 2024
+    },
+    {
+      "id": "stmt_13_multicurrency_fx",
+      "datasetClass": "pdf_statement",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/pdf_statements/stmt_13_multicurrency_fx.pdf",
+      "gtPath": "generated/pdf_statements/stmt_13_multicurrency_fx.gt.json",
+      "mimeType": "application/pdf",
+      "sha256": "6898a31de081a7e8bf39e777581affb27108310f73fade4dce02d7a0d4a6e4db",
+      "gtSha256": "ad21081e9438a355e414b9267860e6da11355bc131f101af6e83a4ff96ea7cb8",
+      "bytes": 2089
+    },
+    {
+      "id": "public_sroie_X51005230617",
+      "datasetClass": "receipt_photo",
+      "sourceType": "public_schema_mirror",
+      "sourceRef": "ICDAR-2019-SROIE",
+      "filePath": "generated/receipt_photos/public_sroie_X51005230617.png",
+      "gtPath": "generated/receipt_photos/public_sroie_X51005230617.gt.json",
+      "mimeType": "image/png",
+      "sha256": "db2aa059b325514cc0ce507adfa6e6302bbaa4e1b860d9b65e7954e55648508c",
+      "gtSha256": "2d71ecd346b2bd5a57cbbcb2a041bf34654caa307da17c285d0cbf25629fa8b9",
+      "bytes": 5047
+    },
+    {
+      "id": "public_sroie_X51005361897",
+      "datasetClass": "receipt_photo",
+      "sourceType": "public_schema_mirror",
+      "sourceRef": "ICDAR-2019-SROIE",
+      "filePath": "generated/receipt_photos/public_sroie_X51005361897.png",
+      "gtPath": "generated/receipt_photos/public_sroie_X51005361897.gt.json",
+      "mimeType": "image/png",
+      "sha256": "aa7d8ae57b672f0169383f934cfc0324d3ae9559658c0a87e7010b7932e138e6",
+      "gtSha256": "0dfa08d1f5b57db19c6f001ae8699e07c31d305f21b3a358c28eebf800c056f1",
+      "bytes": 4665
+    },
+    {
+      "id": "public_sroie_X51005442341",
+      "datasetClass": "receipt_photo",
+      "sourceType": "public_schema_mirror",
+      "sourceRef": "ICDAR-2019-SROIE",
+      "filePath": "generated/receipt_photos/public_sroie_X51005442341.png",
+      "gtPath": "generated/receipt_photos/public_sroie_X51005442341.gt.json",
+      "mimeType": "image/png",
+      "sha256": "d2a5ed8386c4149d6c7518642528593d1715aef48b54193ab5f1d0112811b187",
+      "gtSha256": "f019bf013ef78426bac3d2f72e0367958ce7ff3610c05cdcc9a18a572b889495",
+      "bytes": 4774
+    },
+    {
+      "id": "public_sroie_X51005677328",
+      "datasetClass": "receipt_photo",
+      "sourceType": "public_schema_mirror",
+      "sourceRef": "ICDAR-2019-SROIE",
+      "filePath": "generated/receipt_photos/public_sroie_X51005677328.png",
+      "gtPath": "generated/receipt_photos/public_sroie_X51005677328.gt.json",
+      "mimeType": "image/png",
+      "sha256": "302a814bf2e0c471b42e2047e9f032d385c0f9e7fb86082e7ce2ac9b1968b985",
+      "gtSha256": "21fd0de217bc7d785e9fd794f0cc1fdefe13aa4e89966355a63a9c23ff03cff8",
+      "bytes": 4474
+    },
+    {
+      "id": "public_sroie_X51005719842",
+      "datasetClass": "receipt_photo",
+      "sourceType": "public_schema_mirror",
+      "sourceRef": "ICDAR-2019-SROIE",
+      "filePath": "generated/receipt_photos/public_sroie_X51005719842.png",
+      "gtPath": "generated/receipt_photos/public_sroie_X51005719842.gt.json",
+      "mimeType": "image/png",
+      "sha256": "7834e20cb4b3ccbb70cf7d590d0857511b43c79eab6ac00a814a92b5d3606a1d",
+      "gtSha256": "1368ea95b0b0da63496e7f061d195f5becb823048d1417183aef48d785f28b7e",
+      "bytes": 4008
+    },
+    {
+      "id": "public_sroie_X51005806712",
+      "datasetClass": "receipt_photo",
+      "sourceType": "public_schema_mirror",
+      "sourceRef": "ICDAR-2019-SROIE",
+      "filePath": "generated/receipt_photos/public_sroie_X51005806712.png",
+      "gtPath": "generated/receipt_photos/public_sroie_X51005806712.gt.json",
+      "mimeType": "image/png",
+      "sha256": "85ea5bbe6ee70e5e3fd8b2ce9458d7761eb12a3110f6c43097d926188219c051",
+      "gtSha256": "ed42912391baca9267e7c584e03947ab6be48aa13e90241fcc48543fea6b0fc3",
+      "bytes": 4161
+    },
+    {
+      "id": "public_cord_cord_test_0001",
+      "datasetClass": "receipt_photo",
+      "sourceType": "public_schema_mirror",
+      "sourceRef": "CORD-v2",
+      "filePath": "generated/receipt_photos/public_cord_cord_test_0001.png",
+      "gtPath": "generated/receipt_photos/public_cord_cord_test_0001.gt.json",
+      "mimeType": "image/png",
+      "sha256": "32512532e8699598e13ba83b0a53f183d2bb68edd2b5a4dbca920dccbc1fd088",
+      "gtSha256": "33fcfcb1357044d855dd18708f54166a9c4edb58f669f2cbaeef51c6fc98e537",
+      "bytes": 4133
+    },
+    {
+      "id": "public_cord_cord_test_0002",
+      "datasetClass": "receipt_photo",
+      "sourceType": "public_schema_mirror",
+      "sourceRef": "CORD-v2",
+      "filePath": "generated/receipt_photos/public_cord_cord_test_0002.png",
+      "gtPath": "generated/receipt_photos/public_cord_cord_test_0002.gt.json",
+      "mimeType": "image/png",
+      "sha256": "0717e5f68ff8c751cb87a4a674967f6a67935ed7f83eaf5a1fc76bb2d94e7da9",
+      "gtSha256": "df72f70b7b02b2afe399440699f2445566124299a28e064b5b5f75fea2ee0abc",
+      "bytes": 4325
+    },
+    {
+      "id": "public_cord_cord_test_0003",
+      "datasetClass": "receipt_photo",
+      "sourceType": "public_schema_mirror",
+      "sourceRef": "CORD-v2",
+      "filePath": "generated/receipt_photos/public_cord_cord_test_0003.png",
+      "gtPath": "generated/receipt_photos/public_cord_cord_test_0003.gt.json",
+      "mimeType": "image/png",
+      "sha256": "30cf772ba81809877ade814bbbdfacd922a75079384bb1d4bde70a189a5af91a",
+      "gtSha256": "5f01f81dfefd0a66e41d315abdaa62db23bcb12564501c6ceb6739dfef46c990",
+      "bytes": 4191
+    },
+    {
+      "id": "public_cord_cord_test_0004",
+      "datasetClass": "receipt_photo",
+      "sourceType": "public_schema_mirror",
+      "sourceRef": "CORD-v2",
+      "filePath": "generated/receipt_photos/public_cord_cord_test_0004.png",
+      "gtPath": "generated/receipt_photos/public_cord_cord_test_0004.gt.json",
+      "mimeType": "image/png",
+      "sha256": "22e64aa9f96eca649e399f8a4d9a0a3a071df85744b481153508476fb54538c2",
+      "gtSha256": "0d3ec144d9ccc8302eda2482dc3bdde876034ca99d0af0e15f6da5c6a21fcd7b",
+      "bytes": 4726
+    },
+    {
+      "id": "public_cord_cord_test_0005",
+      "datasetClass": "receipt_photo",
+      "sourceType": "public_schema_mirror",
+      "sourceRef": "CORD-v2",
+      "filePath": "generated/receipt_photos/public_cord_cord_test_0005.png",
+      "gtPath": "generated/receipt_photos/public_cord_cord_test_0005.gt.json",
+      "mimeType": "image/png",
+      "sha256": "e17ca67d96535b1c37ebdbb5f1106c7b376a5d545d294e66c2765aab577b6ff7",
+      "gtSha256": "ee895cedbfdc17b5558c9b4353c7eb0b7744e489cd07faaa42ea415943ed5cd6",
+      "bytes": 4229
+    },
+    {
+      "id": "public_cord_cord_test_0006",
+      "datasetClass": "receipt_photo",
+      "sourceType": "public_schema_mirror",
+      "sourceRef": "CORD-v2",
+      "filePath": "generated/receipt_photos/public_cord_cord_test_0006.png",
+      "gtPath": "generated/receipt_photos/public_cord_cord_test_0006.gt.json",
+      "mimeType": "image/png",
+      "sha256": "b54faaf10ef23668008f1dc1b91b0e192a0bf3ebde29c701d4af702cf2bc40a8",
+      "gtSha256": "a947c59bb69974c9d6ae78642e5261541f74a3237db4fc4521366080053e3317",
+      "bytes": 4177
+    },
+    {
+      "id": "hk_receipt_01_tsuiwah",
+      "datasetClass": "receipt_photo",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/receipt_photos/hk_receipt_01_tsuiwah.png",
+      "gtPath": "generated/receipt_photos/hk_receipt_01_tsuiwah.gt.json",
+      "mimeType": "image/png",
+      "sha256": "b499c73cfab49fd3a011cc212f77223b15ab978abf08d36854e1b411f96ee7c6",
+      "gtSha256": "2d50d5893d6d35e946f80845eafe573e6a04dd353e00cc76cd429a78843acca1",
+      "bytes": 4610
+    },
+    {
+      "id": "hk_receipt_02_tamjai",
+      "datasetClass": "receipt_photo",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/receipt_photos/hk_receipt_02_tamjai.png",
+      "gtPath": "generated/receipt_photos/hk_receipt_02_tamjai.gt.json",
+      "mimeType": "image/png",
+      "sha256": "0dc57acf4ba392b1e47831ad51255e0343b661996ae0cf7f1fe9e3fe77839b38",
+      "gtSha256": "aa776efe35f2ab1d493dcf9047f3bddcd90418587cde334ef25ee7470c9a680b",
+      "bytes": 4251
+    },
+    {
+      "id": "hk_receipt_03_parknshop_multi",
+      "datasetClass": "receipt_photo",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/receipt_photos/hk_receipt_03_parknshop_multi.png",
+      "gtPath": "generated/receipt_photos/hk_receipt_03_parknshop_multi.gt.json",
+      "mimeType": "image/png",
+      "sha256": "e365658c355ff210dcde1aa1cdf512dd70ca13a7b5a706da798125dce7817343",
+      "gtSha256": "ebd2b0afd399c0bdc94a2e9c9c9715f3b2bca81a99fec5fb70304243f9e2dbd0",
+      "bytes": 4987
+    },
+    {
+      "id": "hk_receipt_04_donki_multi",
+      "datasetClass": "receipt_photo",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/receipt_photos/hk_receipt_04_donki_multi.png",
+      "gtPath": "generated/receipt_photos/hk_receipt_04_donki_multi.gt.json",
+      "mimeType": "image/png",
+      "sha256": "c9e9019b2742ca3b2450a3b1e2a4bf6c2e036e427935701e25755795ed3d0838",
+      "gtSha256": "6d3aa28b3da98485b36a25bcd0078f2a3e308c10f9c10a4052c61941b02b1c50",
+      "bytes": 4271
+    },
+    {
+      "id": "hk_receipt_05_mannings",
+      "datasetClass": "receipt_photo",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/receipt_photos/hk_receipt_05_mannings.png",
+      "gtPath": "generated/receipt_photos/hk_receipt_05_mannings.gt.json",
+      "mimeType": "image/png",
+      "sha256": "0733bf603e21728ec1af1cf437fc2c8881e4399b7a0c5d65cc284b54531fe310",
+      "gtSha256": "b1ba8d0e71a1ede26241e73c36f757166dcb21dee20b8be83b3becb889841231",
+      "bytes": 4085
+    },
+    {
+      "id": "hk_receipt_06_hk_taxi",
+      "datasetClass": "receipt_photo",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/receipt_photos/hk_receipt_06_hk_taxi.png",
+      "gtPath": "generated/receipt_photos/hk_receipt_06_hk_taxi.gt.json",
+      "mimeType": "image/png",
+      "sha256": "7d7ffbe90585132344ab8e28e09349dcb9461ba2267b04f59032261471caf6ad",
+      "gtSha256": "76e458cea831ebe128dd78384c110aef8ccc65aa2bc942531b7b82d3020495ff",
+      "bytes": 4441
+    },
+    {
+      "id": "hk_receipt_07_clp_bill",
+      "datasetClass": "receipt_photo",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/receipt_photos/hk_receipt_07_clp_bill.png",
+      "gtPath": "generated/receipt_photos/hk_receipt_07_clp_bill.gt.json",
+      "mimeType": "image/png",
+      "sha256": "bebefd750a55788a4b1720cae66c215d5cec33996ca64da225acb9f29f8f746c",
+      "gtSha256": "7e450f215e3312b95a37ffd144b00814a8597d7fa6bfdfdf33bec30ac6cc1fbc",
+      "bytes": 4186
+    },
+    {
+      "id": "hk_receipt_08_japan_jpy",
+      "datasetClass": "receipt_photo",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/receipt_photos/hk_receipt_08_japan_jpy.png",
+      "gtPath": "generated/receipt_photos/hk_receipt_08_japan_jpy.gt.json",
+      "mimeType": "image/png",
+      "sha256": "a4c4686315fc261721b30a2383022269bdcd1c46c7143962236778734a4a5c88",
+      "gtSha256": "92b0eeefd573a5768a2f3839f69177c55c5e3a536124b6a97dcfc5558314f208",
+      "bytes": 4499
+    },
+    {
+      "id": "hk_receipt_09_usd_cloud",
+      "datasetClass": "receipt_photo",
+      "sourceType": "synthetic_hk",
+      "sourceRef": "hk-synthetic-v1",
+      "filePath": "generated/receipt_photos/hk_receipt_09_usd_cloud.png",
+      "gtPath": "generated/receipt_photos/hk_receipt_09_usd_cloud.gt.json",
+      "mimeType": "image/png",
+      "sha256": "405d1f4939ab8da06c2a16ca0f32c40a62b5265db8e48e57111b1951c1c1288c",
+      "gtSha256": "1cac4508c1d63d07a899bce4ffbfe6c150234949c017083b798662a0ac824f79",
+      "bytes": 3788
+    }
+  ],
+  "companionFiles": [
+    {
+      "suite": "emails",
+      "id": "email_01_hsbc_tamjai",
+      "filePath": "generated/emails/email_01_hsbc_tamjai.json",
+      "sha256": "76153de48e4e0dbe9e0609bc514d32afe0ba549e03e5a77b340d4759bcd918a6",
+      "bytes": 475
+    },
+    {
+      "suite": "emails",
+      "id": "email_02_bochk_chill_hash",
+      "filePath": "generated/emails/email_02_bochk_chill_hash.json",
+      "sha256": "5fb428ab90271578a4089802f4398fcdc040d868d65f6a26876090afcbd66c90",
+      "bytes": 475
+    },
+    {
+      "suite": "emails",
+      "id": "email_03_alipayhk_keeta",
+      "filePath": "generated/emails/email_03_alipayhk_keeta.json",
+      "sha256": "bf5abb29da100fb6e0636e10ab8ef7e86286e844b6e2e6f9ab5c6ba6ccc7e39e",
+      "bytes": 444
+    },
+    {
+      "suite": "emails",
+      "id": "email_04_payme_dinner",
+      "filePath": "generated/emails/email_04_payme_dinner.json",
+      "sha256": "92cb96d6470a4ef0d5e7a9804ca146924a2d3466f19b4c90ff5c93e6244c185e",
+      "bytes": 425
+    },
+    {
+      "suite": "emails",
+      "id": "email_05_hangseng_parknshop",
+      "filePath": "generated/emails/email_05_hangseng_parknshop.json",
+      "sha256": "525c6976ca02387effc5a0690542029b8a2055cd406c9f176f24cc67d628554d",
+      "bytes": 430
+    },
+    {
+      "suite": "emails",
+      "id": "email_06_sc_mannings",
+      "filePath": "generated/emails/email_06_sc_mannings.json",
+      "sha256": "f5753c36bd0bb1d096aeb311f9cd89923808893460668449a1526a3cb4105b0e",
+      "bytes": 441
+    },
+    {
+      "suite": "emails",
+      "id": "email_07_citi_sushiro",
+      "filePath": "generated/emails/email_07_citi_sushiro.json",
+      "sha256": "9d86218d1005c45ef321a577743f4a4d65e1bcb69c975158419dc81153515374",
+      "bytes": 414
+    },
+    {
+      "suite": "emails",
+      "id": "email_08_dbs_spotify",
+      "filePath": "generated/emails/email_08_dbs_spotify.json",
+      "sha256": "1edc32a6a12d291abd240a96b9d4ec394a7f0462880e8ee19e635f01dd523e16",
+      "bytes": 414
+    },
+    {
+      "suite": "emails",
+      "id": "email_09_mox_refund",
+      "filePath": "generated/emails/email_09_mox_refund.json",
+      "sha256": "e618ad0ac6456483f893c94b62ebeb283a771a6a37857598faac6dd606f5c56e",
+      "bytes": 438
+    },
+    {
+      "suite": "emails",
+      "id": "email_10_hsbc_payment_notice",
+      "filePath": "generated/emails/email_10_hsbc_payment_notice.json",
+      "sha256": "cb5057d53f11e76653b1abbfdc7572cbcd1a54ce206fab5ea8d6d0508e97318e",
+      "bytes": 481
+    },
+    {
+      "suite": "emails",
+      "id": "email_11_bochk_payment_notice_cn",
+      "filePath": "generated/emails/email_11_bochk_payment_notice_cn.json",
+      "sha256": "a450920707a4b71a7b2d2becd987159f878d0e8293d8f69b57db7a32ed0165f7",
+      "bytes": 460
+    },
+    {
+      "suite": "emails",
+      "id": "email_12_zabank_salary",
+      "filePath": "generated/emails/email_12_zabank_salary.json",
+      "sha256": "e157f4c7a806e16b82df5868848ef8d4c63450e9823cece5ec9aad562181d69b",
+      "bytes": 408
+    },
+    {
+      "suite": "emails",
+      "id": "email_13_bochk_fps_edda",
+      "filePath": "generated/emails/email_13_bochk_fps_edda.json",
+      "sha256": "526fc0c57ee52fd2023c2d2f07fbc7ba6259eaad077863286fa46e4b963fadf8",
+      "bytes": 437
+    },
+    {
+      "suite": "emails",
+      "id": "email_14_octopus_mtr",
+      "filePath": "generated/emails/email_14_octopus_mtr.json",
+      "sha256": "6bc77b593b9551254a13b6fc179375d0f81b22b97a75548b87b40827925a9ede",
+      "bytes": 414
+    },
+    {
+      "suite": "emails",
+      "id": "email_15_clp_autopay",
+      "filePath": "generated/emails/email_15_clp_autopay.json",
+      "sha256": "3475b145f009a258242f8051ede89cede199afedbd528eed3f4c5f5797b5cc12",
+      "bytes": 417
+    },
+    {
+      "suite": "emails",
+      "id": "email_16_bochk_hash_prefix",
+      "filePath": "generated/emails/email_16_bochk_hash_prefix.json",
+      "sha256": "5e8f35d7c0f0ecbc055d10934b1585be5617c95c807ab7afb5104c57cf0b4fe0",
+      "bytes": 414
+    },
+    {
+      "suite": "emails",
+      "id": "email_17_no_amount_newsletter",
+      "filePath": "generated/emails/email_17_no_amount_newsletter.json",
+      "sha256": "937e1a2a62d24d2c095ee0ddeb0c300828d63e8e520a4b0f3050c98ab030ed5f",
+      "bytes": 249
+    },
+    {
+      "suite": "pii_samples",
+      "id": "pii_01_hkid_single",
+      "filePath": "generated/pii_samples/pii_01_hkid_single.json",
+      "sha256": "04fdc0e190357b625e182fcb2d71d3d765d8a4bb5749a192a4c1b9671a132711",
+      "bytes": 263
+    },
+    {
+      "suite": "pii_samples",
+      "id": "pii_02_hkid_double_prefix",
+      "filePath": "generated/pii_samples/pii_02_hkid_double_prefix.json",
+      "sha256": "40e6291bfadc82f796a2cdca2b00e9a2d11be5601f54640ab114622c2364baf8",
+      "bytes": 274
+    },
+    {
+      "suite": "pii_samples",
+      "id": "pii_03_card_spaces",
+      "filePath": "generated/pii_samples/pii_03_card_spaces.json",
+      "sha256": "206ccd0c9a9a65ce2256a2e2d1bde3cf0b8f557d2175960733198d7fb648d721",
+      "bytes": 298
+    },
+    {
+      "suite": "pii_samples",
+      "id": "pii_04_card_dashes",
+      "filePath": "generated/pii_samples/pii_04_card_dashes.json",
+      "sha256": "ceaac254613477b702adb8d0241ab07f05bf51e3c83802702026e82aa8b89429",
+      "bytes": 290
+    },
+    {
+      "suite": "pii_samples",
+      "id": "pii_05_bochk_account",
+      "filePath": "generated/pii_samples/pii_05_bochk_account.json",
+      "sha256": "9e0f0e25d8eeaea134de94d7abf4b4f04a9acc0a4a7426fb55fe56d4b3e5d2a1",
+      "bytes": 287
+    },
+    {
+      "suite": "pii_samples",
+      "id": "pii_06_hsbc_account",
+      "filePath": "generated/pii_samples/pii_06_hsbc_account.json",
+      "sha256": "09db26669ef3f6c07b2b876a9b38b274cf25d9f82d99efb96f2dd2d6543e7f70",
+      "bytes": 280
+    },
+    {
+      "suite": "pii_samples",
+      "id": "pii_07_email",
+      "filePath": "generated/pii_samples/pii_07_email.json",
+      "sha256": "568ab5c932a72e6200f2133816cc65af13c3b9f2db91bacc25f305888a386441",
+      "bytes": 293
+    },
+    {
+      "suite": "pii_samples",
+      "id": "pii_08_hk_mobile_852",
+      "filePath": "generated/pii_samples/pii_08_hk_mobile_852.json",
+      "sha256": "2ae4b2af1e62c974b5fc3fa6de33e55610362ed17c39f26b601e629d6299df76",
+      "bytes": 284
+    },
+    {
+      "suite": "pii_samples",
+      "id": "pii_09_hk_phone_label",
+      "filePath": "generated/pii_samples/pii_09_hk_phone_label.json",
+      "sha256": "610e8ef0e48cfdea678126140dcccab38e69de791f6ef10d312a452dd1c06283",
+      "bytes": 265
+    },
+    {
+      "suite": "pii_samples",
+      "id": "pii_10_header_name_drop",
+      "filePath": "generated/pii_samples/pii_10_header_name_drop.json",
+      "sha256": "e1a710942f96127c96a36d61d1771c8d4577f3fdb89ab8277e6827df272f7a04",
+      "bytes": 309
+    },
+    {
+      "suite": "pii_samples",
+      "id": "pii_11_header_address_drop",
+      "filePath": "generated/pii_samples/pii_11_header_address_drop.json",
+      "sha256": "c6e4067adbc94f8022def6b9a59d15177002f7f2959879793e75147db1524f5f",
+      "bytes": 375
+    },
+    {
+      "suite": "pii_samples",
+      "id": "pii_12_cn_header_drop",
+      "filePath": "generated/pii_samples/pii_12_cn_header_drop.json",
+      "sha256": "115bb10b137b0b22caf8bc9ea697d9988a84d768f6c8052d5add682619978157",
+      "bytes": 494
+    },
+    {
+      "suite": "pii_samples",
+      "id": "pii_13_fps_id_digits",
+      "filePath": "generated/pii_samples/pii_13_fps_id_digits.json",
+      "sha256": "377cd9aa72fe9351f120a0c7c78f3802c7a096d6697c9d73b0ba7364499d5f08",
+      "bytes": 287
+    },
+    {
+      "suite": "pii_samples",
+      "id": "pii_14_tx_line_with_email_preserved",
+      "filePath": "generated/pii_samples/pii_14_tx_line_with_email_preserved.json",
+      "sha256": "bc0148f931ed81022541ea51b4c0cf9bfb862704907a5016c6247e8375447e29",
+      "bytes": 312
+    },
+    {
+      "suite": "pii_samples",
+      "id": "pii_15_clean_tx_no_redaction",
+      "filePath": "generated/pii_samples/pii_15_clean_tx_no_redaction.json",
+      "sha256": "e50a5ffa8573728d13e26ac43cc32917de362be0117274b95e509164b3ef8b93",
+      "bytes": 186
+    },
+    {
+      "suite": "duplicate_pairs",
+      "id": "dup_01_keeta_same_account",
+      "filePath": "generated/duplicate_pairs/dup_01_keeta_same_account.json",
+      "sha256": "fe08b14b1c184c031d905d02761709d1d87c5d314dcab695878826c4fa480629",
+      "bytes": 899
+    },
+    {
+      "suite": "duplicate_pairs",
+      "id": "dup_02_alipayhk_keeta_lag_t1",
+      "filePath": "generated/duplicate_pairs/dup_02_alipayhk_keeta_lag_t1.json",
+      "sha256": "4d0809d43aa6d465d93f11a8074ee876505b1c730aa7f642f0e482474679bdb7",
+      "bytes": 905
+    },
+    {
+      "suite": "duplicate_pairs",
+      "id": "dup_03_hash_prefix_same_merchant_t1",
+      "filePath": "generated/duplicate_pairs/dup_03_hash_prefix_same_merchant_t1.json",
+      "sha256": "1a98197cd10dc89dc94119f14b4a4e79aa6efe9ba0a59f0f180a1e5d67ef31a1",
+      "bytes": 915
+    },
+    {
+      "suite": "duplicate_pairs",
+      "id": "dup_04_tamjai_t2_lag",
+      "filePath": "generated/duplicate_pairs/dup_04_tamjai_t2_lag.json",
+      "sha256": "91775c6abc5f30f15ef947f2d46cffc12eb7b0413a9fb19e22b58fb663cf5b55",
+      "bytes": 901
+    },
+    {
+      "suite": "duplicate_pairs",
+      "id": "dup_05_cross_year_ocr_rescan",
+      "filePath": "generated/duplicate_pairs/dup_05_cross_year_ocr_rescan.json",
+      "sha256": "f9e9fee9c70cdcf803960b0c8d9eb5108b64139d78d2697b2e9198e5586b0759",
+      "bytes": 905
+    },
+    {
+      "suite": "duplicate_pairs",
+      "id": "dup_06_triple_receipt_email_pdf",
+      "filePath": "generated/duplicate_pairs/dup_06_triple_receipt_email_pdf.json",
+      "sha256": "356abf53da24ea1a56537bdcdc1deb473d840632b137c9ae468c45caced70094",
+      "bytes": 1324
+    },
+    {
+      "suite": "duplicate_pairs",
+      "id": "dup_07_punctuation_normalization",
+      "filePath": "generated/duplicate_pairs/dup_07_punctuation_normalization.json",
+      "sha256": "9f9e9b1fbdb549d97d82ec0fb74316a838dafec00f724fd41ab519318b2cab58",
+      "bytes": 907
+    },
+    {
+      "suite": "duplicate_pairs",
+      "id": "dup_08_fullwidth_nfkc_match",
+      "filePath": "generated/duplicate_pairs/dup_08_fullwidth_nfkc_match.json",
+      "sha256": "d06488c08b4f1da47cf112cf261436cd550b8f1dda7a0bba646db37690a57737",
+      "bytes": 901
+    },
+    {
+      "suite": "duplicate_pairs",
+      "id": "dup_09_keep_receipt_over_plain",
+      "filePath": "generated/duplicate_pairs/dup_09_keep_receipt_over_plain.json",
+      "sha256": "84f5a190be099b4859215c2cf61e938ce1965417ba4bdbd2ef4658d324c84ca2",
+      "bytes": 916
+    },
+    {
+      "suite": "duplicate_pairs",
+      "id": "dup_10_keep_detailed_restaurant_over_keeta",
+      "filePath": "generated/duplicate_pairs/dup_10_keep_detailed_restaurant_over_keeta.json",
+      "sha256": "a03d683fbc0739957893c1f9f4b47e17b41bd5aeb50e1ae73a5ed19d4b9faded",
+      "bytes": 941
+    },
+    {
+      "suite": "duplicate_pairs",
+      "id": "nondup_11_diff_amount_1cent",
+      "filePath": "generated/duplicate_pairs/nondup_11_diff_amount_1cent.json",
+      "sha256": "65c560a181d9302e6321ce0513d37959c17b7861a942f9f1222e1655d9e34623",
+      "bytes": 909
+    },
+    {
+      "suite": "duplicate_pairs",
+      "id": "nondup_12_same_merchant_72h_apart",
+      "filePath": "generated/duplicate_pairs/nondup_12_same_merchant_72h_apart.json",
+      "sha256": "0d9358e834dcb39410d4d56d2ee259ac83328742ddb23e0757536f8564c5c63b",
+      "bytes": 913
+    },
+    {
+      "suite": "duplicate_pairs",
+      "id": "nondup_13_diff_account_diff_merchant_same_day",
+      "filePath": "generated/duplicate_pairs/nondup_13_diff_account_diff_merchant_same_day.json",
+      "sha256": "ecba3780bf65f1db6b9e3fcf939237f781835cb617e118e7473173399a673a7a",
+      "bytes": 905
+    },
+    {
+      "suite": "duplicate_pairs",
+      "id": "nondup_14_same_account_next_day_diff_merchant",
+      "filePath": "generated/duplicate_pairs/nondup_14_same_account_next_day_diff_merchant.json",
+      "sha256": "50828fc85eb1258eafac7caeb38e7d8c18880e8197876c64e30e1095d140ab25",
+      "bytes": 906
+    },
+    {
+      "suite": "duplicate_pairs",
+      "id": "nondup_15_refund_vs_expense",
+      "filePath": "generated/duplicate_pairs/nondup_15_refund_vs_expense.json",
+      "sha256": "5bb5e8c5b1269c32dad6e27deabaf47c85042f230fbac6ef3555a0162bec09e2",
+      "bytes": 894
+    },
+    {
+      "suite": "duplicate_pairs",
+      "id": "nondup_16_same_amount_two_weeks_apart",
+      "filePath": "generated/duplicate_pairs/nondup_16_same_amount_two_weeks_apart.json",
+      "sha256": "205ddafbef182ea97114d0e8bb17c2d4d1d1f8a511ded906989f5e18b445804a",
+      "bytes": 901
+    },
+    {
+      "suite": "ai_ocr_fixtures",
+      "id": "ai_01_valid_json_receipt",
+      "filePath": "generated/ai_ocr_fixtures/ai_01_valid_json_receipt.json",
+      "sha256": "768c099797ca7878294010c19ea650ed71b5ce52ecf0e2324bf5cb215843a061",
+      "bytes": 499
+    },
+    {
+      "suite": "ai_ocr_fixtures",
+      "id": "ai_02_markdown_fenced_json",
+      "filePath": "generated/ai_ocr_fixtures/ai_02_markdown_fenced_json.json",
+      "sha256": "8920ffb282ed2b37c9e03b9b345b6d05a357c3490b1bb51fd3ba4e2876b8b15b",
+      "bytes": 471
+    },
+    {
+      "suite": "ai_ocr_fixtures",
+      "id": "ai_03_hash_prefix_cleaned_in_batch",
+      "filePath": "generated/ai_ocr_fixtures/ai_03_hash_prefix_cleaned_in_batch.json",
+      "sha256": "e4e97beaed185daa29881af5e345cc284f4714defeb90bf6f6bd9814b136ded3",
+      "bytes": 944
+    },
+    {
+      "suite": "ai_ocr_fixtures",
+      "id": "ai_04_invalid_uuid_hallucination_defense",
+      "filePath": "generated/ai_ocr_fixtures/ai_04_invalid_uuid_hallucination_defense.json",
+      "sha256": "9f72d98faf0042e447fe4163c1c28c4cc32ee3c376bcb7f3717630779f6f3018",
+      "bytes": 566
+    },
+    {
+      "suite": "ai_ocr_fixtures",
+      "id": "ai_05_missing_ids_and_cn_category",
+      "filePath": "generated/ai_ocr_fixtures/ai_05_missing_ids_and_cn_category.json",
+      "sha256": "527e2093de05801f59c26398e1b7004033b77856f9887c9604f33947b96e0e01",
+      "bytes": 334
+    },
+    {
+      "suite": "ai_ocr_fixtures",
+      "id": "ai_06_jpy_fx_conversion",
+      "filePath": "generated/ai_ocr_fixtures/ai_06_jpy_fx_conversion.json",
+      "sha256": "338cb33d83f042e4bec42d43fd6dc54feb5948e253667cde8815254c69339749",
+      "bytes": 480
+    }
+  ]
+}

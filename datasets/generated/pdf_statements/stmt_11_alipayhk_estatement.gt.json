@@ -1,0 +1,59 @@
+{
+  "id": "stmt_11_alipayhk_estatement",
+  "datasetClass": "pdf_statement",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/pdf_statements/stmt_11_alipayhk_estatement.pdf",
+  "mimeType": "application/pdf",
+  "expectedBankOrMethod": "AlipayHK",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-05",
+      "merchantName": "CIRCLE K CONVENIENCE",
+      "merchantAliases": [
+        "CIRCLE K CONVENIENCE"
+      ],
+      "amountCents": 1950,
+      "txKind": "expense",
+      "expectedCategoryName": "日常雜費",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-12-08",
+      "merchantName": "DELIVEROO HONG KONG",
+      "merchantAliases": [
+        "DELIVEROO HONG KONG"
+      ],
+      "amountCents": 14500,
+      "txKind": "expense",
+      "expectedCategoryName": "餐飲",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-12-11",
+      "merchantName": "OCTOPUS AUTO TOPUP",
+      "merchantAliases": [
+        "OCTOPUS AUTO TOPUP"
+      ],
+      "amountCents": 25000,
+      "txKind": "expense",
+      "expectedCategoryName": "交通",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "expectedPiiTokens": [
+    {
+      "type": "phone",
+      "rawValue": "+852 9223 3445",
+      "mustPreserveNonPii": [
+        "2026-12-05",
+        "19.50",
+        "CIRCLE K CONVENIENCE"
+      ]
+    }
+  ]
+}

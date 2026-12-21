@@ -1,0 +1,43 @@
+{
+  "id": "hk_receipt_04_donki_multi",
+  "datasetClass": "receipt_photo",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/receipt_photos/hk_receipt_04_donki_multi.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": "中銀香港 BOC",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-06",
+      "merchantName": "DON DON DONKI HONG KONG",
+      "merchantAliases": [
+        "DONKI",
+        "驚安之殿堂"
+      ],
+      "amountCents": 22800,
+      "txKind": "expense",
+      "expectedCategoryName": "日常雜費",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false,
+      "lineItems": [
+        {
+          "name": "WAGYU BEEF SLICES",
+          "amountCents": 13800,
+          "categoryName": "餐飲"
+        },
+        {
+          "name": "MATCHA CHOCOLATE",
+          "amountCents": 3200,
+          "categoryName": "餐飲"
+        },
+        {
+          "name": "FACIAL CLEANSER",
+          "amountCents": 5800,
+          "categoryName": "日常雜費"
+        }
+      ]
+    }
+  ],
+  "ocrText": "DON DON DONKI HONG KONG\nDATE: 2026-12-06 21:15\nWAGYU BEEF SLICES 138.00\nMATCHA CHOCOLATE 32.00\nFACIAL CLEANSER 58.00\nTOTAL HKD 228.00"
+}

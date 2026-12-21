@@ -1,0 +1,26 @@
+{
+  "id": "ss_wechat_02_sushiro",
+  "datasetClass": "payment_screenshot",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/payment_screenshots/ss_wechat_02_sushiro.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": "WeChat Pay HK",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-09",
+      "merchantName": "SUSHIRO HONG KONG",
+      "merchantAliases": [
+        "壽司郎",
+        "SUSHIRO"
+      ],
+      "amountCents": 31200,
+      "txKind": "expense",
+      "expectedCategoryName": "餐飲",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "ocrText": "WeChat Pay HK\n2026-12-09 20:33\nMERCHANT: SUSHIRO HONG KONG\nHK$312.00"
+}

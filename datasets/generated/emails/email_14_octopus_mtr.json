@@ -1,0 +1,15 @@
+{
+  "id": "email_14_octopus_mtr",
+  "from": "no-reply@octopus.com.hk",
+  "subject": "Octopus Auto Top-Up Notice",
+  "bodyText": "Merchant: OCTOPUS AUTO TOPUP\nAmount: HK$ 250.00",
+  "internalDateMs": 1796961600000,
+  "expected": {
+    "merchantName": "OCTOPUS AUTO TOPUP",
+    "amountCents": 25000,
+    "txKind": "expense",
+    "bankHint": "八達通",
+    "category": "交通",
+    "isPaymentNotice": false
+  }
+}

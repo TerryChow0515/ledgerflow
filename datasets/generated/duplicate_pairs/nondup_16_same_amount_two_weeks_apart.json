@@ -1,0 +1,40 @@
+{
+  "id": "nondup_16_same_amount_two_weeks_apart",
+  "expectedDuplicate": false,
+  "entries": [
+    {
+      "id": "e1",
+      "txKind": "expense",
+      "merchantName": "NETFLIX.COM",
+      "amountCents": 7800,
+      "occurredAt": "2026-11-10T12:00:00+08:00",
+      "createdAt": "2026-11-10T12:00:00+08:00",
+      "receiptKey": null,
+      "note": null,
+      "tags": [],
+      "lines": [
+        {
+          "accountId": "acc_hsbc",
+          "accountKind": "liability"
+        }
+      ]
+    },
+    {
+      "id": "e2",
+      "txKind": "expense",
+      "merchantName": "NETFLIX.COM",
+      "amountCents": 7800,
+      "occurredAt": "2026-12-10T12:00:00+08:00",
+      "createdAt": "2026-12-10T12:00:00+08:00",
+      "receiptKey": null,
+      "note": null,
+      "tags": [],
+      "lines": [
+        {
+          "accountId": "acc_hsbc",
+          "accountKind": "liability"
+        }
+      ]
+    }
+  ]
+}

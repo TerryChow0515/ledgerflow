@@ -1,0 +1,26 @@
+{
+  "id": "ss_alipayhk_01_keeta",
+  "datasetClass": "payment_screenshot",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/payment_screenshots/ss_alipayhk_01_keeta.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": "AlipayHK",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-06",
+      "merchantName": "AlipayHK*KEETA",
+      "merchantAliases": [
+        "Keeta",
+        "KEETA"
+      ],
+      "amountCents": 12800,
+      "txKind": "expense",
+      "expectedCategoryName": "餐飲",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "ocrText": "AlipayHK PAYMENT SUCCESSFUL\n2026-12-06 19:42\nMERCHANT: AlipayHK*KEETA\nPAID HKD 128.00"
+}

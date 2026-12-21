@@ -1,0 +1,15 @@
+{
+  "id": "email_01_hsbc_tamjai",
+  "from": "hsbc@notification.hsbc.com.hk",
+  "subject": "HSBC Credit Card Transaction Alert",
+  "bodyText": "You spent HKD 64.00 at TAMJAI SAMGOR MIXIAN on 03 Dec 2026. Available credit: HKD 45,000.00.",
+  "internalDateMs": 1796270400000,
+  "expected": {
+    "merchantName": "TAMJAI SAMGOR MIXIAN",
+    "amountCents": 6400,
+    "txKind": "expense",
+    "bankHint": "HSBC 滙豐",
+    "category": "餐飲",
+    "isPaymentNotice": false
+  }
+}

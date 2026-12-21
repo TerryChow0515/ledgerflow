@@ -1,0 +1,15 @@
+{
+  "id": "email_02_bochk_chill_hash",
+  "from": "alerts@bochk.com",
+  "subject": "中銀信用卡交易提示",
+  "bodyText": "閣下之中銀Chill卡於 譚仔三哥米線 消費港幣 72.50，可用信用額為港幣 32,000.00。",
+  "internalDateMs": 1796356800000,
+  "expected": {
+    "merchantName": "譚仔三哥米線",
+    "amountCents": 7250,
+    "txKind": "expense",
+    "bankHint": "中銀香港 BOC",
+    "category": "餐飲",
+    "isPaymentNotice": false
+  }
+}

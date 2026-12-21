@@ -1,0 +1,16 @@
+{
+  "id": "pii_14_tx_line_with_email_preserved",
+  "text": "12 DEC UBER TRIP HKG 92.40 receipt taiman@example.hk",
+  "spans": [
+    {
+      "type": "email",
+      "raw": "taiman@example.hk",
+      "placeholder": "[EMAIL]"
+    }
+  ],
+  "mustPreserveNonPii": [
+    "12 DEC",
+    "UBER TRIP HKG",
+    "92.40"
+  ]
+}

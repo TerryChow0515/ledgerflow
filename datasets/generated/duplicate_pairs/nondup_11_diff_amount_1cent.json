@@ -1,0 +1,40 @@
+{
+  "id": "nondup_11_diff_amount_1cent",
+  "expectedDuplicate": false,
+  "entries": [
+    {
+      "id": "e1",
+      "txKind": "expense",
+      "merchantName": "TAMJAI SAMGOR MIXIAN",
+      "amountCents": 6400,
+      "occurredAt": "2026-12-03T13:15:00+08:00",
+      "createdAt": "2026-12-03T13:15:00+08:00",
+      "receiptKey": null,
+      "note": null,
+      "tags": [],
+      "lines": [
+        {
+          "accountId": "acc_hsbc",
+          "accountKind": "liability"
+        }
+      ]
+    },
+    {
+      "id": "e2",
+      "txKind": "expense",
+      "merchantName": "TAMJAI SAMGOR MIXIAN",
+      "amountCents": 6401,
+      "occurredAt": "2026-12-03T13:16:00+08:00",
+      "createdAt": "2026-12-03T13:16:00+08:00",
+      "receiptKey": null,
+      "note": null,
+      "tags": [],
+      "lines": [
+        {
+          "accountId": "acc_hsbc",
+          "accountKind": "liability"
+        }
+      ]
+    }
+  ]
+}

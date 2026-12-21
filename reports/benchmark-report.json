@@ -1,0 +1,551 @@
+{
+  "schemaVersion": "1.0",
+  "generatedAt": "2026-12-21T15:25:03.545Z",
+  "datasetSeed": 20261215,
+  "baseline": {
+    "schemaVersion": "1.0",
+    "evaluatedAt": "2026-12-15T15:07:14.463Z",
+    "gitHead": "3a3fe4fee5370fd058729a6a55c7d99240eb514e",
+    "datasetSeed": 20261215,
+    "fileHashes": {
+      "apps/web/src/lib/pdf-statement.ts": "ec86d4a4eae8686254c151acb65ac1199e15dd34691540f0236f96f9a706fd43",
+      "apps/web/src/lib/gmail-alerts.ts": "eebaeb61291510d9b6effbb4c050a6580f2916a2a090352419a430c6a95652a3",
+      "apps/web/src/lib/pii-redact.ts": "9282cfaaeb35d5615ba54e07c2326ccb6424042f6f6cf9af77b55f8515c3806d",
+      "apps/web/src/lib/duplicate-entries.ts": "6100f764a95f5feeb71afb1c3a8c08d645e2b52f2d103c2a536c509089950df6",
+      "apps/web/src/lib/byok-ai.ts": "2255f35b9d9dfedcd1ef28aa8d0502326e0da3262fe03921ee85d11dc4dc0b29",
+      "apps/web/src/lib/merchant-history-suggest.ts": "a81c4c23d6ac23f0ef077adff81404debf2575ea1e7ac95cf1505a46e0789dfd"
+    },
+    "learningSuggestAvailable": true,
+    "metrics": {
+      "overall": {
+        "bankAndMethodRecognitionRate": 0.8511,
+        "pdfTransactionF1": 1,
+        "gmailAlertAccuracy": 1,
+        "piiRedactionF1": 0.9677,
+        "duplicateDetectionF1": 1,
+        "aiOcrFixtureAccuracy": 0.3333
+      },
+      "pdfStatements": {
+        "statementCount": 13,
+        "bankHintHits": 40,
+        "bankHintAccuracy": 0.9231,
+        "expectedTransactions": 41,
+        "parsedTransactions": 41,
+        "tp": 41,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1,
+        "dateAccuracy": 1,
+        "amountExactCentsAccuracy": 0.9512,
+        "merchantMatchRate": 1,
+        "txKindAccuracy": 1,
+        "categoryAccuracy": 0.8333,
+        "paymentNoticeF1": 1,
+        "genericFpsF1": 1
+      },
+      "paymentScreenshots": {
+        "screenshotCount": 18,
+        "bankOrMethodHits": 13,
+        "bankOrMethodAccuracy": 0.7222
+      },
+      "gmailAlerts": {
+        "emailCount": 17,
+        "parseDecisionAccuracy": 1,
+        "bankHintAccuracy": 0.9375,
+        "amountAccuracy": 1,
+        "merchantAccuracy": 0.875,
+        "txKindAccuracy": 1,
+        "categoryAccuracy": 0.75,
+        "paymentNoticeAccuracy": 1
+      },
+      "piiRedaction": {
+        "sampleCount": 15,
+        "piiSpanRecall": 1,
+        "nonPiiPreservationPrecision": 0.9773,
+        "f1": 0.9677,
+        "tp": 15,
+        "fp": 1,
+        "fn": 0
+      },
+      "duplicateDetection": {
+        "pairCount": 16,
+        "tp": 10,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1,
+        "keepRecommendationAccuracy": 1
+      },
+      "aiOcrFixtures": {
+        "fixtureCount": 6,
+        "passedCount": 2,
+        "accuracy": 0.3333,
+        "pureHelpersExported": false
+      }
+    },
+    "errors": {
+      "pdfStatements": [
+        {
+          "id": "stmt_04_bochk_savings_fps",
+          "field": "category",
+          "merchant": "FPS ALIPAYHK EDDA TOPUP",
+          "expected": "其他支出",
+          "actual": "待分類"
+        },
+        {
+          "id": "stmt_04_bochk_savings_fps",
+          "field": "category",
+          "merchant": "FPS PAYME WALLET TRANSFER",
+          "expected": "其他支出",
+          "actual": "待分類"
+        },
+        {
+          "id": "stmt_05_sc_simply_cash",
+          "field": "amountCents",
+          "merchant": "MANNINGS STORE 104",
+          "expected": 16800,
+          "actual": 10416800
+        },
+        {
+          "id": "stmt_05_sc_simply_cash",
+          "field": "category",
+          "merchant": "MANNINGS STORE 104",
+          "expected": "醫療保健",
+          "actual": "日常雜費"
+        },
+        {
+          "id": "stmt_09_za_bank",
+          "field": "category",
+          "merchant": "FPS TRANSFER TO PAYME",
+          "expected": "其他支出",
+          "actual": "待分類"
+        },
+        {
+          "id": "stmt_10_bea_east_asia",
+          "field": "bankHint",
+          "expected": "東亞銀行 BEA",
+          "actual": null
+        },
+        {
+          "id": "stmt_13_multicurrency_fx",
+          "field": "amountCents",
+          "merchant": "OPENAI LLC USD 20.00",
+          "expected": 15640,
+          "actual": 2000
+        },
+        {
+          "id": "stmt_13_multicurrency_fx",
+          "field": "category",
+          "merchant": "MATSUMOTO KIYOSHI JPY 3200",
+          "expected": "醫療保健",
+          "actual": "待分類"
+        },
+        {
+          "id": "stmt_13_multicurrency_fx",
+          "field": "category",
+          "merchant": "CATHAY PACIFIC HKG",
+          "expected": "交通",
+          "actual": "待分類"
+        }
+      ],
+      "paymentScreenshots": [
+        {
+          "id": "ss_payme_01_tamjai",
+          "expected": "PayMe",
+          "actual": "HSBC 滙豐"
+        },
+        {
+          "id": "ss_wechat_01_parknshop",
+          "expected": "WeChat Pay HK",
+          "actual": null
+        },
+        {
+          "id": "ss_wechat_02_sushiro",
+          "expected": "WeChat Pay HK",
+          "actual": null
+        },
+        {
+          "id": "ss_fps_01_hkbn",
+          "expected": "FPS 轉數快",
+          "actual": null
+        },
+        {
+          "id": "ss_fps_02_edda_wallet",
+          "expected": "FPS 轉數快",
+          "actual": "AlipayHK"
+        }
+      ],
+      "gmailAlerts": [
+        {
+          "id": "email_04_payme_dinner",
+          "field": "bankHint",
+          "expected": "PayMe",
+          "actual": "HSBC 滙豐"
+        },
+        {
+          "id": "email_04_payme_dinner",
+          "field": "category",
+          "expected": "餐飲",
+          "actual": "待分類"
+        },
+        {
+          "id": "email_06_sc_mannings",
+          "field": "category",
+          "expected": "醫療保健",
+          "actual": "日常雜費"
+        },
+        {
+          "id": "email_12_zabank_salary",
+          "field": "merchantName",
+          "expected": "ACME HK LTD",
+          "actual": "ZA Bank Salary Deposit"
+        },
+        {
+          "id": "email_16_bochk_hash_prefix",
+          "field": "merchantName",
+          "expected": "KEETA FOOD HKG",
+          "actual": "BOC Chill Card Alert"
+        },
+        {
+          "id": "email_16_bochk_hash_prefix",
+          "field": "category",
+          "expected": "餐飲",
+          "actual": "待分類"
+        }
+      ],
+      "piiRedaction": [
+        {
+          "id": "pii_09_hk_phone_label",
+          "field": "overRedaction",
+          "expected": "10/12",
+          "actual": "$1[PHONE]/12 NETFLIX 78.00"
+        }
+      ],
+      "duplicateDetection": [],
+      "aiOcrFixtures": [
+        {
+          "id": "ai_01_valid_json_receipt",
+          "expected": "parseReceiptOcrResponsePayload export",
+          "actual": "missing"
+        },
+        {
+          "id": "ai_02_markdown_fenced_json",
+          "expected": "parseReceiptOcrResponsePayload export",
+          "actual": "missing"
+        },
+        {
+          "id": "ai_04_invalid_uuid_hallucination_defense",
+          "expected": "parseBankStatementAiResponsePayload export",
+          "actual": "missing"
+        },
+        {
+          "id": "ai_06_jpy_fx_conversion",
+          "expected": "parseReceiptOcrResponsePayload export",
+          "actual": "missing"
+        }
+      ]
+    }
+  },
+  "optimized": {
+    "schemaVersion": "1.0",
+    "evaluatedAt": "2026-12-21T15:25:03.480Z",
+    "gitHead": "3a3fe4fee5370fd058729a6a55c7d99240eb514e",
+    "datasetSeed": 20261215,
+    "fileHashes": {
+      "apps/web/src/lib/pdf-statement.ts": "e137253b58f8244a15cad136df7dd22d1a9907ca9afed06e44f9c04ef66056d0",
+      "apps/web/src/lib/gmail-alerts.ts": "7a029283f46018613a5b2b0f793e9a69580be13ea7b77ba7f24d3c4b1d7ea6e9",
+      "apps/web/src/lib/pii-redact.ts": "4819679c73d6107d14eb81fc1ece75ef1baf38b6bf77134be8dd4d6e4dcc470d",
+      "apps/web/src/lib/duplicate-entries.ts": "bdfbda373bf2614b333a8cf69797e2a21113ea3944a67e82b79e043840909957",
+      "apps/web/src/lib/byok-ai.ts": "de49fc59accf0c1c7201ff644cc6e044de907c11cd4b5db74f57746886d2edbd",
+      "apps/web/src/lib/merchant-history-suggest.ts": "e4496e641635f52f858297c269b36ef9dda3dc92b4a231231c7b0a5ea7857710"
+    },
+    "learningSuggestAvailable": true,
+    "metrics": {
+      "overall": {
+        "bankAndMethodRecognitionRate": 1,
+        "pdfTransactionF1": 1,
+        "gmailAlertAccuracy": 1,
+        "piiRedactionF1": 1,
+        "duplicateDetectionF1": 1,
+        "aiOcrFixtureAccuracy": 1
+      },
+      "pdfStatements": {
+        "statementCount": 13,
+        "bankHintHits": 47,
+        "bankHintAccuracy": 1,
+        "expectedTransactions": 41,
+        "parsedTransactions": 41,
+        "tp": 41,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1,
+        "dateAccuracy": 1,
+        "amountExactCentsAccuracy": 1,
+        "merchantMatchRate": 1,
+        "txKindAccuracy": 1,
+        "categoryAccuracy": 0.9167,
+        "paymentNoticeF1": 1,
+        "genericFpsF1": 1
+      },
+      "paymentScreenshots": {
+        "screenshotCount": 18,
+        "bankOrMethodHits": 18,
+        "bankOrMethodAccuracy": 1
+      },
+      "gmailAlerts": {
+        "emailCount": 17,
+        "parseDecisionAccuracy": 1,
+        "bankHintAccuracy": 1,
+        "amountAccuracy": 1,
+        "merchantAccuracy": 1,
+        "txKindAccuracy": 1,
+        "categoryAccuracy": 0.9167,
+        "paymentNoticeAccuracy": 1
+      },
+      "piiRedaction": {
+        "sampleCount": 15,
+        "piiSpanRecall": 1,
+        "nonPiiPreservationPrecision": 1,
+        "f1": 1,
+        "tp": 15,
+        "fp": 0,
+        "fn": 0
+      },
+      "duplicateDetection": {
+        "pairCount": 16,
+        "tp": 10,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1,
+        "keepRecommendationAccuracy": 1
+      },
+      "aiOcrFixtures": {
+        "fixtureCount": 6,
+        "passedCount": 6,
+        "accuracy": 1,
+        "pureHelpersExported": true
+      }
+    },
+    "errors": {
+      "pdfStatements": [
+        {
+          "id": "stmt_04_bochk_savings_fps",
+          "field": "category",
+          "merchant": "FPS ALIPAYHK EDDA TOPUP",
+          "expected": "其他支出",
+          "actual": "待分類"
+        },
+        {
+          "id": "stmt_04_bochk_savings_fps",
+          "field": "category",
+          "merchant": "FPS PAYME WALLET TRANSFER",
+          "expected": "其他支出",
+          "actual": "待分類"
+        },
+        {
+          "id": "stmt_09_za_bank",
+          "field": "category",
+          "merchant": "FPS TRANSFER TO PAYME",
+          "expected": "其他支出",
+          "actual": "待分類"
+        }
+      ],
+      "paymentScreenshots": [],
+      "gmailAlerts": [
+        {
+          "id": "email_04_payme_dinner",
+          "field": "category",
+          "expected": "餐飲",
+          "actual": "待分類"
+        }
+      ],
+      "piiRedaction": [],
+      "duplicateDetection": [],
+      "aiOcrFixtures": []
+    }
+  },
+  "comparison": [
+    {
+      "metric": "Overall: Bank/Method Recognition",
+      "baseline": 0.8511,
+      "optimized": 1,
+      "delta": 0.1489,
+      "deltaLabel": "+14.9 pp"
+    },
+    {
+      "metric": "Overall: PDF Transaction F1",
+      "baseline": 1,
+      "optimized": 1,
+      "delta": 0,
+      "deltaLabel": "0.0 pp"
+    },
+    {
+      "metric": "Overall: Gmail Parse Decision Accuracy",
+      "baseline": 1,
+      "optimized": 1,
+      "delta": 0,
+      "deltaLabel": "0.0 pp"
+    },
+    {
+      "metric": "Overall: PII Redaction F1",
+      "baseline": 0.9677,
+      "optimized": 1,
+      "delta": 0.0323,
+      "deltaLabel": "+3.2 pp"
+    },
+    {
+      "metric": "Overall: Duplicate Detection F1",
+      "baseline": 1,
+      "optimized": 1,
+      "delta": 0,
+      "deltaLabel": "0.0 pp"
+    },
+    {
+      "metric": "Overall: AI OCR Fixtures Accuracy",
+      "baseline": 0.3333,
+      "optimized": 1,
+      "delta": 0.6667,
+      "deltaLabel": "+66.7 pp"
+    },
+    {
+      "metric": "PDF: Bank Hint Accuracy",
+      "baseline": 0.9231,
+      "optimized": 1,
+      "delta": 0.0769,
+      "deltaLabel": "+7.7 pp"
+    },
+    {
+      "metric": "PDF: Date Accuracy",
+      "baseline": 1,
+      "optimized": 1,
+      "delta": 0,
+      "deltaLabel": "0.0 pp"
+    },
+    {
+      "metric": "PDF: Amount Exact-Cents Accuracy",
+      "baseline": 0.9512,
+      "optimized": 1,
+      "delta": 0.0488,
+      "deltaLabel": "+4.9 pp"
+    },
+    {
+      "metric": "PDF: Merchant Match Rate",
+      "baseline": 1,
+      "optimized": 1,
+      "delta": 0,
+      "deltaLabel": "0.0 pp"
+    },
+    {
+      "metric": "PDF: TxKind Accuracy",
+      "baseline": 1,
+      "optimized": 1,
+      "delta": 0,
+      "deltaLabel": "0.0 pp"
+    },
+    {
+      "metric": "PDF: Category Accuracy",
+      "baseline": 0.8333,
+      "optimized": 0.9167,
+      "delta": 0.0834,
+      "deltaLabel": "+8.3 pp"
+    },
+    {
+      "metric": "PDF: Payment Notice F1",
+      "baseline": 1,
+      "optimized": 1,
+      "delta": 0,
+      "deltaLabel": "0.0 pp"
+    },
+    {
+      "metric": "PDF: Generic FPS F1",
+      "baseline": 1,
+      "optimized": 1,
+      "delta": 0,
+      "deltaLabel": "0.0 pp"
+    },
+    {
+      "metric": "Screenshots: Method Hint Accuracy",
+      "baseline": 0.7222,
+      "optimized": 1,
+      "delta": 0.2778,
+      "deltaLabel": "+27.8 pp"
+    },
+    {
+      "metric": "Gmail: Bank Hint Accuracy",
+      "baseline": 0.9375,
+      "optimized": 1,
+      "delta": 0.0625,
+      "deltaLabel": "+6.3 pp"
+    },
+    {
+      "metric": "Gmail: Amount Accuracy",
+      "baseline": 1,
+      "optimized": 1,
+      "delta": 0,
+      "deltaLabel": "0.0 pp"
+    },
+    {
+      "metric": "Gmail: Merchant Accuracy",
+      "baseline": 0.875,
+      "optimized": 1,
+      "delta": 0.125,
+      "deltaLabel": "+12.5 pp"
+    },
+    {
+      "metric": "Gmail: TxKind Accuracy",
+      "baseline": 1,
+      "optimized": 1,
+      "delta": 0,
+      "deltaLabel": "0.0 pp"
+    },
+    {
+      "metric": "Gmail: Category Accuracy",
+      "baseline": 0.75,
+      "optimized": 0.9167,
+      "delta": 0.1667,
+      "deltaLabel": "+16.7 pp"
+    },
+    {
+      "metric": "PII: Span Recall",
+      "baseline": 1,
+      "optimized": 1,
+      "delta": 0,
+      "deltaLabel": "0.0 pp"
+    },
+    {
+      "metric": "PII: Non-PII Preservation Precision",
+      "baseline": 0.9773,
+      "optimized": 1,
+      "delta": 0.0227,
+      "deltaLabel": "+2.3 pp"
+    },
+    {
+      "metric": "Duplicate: Precision",
+      "baseline": 1,
+      "optimized": 1,
+      "delta": 0,
+      "deltaLabel": "0.0 pp"
+    },
+    {
+      "metric": "Duplicate: Recall",
+      "baseline": 1,
+      "optimized": 1,
+      "delta": 0,
+      "deltaLabel": "0.0 pp"
+    },
+    {
+      "metric": "Duplicate: Keep Recommendation Accuracy",
+      "baseline": 1,
+      "optimized": 1,
+      "delta": 0,
+      "deltaLabel": "0.0 pp"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "id": "cord_test_0004",
+  "merchantName": "GENKI SUSHI",
+  "dateKey": "2026-12-09",
+  "currency": "HKD",
+  "categoryName": "餐飲",
+  "ground_truth": "{\"gt_parse\":{\"menu\":[{\"nm\":\"SALMON SASHIMI\",\"cnt\":\"2\",\"price\":\"76.00\"},{\"nm\":\"CHAWANMUSHI\",\"cnt\":\"1\",\"price\":\"24.00\"},{\"nm\":\"UDON SOUP\",\"cnt\":\"1\",\"price\":\"38.00\"}],\"sub_total\":{\"subtotal_price\":\"138.00\",\"service_price\":\"13.80\"},\"total\":{\"total_price\":\"151.80\"}}}",
+  "ocrLines": [
+    "GENKI SUSHI",
+    "DATE: 2026-12-09",
+    "---",
+    "2x SALMON SASHIMI   76.00",
+    "1x CHAWANMUSHI   24.00",
+    "1x UDON SOUP   38.00",
+    "---",
+    "SUBTOTAL 138.00",
+    "SERVICE 13.80",
+    "TOTAL HKD 151.80"
+  ]
+}

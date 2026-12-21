@@ -1,0 +1,25 @@
+{
+  "id": "ss_mox_02_refund",
+  "datasetClass": "payment_screenshot",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/payment_screenshots/ss_mox_02_refund.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": "Mox Bank",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-12",
+      "merchantName": "APPLE.COM/BILL REFUND",
+      "merchantAliases": [
+        "APPLE.COM/BILL REFUND"
+      ],
+      "amountCents": 6800,
+      "txKind": "refund",
+      "expectedCategoryName": "娛樂購物",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "ocrText": "Mox Bank\n12 DEC 2026\nAPPLE.COM/BILL REFUND\n+HKD 68.00 CR"
+}

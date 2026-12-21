@@ -1,0 +1,59 @@
+{
+  "id": "stmt_09_za_bank",
+  "datasetClass": "pdf_statement",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/pdf_statements/stmt_09_za_bank.pdf",
+  "mimeType": "application/pdf",
+  "expectedBankOrMethod": "ZA Bank",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-02",
+      "merchantName": "CAFE DE CORAL CENTRAL",
+      "merchantAliases": [
+        "CAFE DE CORAL CENTRAL"
+      ],
+      "amountCents": 4900,
+      "txKind": "expense",
+      "expectedCategoryName": "餐飲",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-12-08",
+      "merchantName": "PACIFIC COFFEE HK",
+      "merchantAliases": [
+        "PACIFIC COFFEE HK"
+      ],
+      "amountCents": 4400,
+      "txKind": "expense",
+      "expectedCategoryName": "餐飲",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-12-12",
+      "merchantName": "FPS TRANSFER TO PAYME",
+      "merchantAliases": [
+        "FPS TRANSFER TO PAYME"
+      ],
+      "amountCents": 20000,
+      "txKind": "expense",
+      "expectedCategoryName": "其他支出",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": true
+    }
+  ],
+  "expectedPiiTokens": [
+    {
+      "type": "account",
+      "rawValue": "388-987654-002",
+      "mustPreserveNonPii": [
+        "2026-12-02",
+        "49.00",
+        "CAFE DE CORAL CENTRAL"
+      ]
+    }
+  ]
+}

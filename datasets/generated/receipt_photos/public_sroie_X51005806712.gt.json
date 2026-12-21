@@ -1,0 +1,25 @@
+{
+  "id": "public_sroie_X51005806712",
+  "datasetClass": "receipt_photo",
+  "sourceType": "public_schema_mirror",
+  "sourceRef": "ICDAR-2019-SROIE",
+  "filePath": "generated/receipt_photos/public_sroie_X51005806712.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": null,
+  "expectedCurrency": "MYR",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-12",
+      "merchantName": "99 SPEED MART SDN BHD",
+      "merchantAliases": [
+        "99 SPEED MART SDN BHD"
+      ],
+      "amountCents": 3140,
+      "txKind": "expense",
+      "expectedCategoryName": "日常雜費",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "ocrText": "99 SPEED MART SDN BHD\n12/12/2026 20:14\nMINERAL WATER 6X1.5L 11.40\nHOUSEHOLD TISSUE 20.00\nTOTAL 31.40"
+}

@@ -1,0 +1,15 @@
+{
+  "id": "email_06_sc_mannings",
+  "from": "alert@sc.com",
+  "subject": "Standard Chartered Card Alert",
+  "bodyText": "Card ending 6677 used at MANNINGS STORE 104 for HKD 168.00 on 07 Dec 2026.",
+  "internalDateMs": 1796616000000,
+  "expected": {
+    "merchantName": "MANNINGS STORE 104",
+    "amountCents": 16800,
+    "txKind": "expense",
+    "bankHint": "渣打銀行",
+    "category": "醫療保健",
+    "isPaymentNotice": false
+  }
+}

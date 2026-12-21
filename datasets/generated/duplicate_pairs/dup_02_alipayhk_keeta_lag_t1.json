@@ -1,0 +1,40 @@
+{
+  "id": "dup_02_alipayhk_keeta_lag_t1",
+  "expectedDuplicate": true,
+  "entries": [
+    {
+      "id": "e1",
+      "txKind": "expense",
+      "merchantName": "AlipayHK*KEETA",
+      "amountCents": 12665,
+      "occurredAt": "2026-12-11T19:00:00+08:00",
+      "createdAt": "2026-12-11T19:00:00+08:00",
+      "receiptKey": null,
+      "note": null,
+      "tags": [],
+      "lines": [
+        {
+          "accountId": "acc_alipay",
+          "accountKind": "liability"
+        }
+      ]
+    },
+    {
+      "id": "e2",
+      "txKind": "expense",
+      "merchantName": "##KEETA FOOD HKG",
+      "amountCents": 12665,
+      "occurredAt": "2026-12-11T23:30:00+08:00",
+      "createdAt": "2026-12-11T23:30:00+08:00",
+      "receiptKey": null,
+      "note": null,
+      "tags": [],
+      "lines": [
+        {
+          "accountId": "acc_alipay",
+          "accountKind": "liability"
+        }
+      ]
+    }
+  ]
+}

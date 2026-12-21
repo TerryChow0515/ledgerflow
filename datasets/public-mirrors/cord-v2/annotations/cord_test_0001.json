@@ -1,0 +1,18 @@
+{
+  "id": "cord_test_0001",
+  "merchantName": "BREADTALK BAKERY",
+  "dateKey": "2026-12-01",
+  "currency": "HKD",
+  "categoryName": "餐飲",
+  "ground_truth": "{\"gt_parse\":{\"menu\":[{\"nm\":\"FLOSS BUN\",\"cnt\":\"2\",\"price\":\"32.00\"},{\"nm\":\"ICED LATTE\",\"cnt\":\"1\",\"price\":\"28.00\"}],\"sub_total\":{\"subtotal_price\":\"60.00\"},\"total\":{\"total_price\":\"60.00\"}}}",
+  "ocrLines": [
+    "BREADTALK BAKERY",
+    "DATE: 2026-12-01",
+    "---",
+    "2x FLOSS BUN   32.00",
+    "1x ICED LATTE   28.00",
+    "---",
+    "SUBTOTAL 60.00",
+    "TOTAL HKD 60.00"
+  ]
+}

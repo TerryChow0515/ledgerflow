@@ -1,0 +1,59 @@
+{
+  "id": "stmt_07_dbs_live_fresh",
+  "datasetClass": "pdf_statement",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/pdf_statements/stmt_07_dbs_live_fresh.pdf",
+  "mimeType": "application/pdf",
+  "expectedBankOrMethod": "DBS 星展",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-04",
+      "merchantName": "SPOTIFY HONG KONG",
+      "merchantAliases": [
+        "SPOTIFY HONG KONG"
+      ],
+      "amountCents": 6800,
+      "txKind": "expense",
+      "expectedCategoryName": "娛樂購物",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-12-09",
+      "merchantName": "IKEA HONG KONG",
+      "merchantAliases": [
+        "IKEA HONG KONG"
+      ],
+      "amountCents": 34900,
+      "txKind": "expense",
+      "expectedCategoryName": "日常雜費",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-12-13",
+      "merchantName": "STEAM GAMES PURCHASE",
+      "merchantAliases": [
+        "STEAM GAMES PURCHASE"
+      ],
+      "amountCents": 15600,
+      "txKind": "expense",
+      "expectedCategoryName": "娛樂購物",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "expectedPiiTokens": [
+    {
+      "type": "card",
+      "rawValue": "4862 9900 1122 3344",
+      "mustPreserveNonPii": [
+        "04 DEC",
+        "68.00",
+        "SPOTIFY HONG KONG"
+      ]
+    }
+  ]
+}

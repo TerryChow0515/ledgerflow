@@ -1,0 +1,15 @@
+{
+  "id": "email_12_zabank_salary",
+  "from": "notice@bank.za.group",
+  "subject": "ZA Bank Salary Deposit",
+  "bodyText": "Payroll salary received from ACME HK LTD for HKD 32,000.00.",
+  "internalDateMs": 1796097600000,
+  "expected": {
+    "merchantName": "ACME HK LTD",
+    "amountCents": 3200000,
+    "txKind": "income",
+    "bankHint": "ZA Bank",
+    "category": null,
+    "isPaymentNotice": false
+  }
+}

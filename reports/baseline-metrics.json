@@ -1,0 +1,247 @@
+{
+  "schemaVersion": "1.0",
+  "evaluatedAt": "2026-12-15T15:07:14.463Z",
+  "gitHead": "3a3fe4fee5370fd058729a6a55c7d99240eb514e",
+  "datasetSeed": 20261215,
+  "fileHashes": {
+    "apps/web/src/lib/pdf-statement.ts": "ec86d4a4eae8686254c151acb65ac1199e15dd34691540f0236f96f9a706fd43",
+    "apps/web/src/lib/gmail-alerts.ts": "eebaeb61291510d9b6effbb4c050a6580f2916a2a090352419a430c6a95652a3",
+    "apps/web/src/lib/pii-redact.ts": "9282cfaaeb35d5615ba54e07c2326ccb6424042f6f6cf9af77b55f8515c3806d",
+    "apps/web/src/lib/duplicate-entries.ts": "6100f764a95f5feeb71afb1c3a8c08d645e2b52f2d103c2a536c509089950df6",
+    "apps/web/src/lib/byok-ai.ts": "2255f35b9d9dfedcd1ef28aa8d0502326e0da3262fe03921ee85d11dc4dc0b29",
+    "apps/web/src/lib/merchant-history-suggest.ts": "a81c4c23d6ac23f0ef077adff81404debf2575ea1e7ac95cf1505a46e0789dfd"
+  },
+  "learningSuggestAvailable": true,
+  "metrics": {
+    "overall": {
+      "bankAndMethodRecognitionRate": 0.8511,
+      "pdfTransactionF1": 1,
+      "gmailAlertAccuracy": 1,
+      "piiRedactionF1": 0.9677,
+      "duplicateDetectionF1": 1,
+      "aiOcrFixtureAccuracy": 0.3333
+    },
+    "pdfStatements": {
+      "statementCount": 13,
+      "bankHintHits": 40,
+      "bankHintAccuracy": 0.9231,
+      "expectedTransactions": 41,
+      "parsedTransactions": 41,
+      "tp": 41,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1,
+      "dateAccuracy": 1,
+      "amountExactCentsAccuracy": 0.9512,
+      "merchantMatchRate": 1,
+      "txKindAccuracy": 1,
+      "categoryAccuracy": 0.8333,
+      "paymentNoticeF1": 1,
+      "genericFpsF1": 1
+    },
+    "paymentScreenshots": {
+      "screenshotCount": 18,
+      "bankOrMethodHits": 13,
+      "bankOrMethodAccuracy": 0.7222
+    },
+    "gmailAlerts": {
+      "emailCount": 17,
+      "parseDecisionAccuracy": 1,
+      "bankHintAccuracy": 0.9375,
+      "amountAccuracy": 1,
+      "merchantAccuracy": 0.875,
+      "txKindAccuracy": 1,
+      "categoryAccuracy": 0.75,
+      "paymentNoticeAccuracy": 1
+    },
+    "piiRedaction": {
+      "sampleCount": 15,
+      "piiSpanRecall": 1,
+      "nonPiiPreservationPrecision": 0.9773,
+      "f1": 0.9677,
+      "tp": 15,
+      "fp": 1,
+      "fn": 0
+    },
+    "duplicateDetection": {
+      "pairCount": 16,
+      "tp": 10,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1,
+      "keepRecommendationAccuracy": 1
+    },
+    "aiOcrFixtures": {
+      "fixtureCount": 6,
+      "passedCount": 2,
+      "accuracy": 0.3333,
+      "pureHelpersExported": false
+    }
+  },
+  "errors": {
+    "pdfStatements": [
+      {
+        "id": "stmt_04_bochk_savings_fps",
+        "field": "category",
+        "merchant": "FPS ALIPAYHK EDDA TOPUP",
+        "expected": "其他支出",
+        "actual": "待分類"
+      },
+      {
+        "id": "stmt_04_bochk_savings_fps",
+        "field": "category",
+        "merchant": "FPS PAYME WALLET TRANSFER",
+        "expected": "其他支出",
+        "actual": "待分類"
+      },
+      {
+        "id": "stmt_05_sc_simply_cash",
+        "field": "amountCents",
+        "merchant": "MANNINGS STORE 104",
+        "expected": 16800,
+        "actual": 10416800
+      },
+      {
+        "id": "stmt_05_sc_simply_cash",
+        "field": "category",
+        "merchant": "MANNINGS STORE 104",
+        "expected": "醫療保健",
+        "actual": "日常雜費"
+      },
+      {
+        "id": "stmt_09_za_bank",
+        "field": "category",
+        "merchant": "FPS TRANSFER TO PAYME",
+        "expected": "其他支出",
+        "actual": "待分類"
+      },
+      {
+        "id": "stmt_10_bea_east_asia",
+        "field": "bankHint",
+        "expected": "東亞銀行 BEA",
+        "actual": null
+      },
+      {
+        "id": "stmt_13_multicurrency_fx",
+        "field": "amountCents",
+        "merchant": "OPENAI LLC USD 20.00",
+        "expected": 15640,
+        "actual": 2000
+      },
+      {
+        "id": "stmt_13_multicurrency_fx",
+        "field": "category",
+        "merchant": "MATSUMOTO KIYOSHI JPY 3200",
+        "expected": "醫療保健",
+        "actual": "待分類"
+      },
+      {
+        "id": "stmt_13_multicurrency_fx",
+        "field": "category",
+        "merchant": "CATHAY PACIFIC HKG",
+        "expected": "交通",
+        "actual": "待分類"
+      }
+    ],
+    "paymentScreenshots": [
+      {
+        "id": "ss_payme_01_tamjai",
+        "expected": "PayMe",
+        "actual": "HSBC 滙豐"
+      },
+      {
+        "id": "ss_wechat_01_parknshop",
+        "expected": "WeChat Pay HK",
+        "actual": null
+      },
+      {
+        "id": "ss_wechat_02_sushiro",
+        "expected": "WeChat Pay HK",
+        "actual": null
+      },
+      {
+        "id": "ss_fps_01_hkbn",
+        "expected": "FPS 轉數快",
+        "actual": null
+      },
+      {
+        "id": "ss_fps_02_edda_wallet",
+        "expected": "FPS 轉數快",
+        "actual": "AlipayHK"
+      }
+    ],
+    "gmailAlerts": [
+      {
+        "id": "email_04_payme_dinner",
+        "field": "bankHint",
+        "expected": "PayMe",
+        "actual": "HSBC 滙豐"
+      },
+      {
+        "id": "email_04_payme_dinner",
+        "field": "category",
+        "expected": "餐飲",
+        "actual": "待分類"
+      },
+      {
+        "id": "email_06_sc_mannings",
+        "field": "category",
+        "expected": "醫療保健",
+        "actual": "日常雜費"
+      },
+      {
+        "id": "email_12_zabank_salary",
+        "field": "merchantName",
+        "expected": "ACME HK LTD",
+        "actual": "ZA Bank Salary Deposit"
+      },
+      {
+        "id": "email_16_bochk_hash_prefix",
+        "field": "merchantName",
+        "expected": "KEETA FOOD HKG",
+        "actual": "BOC Chill Card Alert"
+      },
+      {
+        "id": "email_16_bochk_hash_prefix",
+        "field": "category",
+        "expected": "餐飲",
+        "actual": "待分類"
+      }
+    ],
+    "piiRedaction": [
+      {
+        "id": "pii_09_hk_phone_label",
+        "field": "overRedaction",
+        "expected": "10/12",
+        "actual": "$1[PHONE]/12 NETFLIX 78.00"
+      }
+    ],
+    "duplicateDetection": [],
+    "aiOcrFixtures": [
+      {
+        "id": "ai_01_valid_json_receipt",
+        "expected": "parseReceiptOcrResponsePayload export",
+        "actual": "missing"
+      },
+      {
+        "id": "ai_02_markdown_fenced_json",
+        "expected": "parseReceiptOcrResponsePayload export",
+        "actual": "missing"
+      },
+      {
+        "id": "ai_04_invalid_uuid_hallucination_defense",
+        "expected": "parseBankStatementAiResponsePayload export",
+        "actual": "missing"
+      },
+      {
+        "id": "ai_06_jpy_fx_conversion",
+        "expected": "parseReceiptOcrResponsePayload export",
+        "actual": "missing"
+      }
+    ]
+  }
+}

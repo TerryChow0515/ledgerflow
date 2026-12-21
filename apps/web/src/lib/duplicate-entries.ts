@@ -1,4 +1,11 @@
-import { getHkDateKey, normalizeMerchantName, type JournalEntryDto } from '@ledgerflow/shared';
+import {
+  cleanBankMerchantPrefix,
+  getHkDateKey,
+  normalizeMerchantName,
+  type JournalEntryDto,
+  type LocalLearningMemoryDto,
+} from '@ledgerflow/shared';
+import { lookupLearningSuggestion } from './learning-memory';
 import { toEpochMs } from './local-engine/vault-store';
 
 export interface SamePaymentDuplicateGroup {
@@ -12,8 +19,79 @@ export interface SamePaymentDuplicateGroup {
 }
 
 const DEFAULT_SAME_ACCOUNT_WINDOW_MS = 12 * 60 * 60 * 1000;
-const DEFAULT_SAME_MERCHANT_WINDOW_MS = 48 * 60 * 60 * 1000;
+const DEFAULT_SAME_MERCHANT_WINDOW_MS = 72 * 60 * 60 * 1000; // T+3 銀行過帳時差視窗
+const DRAFT_SAME_MERCHANT_WINDOW_MS = 48 * 60 * 60 * 1000;
 const RECENT_CREATED_DUP_WINDOW_MS = 2 * 60 * 60 * 1000;
+
+const HK_MERCHANT_ALIAS_GROUPS: Array<{ canonical: string; pattern: RegExp }> = [
+  { canonical: 'mcdonalds', pattern: /mcdonald|麥當勞/i },
+  { canonical: 'tamjai', pattern: /tamjai|譚仔/i },
+  { canonical: 'starbucks', pattern: /starbucks|星巴克/i },
+  { canonical: 'parknshop', pattern: /parknshop|百佳/i },
+  { canonical: 'wellcome', pattern: /wellcome|惠康/i },
+  { canonical: '7eleven', pattern: /7\s*eleven|7\s*11|7eleven/i },
+  { canonical: 'mannings', pattern: /mannings|萬寧/i },
+  { canonical: 'watsons', pattern: /watsons|屈臣氏/i },
+  { canonical: 'sushiro', pattern: /sushiro|壽司郎/i },
+  { canonical: 'genkisushi', pattern: /genki|元気|元氣/i },
+  { canonical: 'fairwood', pattern: /fairwood|大快活/i },
+  { canonical: 'cafedecoral', pattern: /cafe\s*de\s*coral|大家樂/i },
+  { canonical: 'tsuiwah', pattern: /tsui\s*wah|翠華/i },
+  { canonical: 'donki', pattern: /don\s*don\s*donki|donki|驚安/i },
+  { canonical: 'keeta', pattern: /\bkeeta\b/i },
+  { canonical: 'mtr', pattern: /\bmtr\b|港鐵/i },
+];
+
+/**
+ * 跨來源商戶規範化（用於去重與 T+3 跨行／跨錢包比對）：
+ * 剝除 `##`、`ALIPAYHK*`、`PAYME*`、`KEETA*`、`HKG`、`HONG KONG` 及分店括號備註，
+ * 並統一名稱與中英香港常見商戶別名（及本機學習記憶別名）。
+ */
+export function canonicalizeMerchantForDedup(
+  name: string,
+  learningMemory?: LocalLearningMemoryDto | null,
+): string {
+  let base = cleanBankMerchantPrefix(name).normalize('NFKC').trim();
+  if (!base) return '';
+
+  if (learningMemory) {
+    const learned = lookupLearningSuggestion(learningMemory, base);
+    if (learned?.canonicalMerchantName) {
+      base = learned.canonicalMerchantName.normalize('NFKC').trim();
+    }
+  }
+
+  // 剝除電子錢包／外賣平台前綴（如 AlipayHK*KEETA -> KEETA）
+  base = base.replace(
+    /^(?:alipayhk|alipay|payme|wechat\s*pay|wechat|keeta|foodpanda|deliveroo)\s*\*\s*/i,
+    '',
+  );
+
+  // 若剝除分店括號（如「棋哥燒鵝 (寶文街)」或「PARKNSHOP (HK) LTD」）後仍具辨識度，予以清理
+  const withoutParens = base.replace(/\s*[(（][^()（）]{1,32}[)）]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (withoutParens.length >= 2) {
+    base = withoutParens;
+  }
+
+  // 剝除尾碼地區／公司後綴
+  const withoutSuffix = base
+    .replace(/\s+(?:hong\s*kong|hkg|hk|ltd|limited)\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (withoutSuffix.length >= 2) {
+    base = withoutSuffix;
+  }
+
+  const norm = normalizeMerchantName(base);
+  if (!norm) return '';
+
+  for (const group of HK_MERCHANT_ALIAS_GROUPS) {
+    if (group.pattern.test(norm)) {
+      return group.canonical;
+    }
+  }
+  return norm;
+}
 
 /**
  * 取得交易分錄的主要付款／收款帳戶 ID（資產或信用卡負債帳戶）
@@ -30,11 +108,26 @@ function scoreEntryToKeep(entry: JournalEntryDto): number {
   if (entry.receiptKey) score += 100;
   if (entry.note && entry.note.trim().length > 0) score += 20;
   if (entry.tags && entry.tags.length > 0) score += 10;
-  // 偏向保留商戶名稱較詳細的記錄（例如「棋哥燒鵝 (寶文街)」優先於「棋哥燒鵝」或「Keeta」）
-  const len = entry.merchantName.trim().length;
-  score += Math.min(len, 40);
-  // 若商戶名稱為通用外賣／錢包平台，微幅降權以優先保留實際餐廳名
-  if (/^(keeta|foodpanda|deliveroo|alipay|alipayhk|payme|wechat\s*pay|fps)$/i.test(entry.merchantName.trim())) {
+
+  // 優先保留已分類紀錄，降權「待分類」
+  const expenseLine = entry.lines.find((l) => l.accountKind === 'expense');
+  if (expenseLine?.accountName && expenseLine.accountName !== '待分類') {
+    score += 25;
+  } else if (expenseLine?.accountName === '待分類') {
+    score -= 10;
+  }
+
+  const trimmedName = entry.merchantName.trim();
+  // 偏向保留商戶名稱較詳細、乾淨的記錄（例如「棋哥燒鵝 (寶文街)」優先於「棋哥燒鵝」或「Keeta」）
+  score += Math.min(trimmedName.length, 40);
+
+  // 降權未清洗之銀行前綴/地區代碼原始字串
+  if (/^##/.test(trimmedName) || /\b(?:HKG|HONG\s*KONG)$/i.test(trimmedName)) {
+    score -= 12;
+  }
+
+  // 若商戶名稱為通用外賣／錢包平台，降權以優先保留實際餐廳名
+  if (/^(keeta|foodpanda|deliveroo|alipay|alipayhk|payme|wechat\s*pay|fps)$/i.test(trimmedName)) {
     score -= 15;
   }
   return score;
@@ -44,8 +137,8 @@ function scoreEntryToKeep(entry: JournalEntryDto): number {
  * 偵測「疑似同一筆付款」的重複支出群組：
  * - 同金額（整數港仙完全相同）
  * - 符合以下任一條件即歸為同一組：
- *   1) 24 小時內且使用同一付款帳戶（即使商戶名不同，例如「棋哥燒鵝 (寶文街)」、「棋哥燒鵝」、「Keeta」）；
- *   2) 48 小時內且正規化商戶名稱相同。
+ *   1) 同日 12 小時內且使用同一付款帳戶（或 2 小時內重掃錯年份收據）；
+ *   2) T+3（72 小時）內且跨來源規範化商戶名稱／中英別名相同（含銀行過帳時差）。
  */
 export function findSamePaymentDuplicateGroups(
   entries: JournalEntryDto[],
@@ -54,12 +147,14 @@ export function findSamePaymentDuplicateGroups(
     sameMerchantWindowHours?: number;
     lookbackDays?: number;
     now?: Date;
+    learningMemory?: LocalLearningMemoryDto | null;
   },
 ): SamePaymentDuplicateGroup[] {
   const sameAccWindowMs =
     (options?.sameAccountWindowHours ?? 12) * 60 * 60 * 1000 || DEFAULT_SAME_ACCOUNT_WINDOW_MS;
   const sameMerchWindowMs =
-    (options?.sameMerchantWindowHours ?? 48) * 60 * 60 * 1000 || DEFAULT_SAME_MERCHANT_WINDOW_MS;
+    (options?.sameMerchantWindowHours ?? 72) * 60 * 60 * 1000 || DEFAULT_SAME_MERCHANT_WINDOW_MS;
+  const learningMemory = options?.learningMemory ?? null;
   const lookbackStartMs =
     options?.lookbackDays !== undefined
       ? (options.now ?? new Date()).getTime() - options.lookbackDays * 24 * 60 * 60 * 1000
@@ -74,7 +169,7 @@ export function findSamePaymentDuplicateGroups(
     )
     .sort((a, b) => toEpochMs(a.occurredAt) - toEpochMs(b.occurredAt));
 
-  // 先按精確金額分組，再在同金額組內用相鄰時間視窗聚類（Union-Find / BFS）
+  // 先按精確金額分組，再在同金額組內用相鄰時間視窗聚類（BFS）
   const byAmount = new Map<number, JournalEntryDto[]>();
   for (const e of expenses) {
     const arr = byAmount.get(e.amountCents) ?? [];
@@ -100,7 +195,7 @@ export function findSamePaymentDuplicateGroups(
         const cur = list[curIdx]!;
         const curMs = toEpochMs(cur.occurredAt);
         const curAcc = getPrimaryPaymentAccountId(cur);
-        const curNorm = normalizeMerchantName(cur.merchantName);
+        const curCanon = canonicalizeMerchantForDedup(cur.merchantName, learningMemory);
 
         for (let j = 0; j < list.length; j++) {
           if (visited[j]) continue;
@@ -109,7 +204,7 @@ export function findSamePaymentDuplicateGroups(
           const createdDiffMs = Math.abs(toEpochMs(cand.createdAt) - toEpochMs(cur.createdAt));
 
           const candAcc = getPrimaryPaymentAccountId(cand);
-          const candNorm = normalizeMerchantName(cand.merchantName);
+          const candCanon = canonicalizeMerchantForDedup(cand.merchantName, learningMemory);
 
           const sameAccount = Boolean(curAcc && candAcc && curAcc === candAcc);
           const sameAccountMatch =
@@ -119,8 +214,10 @@ export function findSamePaymentDuplicateGroups(
               // 涵蓋 OCR 收據辨識錯年份但於 2 小時內連掃兩張單據的情況
               (createdDiffMs <= RECENT_CREATED_DUP_WINDOW_MS &&
                 getHkDateKey(cur.occurredAt).slice(5) === getHkDateKey(cand.occurredAt).slice(5)));
+
           const sameMerchantMatch =
-            Boolean(curNorm && candNorm && curNorm === candNorm) && diffMs <= sameMerchWindowMs;
+            Boolean(curCanon && candCanon && curCanon === candCanon) &&
+            diffMs <= sameMerchWindowMs;
 
           if (sameAccountMatch || sameMerchantMatch) {
             visited[j] = true;
@@ -171,8 +268,9 @@ export function findSamePaymentDuplicateGroups(
 }
 
 /**
- * 記帳／掃描收據前即時檢查：24 小時內是否已有同金額且同付款帳戶（或同日同金額）的支出，
- * 協助用戶避免把餐廳單據、外賣 App 截圖與信用卡扣款重複記成多筆。
+ * 記帳／掃描收據前即時檢查：
+ * - 12 小時內同付款帳戶或同日同金額支出；
+ * - 48 小時內跨日同／相似商戶（含中英別名與學習別名）預警。
  */
 export function findPotentialDuplicateForDraft(
   entries: JournalEntryDto[],
@@ -181,6 +279,8 @@ export function findPotentialDuplicateForDraft(
     amountCents: number;
     accountId: string;
     occurredAtIso: string;
+    merchantName?: string;
+    learningMemory?: LocalLearningMemoryDto | null;
   },
 ): JournalEntryDto | null {
   if (draft.txKind !== 'expense' || !Number.isSafeInteger(draft.amountCents) || draft.amountCents <= 0) {
@@ -190,6 +290,9 @@ export function findPotentialDuplicateForDraft(
   const draftMs = toEpochMs(draft.occurredAtIso);
   const draftDateKey = getHkDateKey(draft.occurredAtIso);
   const draftMonthDay = draftDateKey.slice(5);
+  const draftCanon = draft.merchantName
+    ? canonicalizeMerchantForDedup(draft.merchantName, draft.learningMemory)
+    : '';
   const nowMs = Date.now();
   let bestMatch: JournalEntryDto | null = null;
   let bestDiff = Number.POSITIVE_INFINITY;
@@ -203,8 +306,17 @@ export function findPotentialDuplicateForDraft(
       sameAccount &&
       Math.abs(nowMs - toEpochMs(e.createdAt)) <= RECENT_CREATED_DUP_WINDOW_MS &&
       getHkDateKey(e.occurredAt).slice(5) === draftMonthDay;
+    const crossDaySameMerchant =
+      Boolean(draftCanon) &&
+      diffMs <= DRAFT_SAME_MERCHANT_WINDOW_MS &&
+      canonicalizeMerchantForDedup(e.merchantName, draft.learningMemory) === draftCanon;
 
-    if ((sameAccount && diffMs <= DEFAULT_SAME_ACCOUNT_WINDOW_MS) || sameDate || recentlyScannedSameMonthDay) {
+    if (
+      (sameAccount && diffMs <= DEFAULT_SAME_ACCOUNT_WINDOW_MS) ||
+      sameDate ||
+      recentlyScannedSameMonthDay ||
+      crossDaySameMerchant
+    ) {
       if (diffMs < bestDiff) {
         bestDiff = diffMs;
         bestMatch = e;

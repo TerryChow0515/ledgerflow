@@ -1,0 +1,37 @@
+{
+  "id": "public_cord_cord_test_0002",
+  "datasetClass": "receipt_photo",
+  "sourceType": "public_schema_mirror",
+  "sourceRef": "CORD-v2",
+  "filePath": "generated/receipt_photos/public_cord_cord_test_0002.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": null,
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-04",
+      "merchantName": "YOSHINOYA RESTAURANT",
+      "merchantAliases": [
+        "YOSHINOYA RESTAURANT"
+      ],
+      "amountCents": 5400,
+      "txKind": "expense",
+      "expectedCategoryName": "餐飲",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false,
+      "lineItems": [
+        {
+          "name": "BEEF BOWL REGULAR",
+          "amountCents": 4600,
+          "categoryName": "餐飲"
+        },
+        {
+          "name": "GREEN TEA",
+          "amountCents": 800,
+          "categoryName": "餐飲"
+        }
+      ]
+    }
+  ],
+  "ocrText": "YOSHINOYA RESTAURANT\nDATE: 2026-12-04\n---\n1x BEEF BOWL REGULAR   46.00\n1x GREEN TEA   8.00\n---\nSUBTOTAL 54.00\nTOTAL HKD 54.00"
+}

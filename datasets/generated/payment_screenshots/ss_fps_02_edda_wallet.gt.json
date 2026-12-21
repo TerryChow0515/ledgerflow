@@ -1,0 +1,25 @@
+{
+  "id": "ss_fps_02_edda_wallet",
+  "datasetClass": "payment_screenshot",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/payment_screenshots/ss_fps_02_edda_wallet.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": "FPS 轉數快",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-04",
+      "merchantName": "ALIPAYHK EDDA TOPUP",
+      "merchantAliases": [
+        "ALIPAYHK EDDA TOPUP"
+      ],
+      "amountCents": 50000,
+      "txKind": "transfer",
+      "expectedCategoryName": "其他支出",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": true
+    }
+  ],
+  "ocrText": "FPS EDDA AUTOPAY\nDATE: 2026-12-04 15:11\nPAYEE: ALIPAYHK EDDA TOPUP\nHKD 500.00"
+}

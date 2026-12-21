@@ -1,0 +1,38 @@
+{
+  "id": "ss_hsbc_02_everymile_batch",
+  "datasetClass": "payment_screenshot",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/payment_screenshots/ss_hsbc_02_everymile_batch.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": "HSBC 滙豐",
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-10",
+      "merchantName": "UBER TRIP HKG",
+      "merchantAliases": [
+        "UBER TRIP HKG"
+      ],
+      "amountCents": 9240,
+      "txKind": "expense",
+      "expectedCategoryName": "交通",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    },
+    {
+      "dateKey": "2026-12-10",
+      "merchantName": "MANNINGS STORE 104",
+      "merchantAliases": [
+        "萬寧",
+        "MANNINGS"
+      ],
+      "amountCents": 16800,
+      "txKind": "expense",
+      "expectedCategoryName": "醫療保健",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "ocrText": "HSBC EveryMile\n10 DEC 2026 UBER TRIP HKG HKD 92.40\n10 DEC 2026 MANNINGS STORE 104 HKD 168.00"
+}

@@ -20,7 +20,9 @@ import type {
   DeviceTokenDto,
   FxRatesResponseDto,
   JournalEntryDto,
+  LearningFeedbackInput,
   LedgerResponseDto,
+  LocalLearningMemoryDto,
   ManualBatchTransactionsInput,
   ManualTransactionInput,
   OrphanCleanupRequestInput,
@@ -74,18 +76,23 @@ import {
   localCreateTemplate,
   localDeleteAaReceivable,
   localDeleteCategoryAccount,
+  localDeleteLearningRule,
   localDeleteSinkingFund,
   localDeleteTemplate,
   localDeleteTransaction,
   localGetAaReceivables,
+  localGetLearningMemory,
   localGetSettings,
   localGetSinkingFunds,
   localGetTemplates,
   localMaterializeRecurringEntries,
   localReconcileAccount,
+  localRecordLearningFeedback,
   localRecordSinkingFundEvent,
   localReorderAccounts,
+  localResetLearningMemory,
   localSettleAaReceivable,
+  localToggleLearningRule,
   localUpdateAaReceivable,
   localUpdateAccount,
   localUpdateSettings,
@@ -522,6 +529,27 @@ export const api = {
 
   getTagAnalytics(cycleOffset?: number): Promise<{ tags: TagBreakdownDto[] }> {
     return runLocal(() => getLocalTagAnalytics(cycleOffset));
+  },
+
+  // --- R3: 本機持續學習記憶（純本機、離線可用） ---
+  getLearningMemory(): Promise<LocalLearningMemoryDto> {
+    return runLocal(() => localGetLearningMemory());
+  },
+
+  recordLearningFeedback(payload: LearningFeedbackInput): Promise<LocalLearningMemoryDto> {
+    return runLocal(() => localRecordLearningFeedback(payload));
+  },
+
+  toggleLearningRule(ruleId: string, isActive?: boolean): Promise<LocalLearningMemoryDto> {
+    return runLocal(() => localToggleLearningRule(ruleId, isActive));
+  },
+
+  deleteLearningRule(ruleId: string): Promise<LocalLearningMemoryDto> {
+    return runLocal(() => localDeleteLearningRule(ruleId));
+  },
+
+  resetLearningMemory(): Promise<LocalLearningMemoryDto> {
+    return runLocal(() => localResetLearningMemory());
   },
 
   // --- 向後相容介面（純 Google Drive 模式無需遠端裝置配對或伺服器 Push）---

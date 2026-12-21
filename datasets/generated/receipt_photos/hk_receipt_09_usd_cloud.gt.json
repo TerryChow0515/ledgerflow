@@ -1,0 +1,26 @@
+{
+  "id": "hk_receipt_09_usd_cloud",
+  "datasetClass": "receipt_photo",
+  "sourceType": "synthetic_hk",
+  "sourceRef": "hk-synthetic-v1",
+  "filePath": "generated/receipt_photos/hk_receipt_09_usd_cloud.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": "Citi 花旗",
+  "expectedCurrency": "USD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-13",
+      "merchantName": "OPENAI LLC",
+      "merchantAliases": [
+        "OPENAI",
+        "CHATGPT"
+      ],
+      "amountCents": 2000,
+      "txKind": "expense",
+      "expectedCategoryName": "娛樂購物",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false
+    }
+  ],
+  "ocrText": "OPENAI LLC SAN FRANCISCO\nDATE: 2026-12-13\nCHATGPT PLUS SUBSCRIPTION\nTOTAL PAID USD 20.00"
+}

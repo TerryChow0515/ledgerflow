@@ -1,0 +1,15 @@
+{
+  "id": "email_03_alipayhk_keeta",
+  "from": "notice@alipayhk.com",
+  "subject": "AlipayHK 付款成功通知",
+  "bodyText": "商戶名稱：AlipayHK*KEETA\n交易金額：HK$ 128.00\n錢包餘額：HK$ 412.00",
+  "internalDateMs": 1796443200000,
+  "expected": {
+    "merchantName": "AlipayHK*KEETA",
+    "amountCents": 12800,
+    "txKind": "expense",
+    "bankHint": "AlipayHK",
+    "category": "餐飲",
+    "isPaymentNotice": false
+  }
+}

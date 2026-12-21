@@ -1,0 +1,37 @@
+{
+  "id": "public_cord_cord_test_0003",
+  "datasetClass": "receipt_photo",
+  "sourceType": "public_schema_mirror",
+  "sourceRef": "CORD-v2",
+  "filePath": "generated/receipt_photos/public_cord_cord_test_0003.png",
+  "mimeType": "image/png",
+  "expectedBankOrMethod": null,
+  "expectedCurrency": "HKD",
+  "expectedTransactions": [
+    {
+      "dateKey": "2026-12-06",
+      "merchantName": "STARBUCKS COFFEE",
+      "merchantAliases": [
+        "STARBUCKS COFFEE"
+      ],
+      "amountCents": 6500,
+      "txKind": "expense",
+      "expectedCategoryName": "餐飲",
+      "isPaymentNotice": false,
+      "isGenericFpsTransfer": false,
+      "lineItems": [
+        {
+          "name": "GRANDE AMERICANO",
+          "amountCents": 3900,
+          "categoryName": "餐飲"
+        },
+        {
+          "name": "CROISSANT",
+          "amountCents": 2600,
+          "categoryName": "餐飲"
+        }
+      ]
+    }
+  ],
+  "ocrText": "STARBUCKS COFFEE\nDATE: 2026-12-06\n---\n1x GRANDE AMERICANO   39.00\n1x CROISSANT   26.00\n---\nSUBTOTAL 65.00\nTOTAL HKD 65.00"
+}

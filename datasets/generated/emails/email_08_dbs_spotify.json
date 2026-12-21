@@ -1,0 +1,15 @@
+{
+  "id": "email_08_dbs_spotify",
+  "from": "alerts@dbs.com.hk",
+  "subject": "DBS Card Spending Alert",
+  "bodyText": "Spent HKD 68.00 at SPOTIFY HONG KONG on 09 Dec 2026.",
+  "internalDateMs": 1796788800000,
+  "expected": {
+    "merchantName": "SPOTIFY HONG KONG",
+    "amountCents": 6800,
+    "txKind": "expense",
+    "bankHint": "DBS 星展",
+    "category": "娛樂購物",
+    "isPaymentNotice": false
+  }
+}

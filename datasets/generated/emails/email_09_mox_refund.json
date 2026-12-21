@@ -1,0 +1,15 @@
+{
+  "id": "email_09_mox_refund",
+  "from": "support@mox.com",
+  "subject": "Mox Card Refund Credited",
+  "bodyText": "Merchant: APPLE.COM/BILL\nRefund HKD 68.00 CR has been credited to your Mox account.",
+  "internalDateMs": 1796875200000,
+  "expected": {
+    "merchantName": "APPLE.COM/BILL",
+    "amountCents": 6800,
+    "txKind": "refund",
+    "bankHint": "Mox Bank",
+    "category": "娛樂購物",
+    "isPaymentNotice": false
+  }
+}

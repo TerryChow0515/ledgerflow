@@ -13,6 +13,10 @@ import {
 import { loadVault, type LedgerVaultData } from './local-engine/vault-store';
 import { computePurchaseAffordabilityPlan } from './purchase-planner';
 import { computeSavingsRateTrend } from './savings-rate-trend';
+import {
+  computeSubscriptionRadar,
+  detectUndiscoveredSubscriptions,
+} from './subscription-radar';
 import { computeTripBudgetProgress, loadVaultTripBudgets, type TripBudgetConfig } from './trip-budget';
 import { inspectVaultIntegritySync } from './vault-health';
 import { parseCantoneseVoiceBatch } from './voice';
@@ -22,6 +26,7 @@ export type OfflineIntentKind =
   | 'trip_budget'
   | 'vault_health'
   | 'sinking_funds'
+  | 'subscriptions'
   | 'card_debt'
   | 'cycle_summary'
   | 'entry_draft'
@@ -144,6 +149,7 @@ export function classifyOfflineIntent(
     trip_budget: 0,
     vault_health: 0,
     sinking_funds: 0,
+    subscriptions: 0,
     card_debt: 0,
     cycle_summary: 0,
   };
@@ -210,7 +216,12 @@ export function classifyOfflineIntent(
     scores.sinking_funds += 6;
   }
 
-  // --- 5. 信用卡結欠查詢 ---
+  // --- 5. 固定訂閱與自動扣帳查詢 ---
+  if (/訂閱|月費|固定開支|固定帳單|自動扣帳|自動轉帳.*月費|每個月固定/i.test(msg)) {
+    scores.subscriptions += 7;
+  }
+
+  // --- 6. 信用卡結欠查詢 ---
   if (/卡數|找卡數|信用卡.*(?:爭|欠|幾多|結欠|餘額|碌咗|還)|(?:爭|欠).*(?:卡|幾多錢)/i.test(msg)) {
     scores.card_debt += 7;
   }
@@ -434,7 +445,37 @@ export async function askOfflineLocalAssistant(
     };
   }
 
-  // 5. 信用卡結欠查詢
+  // 5. 固定訂閱與未登記隱藏月費查詢
+  if (match.intent === 'subscriptions') {
+    const radar = computeSubscriptionRadar(vault.recurringRules, vault.installmentPlans);
+    const undiscovered = detectUndiscoveredSubscriptions(vault.entries, vault.recurringRules);
+    const lines: string[] = [
+      `📡 **固定訂閱與月費雷達**`,
+      `• 已登記固定開支（含分期）：**${formatHkd(radar.combinedMonthlyFixedCents)} / 月**（年約 ${formatHkd(radar.combinedAnnualizedFixedCents)}）`,
+      `• 啟用規則：${radar.activeRecurringCount} 項`,
+    ];
+    if (undiscovered.length > 0) {
+      lines.push(
+        '',
+        `🔎 **自動發現 ${undiscovered.length} 個疑似未登記固定扣帳**：`,
+        ...undiscovered
+          .slice(0, 3)
+          .map(
+            (c) =>
+              `• ${c.merchantName}：約 ${formatHkd(c.estimatedMonthlyCents)}/月（年約 ${formatHkd(c.annualizedCents)}）`,
+          ),
+        '👉 可去「設定 → 固定循環」一鍵加入雷達追蹤。',
+      );
+    }
+    return {
+      intent: 'qa_answer',
+      answer: lines.join('\n'),
+      drafts: [],
+      requiresConfirmation: false,
+    };
+  }
+
+  // 6. 信用卡結欠查詢
   if (match.intent === 'card_debt') {
     const cards = vault.accounts.filter((a) => a.kind === 'liability' && a.isActive);
     const totalDebt = cards.reduce((s, c) => s + Math.max(0, c.balanceCents), 0);

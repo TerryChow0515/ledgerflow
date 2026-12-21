@@ -9,8 +9,12 @@ import {
 } from '@ledgerflow/shared';
 import { api, type RefreshScope } from '../../lib/api';
 import { localListInstallmentPlans } from '../../lib/local-engine/vault-core';
-import type { InstallmentPlanRecord } from '../../lib/local-engine/vault-store';
-import { computeSubscriptionRadar } from '../../lib/subscription-radar';
+import { loadVault, type InstallmentPlanRecord } from '../../lib/local-engine/vault-store';
+import {
+  computeSubscriptionRadar,
+  detectUndiscoveredSubscriptions,
+  type DiscoveredSubscriptionCandidate,
+} from '../../lib/subscription-radar';
 
 interface SettingsRecurringTabProps {
   settings: SettingsResponseDto;
@@ -44,16 +48,43 @@ export function SettingsRecurringTab({
   const [editRecCatId, setEditRecCatId] = useState('');
   const [editRecAccountId, setEditRecAccountId] = useState('');
   const [installmentPlans, setInstallmentPlans] = useState<InstallmentPlanRecord[]>([]);
+  const [discovered, setDiscovered] = useState<DiscoveredSubscriptionCandidate[]>([]);
 
   useEffect(() => {
     let active = true;
-    void localListInstallmentPlans().then((list) => {
-      if (active) setInstallmentPlans(list);
+    void Promise.all([localListInstallmentPlans(), loadVault()]).then(([list, vault]) => {
+      if (!active) return;
+      setInstallmentPlans(list);
+      setDiscovered(detectUndiscoveredSubscriptions(vault.entries, settings.recurringRules));
     });
     return () => {
       active = false;
     };
   }, [settings.recurringRules]);
+
+  async function handleAdoptDiscovered(cand: DiscoveredSubscriptionCandidate) {
+    setError(null);
+    setSaving(true);
+    try {
+      await api.updateSettings({
+        upsertRecurringRule: {
+          title: cand.merchantName,
+          merchantPattern: cand.merchantName,
+          amountCents: cand.estimatedMonthlyCents,
+          dayOfMonth: cand.typicalDayOfMonth,
+          expenseAccountId: cand.expenseAccountId ?? visibleExpenseAccounts[0]?.id ?? null,
+          accountId: cand.accountId,
+          isActive: true,
+        },
+      });
+      onUpdated('settings');
+      showToast(`已將「${cand.merchantName}」納入訂閱雷達追蹤！`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '加入訂閱失敗');
+    } finally {
+      setSaving(false);
+    }
+  }
 
   const radar = useMemo(
     () => computeSubscriptionRadar(settings.recurringRules, installmentPlans),
@@ -251,6 +282,47 @@ export function SettingsRecurringTab({
           </div>
         )}
       </section>
+
+      {discovered.length > 0 && (
+        <section className="ios-card space-y-2.5 p-4">
+          <div>
+            <h3 className="text-[14px] font-bold text-[#1D1D1F] dark:text-white">
+              自動發現 {discovered.length} 個疑似未登記固定訂閱
+            </h3>
+            <p className="text-[11px] text-[#8E8E93]">
+              以下商戶連續多月出現且銀碼穩定，一鍵納入訂閱雷達防止「隱形漏水」
+            </p>
+          </div>
+          <div className="space-y-2">
+            {discovered.map((cand) => (
+              <div
+                key={cand.normalizedKey}
+                className="flex items-center justify-between gap-2 rounded-xl bg-[#F2F2F7]/85 px-3 py-2.5 dark:bg-[#2C2C2E]"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-[13px] font-bold text-[#1D1D1F] dark:text-white">
+                    {cand.merchantName}
+                  </p>
+                  <p className="text-[11px] tabular-nums text-[#8E8E93]">
+                    約 {formatHkd(cand.estimatedMonthlyCents, { hideZeroCents: true })}/月（年約{' '}
+                    {formatHkd(cand.annualizedCents, { hideZeroCents: true })}）· 每月約 {cand.typicalDayOfMonth}{' '}
+                    號 · 已見 {cand.monthsObserved} 個月
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleAdoptDiscovered(cand)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#007AFF] px-3 py-1.5 text-[11px] font-bold text-white transition active:scale-[0.97] disabled:opacity-50 dark:bg-[#0A84FF]"
+                >
+                  <Plus className="h-3 w-3" />
+                  加入雷達
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="ios-card space-y-3 p-4">
         <h3 className="text-[15px] font-semibold text-[#1D1D1F] dark:text-white">

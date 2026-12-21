@@ -937,16 +937,77 @@ export function App() {
         </div>
       </header>
 
-      {/* 主內容區域（含 Authentic iOS Large Title） */}
-      <main className={`flex-1 px-4 pt-1 ${showFloatingDock ? 'pb-40' : 'pb-28'}`}>
-        <div className="mb-3 flex items-baseline justify-between px-0.5">
-          <h1 className="text-[30px] font-bold leading-tight tracking-[-0.025em] text-[#1D1D1F] dark:text-white">
-            {TAB_TITLES[activeTab]}
-          </h1>
-          {summary && (
-            <span className="text-[13px] font-medium tabular-nums text-[#8E8E93]">
-              {summary.cycleLabel}
-            </span>
+      {/* 主內容區域（含 Authentic iOS Large Title + 語音／掃單快捷鍵） */}
+      <main className="flex-1 px-4 pt-1 pb-28">
+        <div className="mb-3 flex items-center justify-between gap-2 px-0.5">
+          <div className="flex items-baseline gap-2 min-w-0">
+            <h1 className="text-[30px] font-bold leading-tight tracking-[-0.025em] text-[#1D1D1F] dark:text-white">
+              {TAB_TITLES[activeTab]}
+            </h1>
+            {summary && (
+              <span className="truncate text-[12px] font-medium tabular-nums text-[#8E8E93]">
+                {summary.cycleLabel}
+              </span>
+            )}
+          </div>
+
+          {showFloatingDock && (
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setVoiceModalOpen(true)}
+                className="lf-glass-icon-btn flex h-9 w-9 items-center justify-center rounded-full text-[#1D1D1F] transition duration-150 active:scale-92 dark:text-white"
+                aria-label="用講的記帳（免費本機粵語）"
+                title="用講的記帳（免 AI）"
+              >
+                <Mic className="h-4 w-4 lf-accent-text" />
+              </button>
+              <div className="relative">
+                {scanMenuOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-20"
+                      onClick={() => setScanMenuOpen(false)}
+                      aria-hidden="true"
+                    />
+                    <div className="absolute top-11 right-0 z-30 w-52 space-y-1 rounded-2xl border border-black/[0.08] bg-white p-1.5 shadow-2xl animate-fade-in dark:border-white/[0.14] dark:bg-[#2C2C2E]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setScanMenuOpen(false);
+                          setPdfImportOpen(true);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-[13px] font-semibold text-[#1D1D1F] transition active:bg-black/[0.06] dark:text-white dark:active:bg-white/[0.08]"
+                      >
+                        <FileText className="h-4 w-4 shrink-0 lf-accent-text" />
+                        <span>讀取 PDF 月結單</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setScanMenuOpen(false);
+                          setQuickAutoReceipt(true);
+                          handleOpenQuickEntry();
+                        }}
+                        className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-[13px] font-semibold text-[#1D1D1F] transition active:bg-black/[0.06] dark:text-white dark:active:bg-white/[0.08]"
+                      >
+                        <Camera className="h-4 w-4 shrink-0 lf-accent-text" />
+                        <span>拍攝／上傳單張收據</span>
+                      </button>
+                    </div>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setScanMenuOpen((v) => !v)}
+                  className="lf-glass-icon-btn flex h-9 w-9 items-center justify-center rounded-full text-[#1D1D1F] transition duration-150 active:scale-92 dark:text-white"
+                  aria-label="讀取 PDF 月結單或拍攝收據"
+                  title="讀取 PDF 月結單／拍攝收據"
+                >
+                  <Camera className="h-4 w-4 lf-accent-text" />
+                </button>
+              </div>
+            </div>
           )}
         </div>
 
@@ -1099,11 +1160,7 @@ export function App() {
 
       {/* v3.3: 4.5 秒即時 Undo 復原膠囊條 */}
       {undoBanner && (
-        <div
-          className={`fixed inset-x-0 z-40 mx-auto max-w-md px-4 safe-bottom animate-fade-in ${
-            showFloatingDock ? 'bottom-[130px]' : 'bottom-[74px]'
-          }`}
-        >
+        <div className="fixed inset-x-0 bottom-[86px] z-40 mx-auto max-w-md px-4 safe-bottom animate-fade-in">
           <div className="flex items-center justify-between gap-3 rounded-2xl bg-[#1D1D1F]/95 px-4 py-2.5 text-[12px] text-white shadow-xl backdrop-blur-xl dark:bg-[#2C2C2E]/96">
             <span className="truncate font-medium">{undoBanner.message}</span>
             <div className="flex shrink-0 items-center gap-1.5">
@@ -1151,83 +1208,31 @@ export function App() {
         </div>
       )}
 
-      {/* DinoWallet 風格底部三合一懸浮快捷條（+ 記一筆｜免 AI 粵語語音｜相機掃單） */}
-      {showFloatingDock && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-[70px] z-30 mx-auto max-w-md px-4 safe-bottom">
-          <div className="pointer-events-auto flex items-center gap-2">
+      {/* v7.0 單層懸浮毛玻璃導覽島（總覽｜帳本｜＋ 記帳｜報表｜設定） */}
+      <nav
+        aria-label="主導覽列"
+        className="pointer-events-none fixed inset-x-0 bottom-2 z-30 mx-auto max-w-md px-3.5 safe-bottom"
+      >
+        <div className="lf-floating-island pointer-events-auto grid grid-cols-5 items-center gap-0.5 rounded-[28px] px-1.5 py-1.5">
+          {renderNavBtn(bottomNav[0]!)}
+          {renderNavBtn(bottomNav[1]!)}
+          <div className="flex items-center justify-center px-0.5">
             <button
               type="button"
               onClick={() => {
                 setQuickAutoReceipt(false);
                 handleOpenQuickEntry();
               }}
-              className="lf-accent-cta flex h-12 flex-1 items-center justify-center gap-1.5 rounded-full px-4 text-[14px] font-bold tracking-tight transition duration-150 active:scale-[0.97]"
+              className="lf-accent-cta lf-cta-pulse flex h-11 w-full items-center justify-center gap-1 rounded-[20px] px-2 text-[13px] font-bold tracking-tight transition duration-150 active:scale-[0.94]"
               aria-label="記一筆收入或支出"
             >
-              <Plus className="h-4.5 w-4.5" strokeWidth={2.5} />
-              <span>記一筆收入或支出</span>
+              <Plus className="h-4.5 w-4.5 shrink-0" strokeWidth={2.7} />
+              <span>記帳</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setVoiceModalOpen(true)}
-              className="lf-glass-icon-btn flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-[#1D1D1F] transition duration-150 active:scale-92 dark:text-white"
-              aria-label="用講的記帳（免費本機粵語）"
-              title="用講的記帳（免 AI）"
-            >
-              <Mic className="h-5 w-5 lf-accent-text" />
-            </button>
-            <div className="relative shrink-0">
-              {scanMenuOpen && (
-                <>
-                  <div
-                    className="fixed inset-0 z-20"
-                    onClick={() => setScanMenuOpen(false)}
-                    aria-hidden="true"
-                  />
-                  <div className="absolute bottom-14 right-0 z-30 w-52 space-y-1 rounded-2xl border border-black/[0.08] bg-white p-1.5 shadow-2xl animate-fade-in dark:border-white/[0.14] dark:bg-[#2C2C2E]">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setScanMenuOpen(false);
-                        setPdfImportOpen(true);
-                      }}
-                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-[13px] font-semibold text-[#1D1D1F] transition active:bg-black/[0.06] dark:text-white dark:active:bg-white/[0.08]"
-                    >
-                      <FileText className="h-4 w-4 shrink-0 lf-accent-text" />
-                      <span>讀取 PDF 月結單</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setScanMenuOpen(false);
-                        setQuickAutoReceipt(true);
-                        handleOpenQuickEntry();
-                      }}
-                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-[13px] font-semibold text-[#1D1D1F] transition active:bg-black/[0.06] dark:text-white dark:active:bg-white/[0.08]"
-                    >
-                      <Camera className="h-4 w-4 shrink-0 lf-accent-text" />
-                      <span>拍攝／上傳單張收據</span>
-                    </button>
-                  </div>
-                </>
-              )}
-              <button
-                type="button"
-                onClick={() => setScanMenuOpen((v) => !v)}
-                className="lf-glass-icon-btn flex h-12 w-12 items-center justify-center rounded-full text-[#1D1D1F] transition duration-150 active:scale-92 dark:text-white"
-                aria-label="讀取 PDF 月結單或拍攝收據"
-                title="讀取 PDF 月結單／拍攝收據"
-              >
-                <Camera className="h-5 w-5 lf-accent-text" />
-              </button>
-            </div>
           </div>
+          {renderNavBtn(bottomNav[2]!)}
+          {renderNavBtn(bottomNav[3]!)}
         </div>
-      )}
-
-      {/* iOS 毛玻璃底部標籤列 */}
-      <nav className="ios-tabbar fixed inset-x-0 bottom-0 z-30 mx-auto max-w-md px-2 pt-1.5 safe-bottom">
-        <div className="grid grid-cols-4 items-center">{bottomNav.map(renderNavBtn)}</div>
       </nav>
 
       {/* Modals (lazy-loaded on demand) */}

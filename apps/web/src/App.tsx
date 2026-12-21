@@ -76,6 +76,9 @@ const SettingsPage = lazy(() =>
 const QuickEntryModal = lazy(() =>
   import('./components/QuickEntryModal').then((m) => ({ default: m.QuickEntryModal })),
 );
+const PaydaySplitModal = lazy(() =>
+  import('./components/PaydaySplitModal').then((m) => ({ default: m.PaydaySplitModal })),
+);
 const VoiceQuickEntryModal = lazy(() =>
   import('./components/VoiceQuickEntryModal').then((m) => ({ default: m.VoiceQuickEntryModal })),
 );
@@ -163,23 +166,29 @@ export function App() {
   );
   const [ledgerSearchReq, setLedgerSearchReq] = useState<string | undefined>(undefined);
   const [shortcutToast, setShortcutToast] = useState<string | null>(null);
+  const [paydaySplitAmountCents, setPaydaySplitAmountCents] = useState<number | null>(null);
   const [undoBanner, setUndoBanner] = useState<{
     message: string;
     onUndo: () => Promise<void>;
+    extraAction?: { label: string; onClick: () => void };
   } | null>(null);
   const [undoBusy, setUndoBusy] = useState(false);
   const undoTimerRef = useRef<number | null>(null);
 
   const showUndoBanner = useCallback(
-    (message: string, onUndo: () => Promise<void>) => {
+    (
+      message: string,
+      onUndo: () => Promise<void>,
+      extraAction?: { label: string; onClick: () => void },
+    ) => {
       if (undoTimerRef.current !== null) {
         window.clearTimeout(undoTimerRef.current);
       }
-      setUndoBanner({ message, onUndo });
+      setUndoBanner({ message, onUndo, extraAction });
       undoTimerRef.current = window.setTimeout(() => {
         undoTimerRef.current = null;
         setUndoBanner(null);
-      }, 5500);
+      }, extraAction ? 7500 : 5500);
     },
     [],
   );
@@ -1097,28 +1106,47 @@ export function App() {
         >
           <div className="flex items-center justify-between gap-3 rounded-2xl bg-[#1D1D1F]/95 px-4 py-2.5 text-[12px] text-white shadow-xl backdrop-blur-xl dark:bg-[#2C2C2E]/96">
             <span className="truncate font-medium">{undoBanner.message}</span>
-            <button
-              type="button"
-              disabled={undoBusy}
-              onClick={async () => {
-                if (undoBusy) return;
-                setUndoBusy(true);
-                if (undoTimerRef.current !== null) {
-                  window.clearTimeout(undoTimerRef.current);
-                  undoTimerRef.current = null;
-                }
-                try {
-                  await undoBanner.onUndo();
-                  setUndoBanner(null);
-                  void refreshCore('transactions');
-                } finally {
-                  setUndoBusy(false);
-                }
-              }}
-              className="lf-accent-text shrink-0 rounded-full bg-white/12 px-3 py-1 text-[12px] font-bold transition active:scale-95 disabled:opacity-50"
-            >
-              {undoBusy ? '復原中...' : '撤銷'}
-            </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {undoBanner.extraAction && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const fn = undoBanner.extraAction?.onClick;
+                    if (undoTimerRef.current !== null) {
+                      window.clearTimeout(undoTimerRef.current);
+                      undoTimerRef.current = null;
+                    }
+                    setUndoBanner(null);
+                    fn?.();
+                  }}
+                  className="shrink-0 rounded-full bg-[#34C759] px-3 py-1 text-[12px] font-bold text-white transition active:scale-95 dark:bg-[#30D158] dark:text-[#1D1D1F]"
+                >
+                  {undoBanner.extraAction.label}
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={undoBusy}
+                onClick={async () => {
+                  if (undoBusy) return;
+                  setUndoBusy(true);
+                  if (undoTimerRef.current !== null) {
+                    window.clearTimeout(undoTimerRef.current);
+                    undoTimerRef.current = null;
+                  }
+                  try {
+                    await undoBanner.onUndo();
+                    setUndoBanner(null);
+                    void refreshCore('transactions');
+                  } finally {
+                    setUndoBusy(false);
+                  }
+                }}
+                className="lf-accent-text shrink-0 rounded-full bg-white/12 px-3 py-1 text-[12px] font-bold transition active:scale-95 disabled:opacity-50"
+              >
+                {undoBusy ? '復原中...' : '撤銷'}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1221,6 +1249,12 @@ export function App() {
                 async () => {
                   await api.deleteTransaction(entry.id);
                 },
+                entry.txKind === 'income' && !entry.excludeFromBudget && entry.amountCents >= 100_000
+                  ? {
+                      label: '一鍵分帳',
+                      onClick: () => setPaydaySplitAmountCents(entry.amountCents),
+                    }
+                  : undefined,
               )
             }
             assetAccounts={ledger?.assetAccounts ?? []}
@@ -1231,6 +1265,16 @@ export function App() {
             templates={templates}
             availableTags={ledger?.availableTags ?? []}
             onTemplatesChanged={() => void loadTemplates()}
+          />
+        )}
+
+        {paydaySplitAmountCents !== null && (
+          <PaydaySplitModal
+            open={paydaySplitAmountCents !== null}
+            initialIncomeCents={paydaySplitAmountCents}
+            hideAmounts={hideAmounts}
+            onClose={() => setPaydaySplitAmountCents(null)}
+            onApplied={() => void refreshCore('all')}
           />
         )}
 

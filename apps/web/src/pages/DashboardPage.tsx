@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CalendarClock,
@@ -32,8 +32,13 @@ import {
   type QuickTemplateDto,
 } from '@ledgerflow/shared';
 import { AaReceivablesSection } from '../components/AaReceivablesSection';
-import { DuplicateMergeModal } from '../components/ledger/DuplicateMergeModal';
 import { SinkingFundsSection } from '../components/SinkingFundsSection';
+
+const DuplicateMergeModal = lazy(() =>
+  import('../components/ledger/DuplicateMergeModal').then((m) => ({
+    default: m.DuplicateMergeModal,
+  })),
+);
 import { findSamePaymentDuplicateGroups } from '../lib/duplicate-entries';
 import { computeInstallmentsPortfolioSummary } from '../lib/installment-plans';
 import { localListInstallmentPlans } from '../lib/local-engine/vault-core';
@@ -1317,14 +1322,18 @@ export function DashboardPage({
         )}
       </section>
 
-      <DuplicateMergeModal
-        open={duplicateMergeOpen}
-        groups={duplicateGroups}
-        onClose={() => setDuplicateMergeOpen(false)}
-        onMerged={() => {
-          onAaReceivablesChanged?.();
-        }}
-      />
+      <Suspense fallback={null}>
+        {duplicateMergeOpen && (
+          <DuplicateMergeModal
+            open={duplicateMergeOpen}
+            groups={duplicateGroups}
+            onClose={() => setDuplicateMergeOpen(false)}
+            onMerged={() => {
+              onAaReceivablesChanged?.();
+            }}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

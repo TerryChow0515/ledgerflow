@@ -1,10 +1,15 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Calculator, Calendar, Minus, Pencil, PiggyBank, Plus, Sparkles } from 'lucide-react';
 import type { SinkingFundDto } from '@ledgerflow/shared';
 import { displayHkd } from '../lib/privacy';
-import { PaydaySplitModal } from './PaydaySplitModal';
-import { PurchasePlannerModal } from './PurchasePlannerModal';
 import { SinkingFundModal, type SinkingFundModalState } from './SinkingFundModal';
+
+const PaydaySplitModal = lazy(() =>
+  import('./PaydaySplitModal').then((m) => ({ default: m.PaydaySplitModal })),
+);
+const PurchasePlannerModal = lazy(() =>
+  import('./PurchasePlannerModal').then((m) => ({ default: m.PurchasePlannerModal })),
+);
 
 interface SinkingFundsSectionProps {
   funds: SinkingFundDto[];
@@ -244,19 +249,25 @@ export function SinkingFundsSection({
         onSaved={onChanged}
       />
 
-      <PurchasePlannerModal
-        open={plannerOpen}
-        hideAmounts={hideAmounts}
-        onClose={() => setPlannerOpen(false)}
-        onFundCreated={onChanged}
-      />
+      <Suspense fallback={null}>
+        {plannerOpen && (
+          <PurchasePlannerModal
+            open={plannerOpen}
+            hideAmounts={hideAmounts}
+            onClose={() => setPlannerOpen(false)}
+            onFundCreated={onChanged}
+          />
+        )}
 
-      <PaydaySplitModal
-        open={paydaySplitOpen}
-        hideAmounts={hideAmounts}
-        onClose={() => setPaydaySplitOpen(false)}
-        onApplied={onChanged}
-      />
+        {paydaySplitOpen && (
+          <PaydaySplitModal
+            open={paydaySplitOpen}
+            hideAmounts={hideAmounts}
+            onClose={() => setPaydaySplitOpen(false)}
+            onApplied={onChanged}
+          />
+        )}
+      </Suspense>
     </section>
   );
 }

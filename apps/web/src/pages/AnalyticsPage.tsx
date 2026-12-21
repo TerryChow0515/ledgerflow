@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import {
   Calculator,
   ChevronDown,
@@ -25,8 +25,11 @@ import { EmergencyFireCard } from '../components/analytics/EmergencyFireCard';
 import { FxPortfolioSection } from '../components/analytics/FxPortfolioSection';
 import { FxSummarySection } from '../components/analytics/FxSummarySection';
 import { PdfExportCard } from '../components/analytics/PdfExportCard';
-import { PurchasePlannerModal } from '../components/PurchasePlannerModal';
 import { SavingsRateTrendCard } from '../components/analytics/SavingsRateTrendCard';
+
+const PurchasePlannerModal = lazy(() =>
+  import('../components/PurchasePlannerModal').then((m) => ({ default: m.PurchasePlannerModal })),
+);
 import { SpendingAnomalyCard } from '../components/analytics/SpendingAnomalyCard';
 import { TagStatsSection } from '../components/analytics/TagStatsSection';
 import { TopMerchantsCard } from '../components/analytics/TopMerchantsCard';
@@ -202,11 +205,15 @@ export function AnalyticsPage({
           <ChevronRight className="h-4 w-4 shrink-0 text-[#C7C7CC] dark:text-[#48484A]" />
         </button>
         <CashflowForecastView hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
-        <PurchasePlannerModal
-          open={plannerOpen}
-          hideAmounts={hideAmounts}
-          onClose={() => setPlannerOpen(false)}
-        />
+        <Suspense fallback={null}>
+          {plannerOpen && (
+            <PurchasePlannerModal
+              open={plannerOpen}
+              hideAmounts={hideAmounts}
+              onClose={() => setPlannerOpen(false)}
+            />
+          )}
+        </Suspense>
       </div>
     );
   }

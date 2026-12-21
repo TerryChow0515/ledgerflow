@@ -18,6 +18,7 @@ import {
 } from '@ledgerflow/shared';
 import { AnnualSummaryView } from '../components/AnnualSummaryView';
 import { AiMonthlyReportCard } from '../components/analytics/AiMonthlyReportCard';
+import { AnnualMilestonesCard } from '../components/analytics/AnnualMilestonesCard';
 import { CashflowForecastView } from '../components/analytics/CashflowForecastView';
 import { CycleComparisonCard } from '../components/analytics/CycleComparisonCard';
 import { EmergencyFireCard } from '../components/analytics/EmergencyFireCard';
@@ -219,6 +220,7 @@ export function AnalyticsPage({
           onEditEntry={onEditEntry}
           refreshNonce={refreshNonce}
         />
+        <AnnualMilestonesCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
         <SavingsRateTrendCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
         {/* v4.4: 緊急備用金與 FIRE 屬長遠規劃，移入年度分頁避免干擾每期記帳檢視 */}
         <EmergencyFireCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />

@@ -1006,6 +1006,7 @@ export function App() {
                 refreshNonce={analyticsRefreshNonce}
                 onChangeCycleOffset={handleChangeAnalyticsOffset}
                 onEditEntry={handleOpenEditEntry}
+                onQuickAddDraft={handleOpenQuickDraft}
                 onSelectMerchant={(merchantName) => {
                   setLedgerSearchReq(merchantName);
                   setActiveTab('ledger');

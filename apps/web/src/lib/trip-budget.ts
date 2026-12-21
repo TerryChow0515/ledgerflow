@@ -1,19 +1,17 @@
-import { getHkDateKey, type JournalEntryDto } from '@ledgerflow/shared';
+import {
+  getHkDateKey,
+  type AiTransactionDraftItemDto,
+  type JournalEntryDto,
+} from '@ledgerflow/shared';
+import {
+  loadVault,
+  runVaultTransaction,
+  saveVault,
+  type LedgerVaultData,
+  type TripBudgetRecord,
+} from './local-engine/vault-store';
 
-export interface TripBudgetConfig {
-  id: string;
-  name: string;
-  icon: string;
-  /** 對應標籤（不含 #，例如「日本旅行」） */
-  tag: string;
-  /** 主要當地幣種（例：JPY、TWD、KRW、THB、EUR） */
-  currency: string;
-  /** 總港幣預算（整數港仙） */
-  budgetHkdCents: number;
-  startDateKey: string; // 'YYYY-MM-DD'
-  endDateKey: string; // 'YYYY-MM-DD'
-  createdAt: string;
-}
+export type TripBudgetConfig = TripBudgetRecord;
 
 export interface TripBudgetProgress {
   trip: TripBudgetConfig;
@@ -76,6 +74,66 @@ export function saveTripBudgets(list: TripBudgetConfig[]): void {
   } catch {
     // ignore
   }
+}
+
+/**
+ * v5.6: 從帳本 Vault 讀取旅行預算（支援 Google Drive E2EE 雲端同步與 JSON 備份還原）；
+ * 若 Vault 尚未有紀錄但舊版 localStorage 有紀錄，自動無縫遷移並寫入 Vault。
+ */
+export async function loadVaultTripBudgets(
+  existingVault?: LedgerVaultData,
+): Promise<TripBudgetConfig[]> {
+  const vault = existingVault ?? (await loadVault());
+  if (Array.isArray(vault.tripBudgets) && vault.tripBudgets.length > 0) {
+    return vault.tripBudgets;
+  }
+  const legacy = loadTripBudgets();
+  if (legacy.length > 0) {
+    await saveVaultTripBudgets(legacy);
+    return legacy;
+  }
+  return [];
+}
+
+/**
+ * v5.6: 將旅行預算儲存至帳本 Vault（自動觸發 revision 遞增與 Google Drive E2EE 同步）。
+ */
+export async function saveVaultTripBudgets(list: TripBudgetConfig[]): Promise<TripBudgetConfig[]> {
+  const sanitized = list.slice(0, 30);
+  saveTripBudgets(sanitized);
+  await runVaultTransaction(async () => {
+    const vault = await loadVault();
+    vault.tripBudgets = sanitized;
+    await saveVault(vault);
+  });
+  return sanitized;
+}
+
+/**
+ * v5.6: 為指定行程建立「一鍵帶標籤原幣記帳」草稿，供 QuickEntryModal 預填。
+ */
+export function buildTripQuickExpenseDraft(trip: TripBudgetConfig): AiTransactionDraftItemDto {
+  const normTag = trip.tag.replace(/^#/, '').trim();
+  const currency = (trip.currency || 'HKD').trim().toUpperCase();
+  return {
+    txKind: 'expense',
+    merchantName: '',
+    amountCents: 0,
+    originalCurrency: currency,
+    originalAmountCents: 0,
+    fxRate: currency === 'HKD' ? 1 : 0,
+    accountId: '',
+    accountName: '',
+    counterAccountId: null,
+    counterAccountName: null,
+    expenseAccountId: null,
+    expenseAccountName: null,
+    revenueAccountId: null,
+    occurredAt: new Date().toISOString(),
+    note: `${trip.icon} ${trip.name}`,
+    tags: normTag ? [normTag] : [],
+    excludeFromBudget: false,
+  };
 }
 
 function diffDaysInclusive(startYmd: string, endYmd: string): number {

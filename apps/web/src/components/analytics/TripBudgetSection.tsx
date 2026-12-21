@@ -4,15 +4,18 @@ import {
   formatForeignAmount,
   getHkDateParts,
   parseHkdStringToCents,
+  type AiTransactionDraftItemDto,
   type JournalEntryDto,
 } from '@ledgerflow/shared';
 import { loadVault } from '../../lib/local-engine/vault-store';
 import { triggerHaptic } from '../../lib/native';
 import { displayHkd } from '../../lib/privacy';
 import {
+  buildTripQuickExpenseDraft,
   computeTripBudgetProgress,
   loadTripBudgets,
-  saveTripBudgets,
+  loadVaultTripBudgets,
+  saveVaultTripBudgets,
   TRIP_PRESETS,
   type TripBudgetConfig,
 } from '../../lib/trip-budget';
@@ -20,6 +23,7 @@ import {
 interface TripBudgetSectionProps {
   hideAmounts: boolean;
   refreshNonce?: number;
+  onQuickAddTripExpense?: (draft: AiTransactionDraftItemDto) => void;
 }
 
 const SUPPORTED_TRIP_CURRENCIES = ['JPY', 'TWD', 'KRW', 'THB', 'EUR', 'GBP', 'USD', 'CNY', 'AUD', 'SGD', 'HKD'];
@@ -37,6 +41,7 @@ function addDaysYmd(ymd: string, days: number): string {
 export function TripBudgetSection({
   hideAmounts,
   refreshNonce = 0,
+  onQuickAddTripExpense,
 }: TripBudgetSectionProps) {
   const todayKey = useMemo(() => getHkDateParts().dateKey, []);
   const [trips, setTrips] = useState<TripBudgetConfig[]>(() => loadTripBudgets());
@@ -54,8 +59,11 @@ export function TripBudgetSection({
 
   useEffect(() => {
     let active = true;
-    void loadVault().then((v) => {
-      if (active) setEntries(v.entries);
+    void loadVault().then(async (v) => {
+      if (!active) return;
+      setEntries(v.entries);
+      const syncedTrips = await loadVaultTripBudgets(v);
+      if (active) setTrips(syncedTrips);
     });
     return () => {
       active = false;
@@ -110,7 +118,7 @@ export function TripBudgetSection({
     };
     const next = [nextTrip, ...trips];
     setTrips(next);
-    saveTripBudgets(next);
+    void saveVaultTripBudgets(next);
     setAdding(false);
     triggerHaptic('success');
   }
@@ -118,7 +126,7 @@ export function TripBudgetSection({
   function handleDeleteTrip(id: string) {
     const next = trips.filter((t) => t.id !== id);
     setTrips(next);
-    saveTripBudgets(next);
+    void saveVaultTripBudgets(next);
   }
 
   const fmt = (cents: number) => displayHkd(cents, hideAmounts, { hideZeroCents: true });
@@ -290,14 +298,29 @@ export function TripBudgetSection({
                       {p.matchedEntryCount} 筆）
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteTrip(p.trip.id)}
-                    aria-label="刪除旅行預算"
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#8E8E93] hover:bg-black/[0.05] dark:hover:bg-white/[0.08]"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {onQuickAddTripExpense && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('light');
+                          onQuickAddTripExpense(buildTripQuickExpenseDraft(p.trip));
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full bg-[#007AFF]/12 px-2.5 py-1 text-[11px] font-semibold text-[#007AFF] transition active:scale-[0.97] dark:bg-[#0A84FF]/20 dark:text-[#64D2FF]"
+                      >
+                        <Plus className="h-3 w-3" />
+                        記 {p.trip.currency}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteTrip(p.trip.id)}
+                      aria-label="刪除旅行預算"
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#8E8E93] hover:bg-black/[0.05] dark:hover:bg-white/[0.08]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
 
                 <div className="h-2 overflow-hidden rounded-full bg-black/[0.08] dark:bg-white/[0.12]">

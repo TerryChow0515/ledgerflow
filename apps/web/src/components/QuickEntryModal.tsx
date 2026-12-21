@@ -263,8 +263,8 @@ export function QuickEntryModal({
     setParsingOcr(false);
     setReceiptKey(null);
     setReceiptPreviewUrl(null);
-    manualAccountOverrideRef.current = Boolean(initialDraft);
-    manualCategoryOverrideRef.current = Boolean(initialDraft);
+    manualAccountOverrideRef.current = Boolean(initialDraft?.accountId);
+    manualCategoryOverrideRef.current = Boolean(initialDraft?.expenseAccountId);
     void loadVault().then(setVaultSnapshot).catch(() => null);
 
     if (initialDraft) {

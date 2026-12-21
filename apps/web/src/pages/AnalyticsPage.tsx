@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import {
   formatHkDateTime,
+  type AiTransactionDraftItemDto,
   type AnalyticsResponseDto,
   type JournalEntryDto,
 } from '@ledgerflow/shared';
@@ -39,6 +40,7 @@ interface AnalyticsPageProps {
   onChangeCycleOffset: (nextOffset: number) => void;
   onEditEntry: (entry: JournalEntryDto) => void;
   onSelectMerchant?: (merchantName: string) => void;
+  onQuickAddDraft?: (draft: AiTransactionDraftItemDto) => void;
   refreshNonce?: number;
 }
 
@@ -73,6 +75,7 @@ export function AnalyticsPage({
   onChangeCycleOffset,
   onEditEntry,
   onSelectMerchant,
+  onQuickAddDraft,
   refreshNonce = 0,
 }: AnalyticsPageProps) {
   const [viewMode, setViewMode] = useState<'cycle' | 'forecast' | 'annual' | 'details'>('cycle');
@@ -319,7 +322,11 @@ export function AnalyticsPage({
       <div className="space-y-5">
         {segmentedSwitch}
         {cycleSwitcher}
-        <TripBudgetSection hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
+        <TripBudgetSection
+          hideAmounts={hideAmounts}
+          refreshNonce={refreshNonce}
+          onQuickAddTripExpense={onQuickAddDraft}
+        />
         <FxPortfolioSection hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
         <TagStatsSection
           cycleTagBreakdown={analytics.tagBreakdown ?? []}

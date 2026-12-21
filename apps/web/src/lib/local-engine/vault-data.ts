@@ -163,6 +163,7 @@ export async function buildLocalExportFile(
             cardRewardRules: vault.cardRewardRules ?? {},
             assetMeta: vault.assetMeta ?? {},
             installmentPlans: vault.installmentPlans ?? [],
+            tripBudgets: vault.tripBudgets ?? [],
             ...(vault.learningMemory ? { learningMemory: vault.learningMemory } : {}),
           }
         : {}),
@@ -764,6 +765,17 @@ export async function localCommitJsonRestore(
         expenseAccountId: p.expenseAccountId ?? null,
         lastPostedCycle: p.lastPostedCycle ?? null,
         note: p.note ?? null,
+      })),
+      tripBudgets: (d.tripBudgets ?? []).map((t) => ({
+        id: t.id,
+        name: t.name,
+        icon: t.icon || '✈️',
+        tag: t.tag || '',
+        currency: t.currency.toUpperCase(),
+        budgetHkdCents: t.budgetHkdCents,
+        startDateKey: t.startDateKey,
+        endDateKey: t.endDateKey,
+        createdAt: t.createdAt,
       })),
       learningMemory: d.learningMemory
         ? normalizeLearningMemory(d.learningMemory, new Set(d.accounts.map((a) => a.id)))

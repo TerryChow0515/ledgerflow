@@ -123,6 +123,21 @@ export interface InstallmentPlanRecord {
   updatedAt: string;
 }
 
+export interface TripBudgetRecord {
+  id: string;
+  name: string;
+  icon: string;
+  /** 對應標籤（不含 #，例如「日本旅行」） */
+  tag: string;
+  /** 主要當地幣種（例：JPY、TWD、KRW、THB、EUR） */
+  currency: string;
+  /** 總港幣預算（整數港仙） */
+  budgetHkdCents: number;
+  startDateKey: string; // 'YYYY-MM-DD'
+  endDateKey: string; // 'YYYY-MM-DD'
+  createdAt: string;
+}
+
 export interface LedgerBookMeta {
   id: string;
   name: string;
@@ -152,6 +167,7 @@ export interface LedgerVaultData {
   assetMeta?: Record<string, AssetPortfolioMeta>;
   installmentPlans?: InstallmentPlanRecord[];
   learningMemory?: LocalLearningMemoryDto;
+  tripBudgets?: TripBudgetRecord[];
 }
 
 export interface StoredReceiptRecord {
@@ -774,6 +790,7 @@ export async function loadVault(): Promise<LedgerVaultData> {
   if (stored) {
     if (!Array.isArray(stored.trashedEntries)) stored.trashedEntries = [];
     if (!stored.warranties || typeof stored.warranties !== 'object') stored.warranties = {};
+    if (!Array.isArray(stored.tripBudgets)) stored.tripBudgets = [];
     stored.learningMemory = normalizeLearningMemory(stored.learningMemory);
     cachedVault = stored;
     return stored;
@@ -797,6 +814,7 @@ export async function saveVault(
     updatedAt: bump ? new Date().toISOString() : vault.updatedAt,
     trashedEntries: vault.trashedEntries ?? [],
     warranties: vault.warranties ?? {},
+    tripBudgets: vault.tripBudgets ?? [],
     learningMemory: vault.learningMemory
       ? normalizeLearningMemory(vault.learningMemory)
       : createEmptyLearningMemory(),

@@ -1655,6 +1655,22 @@ export const jsonRestorePayloadSchema = z.object({
     .max(200)
     .optional(),
   learningMemory: localLearningMemorySchema.optional(),
+  tripBudgets: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(100),
+        name: z.string().trim().min(1).max(60),
+        icon: z.string().max(16).default('✈️'),
+        tag: z.string().trim().max(40).default(''),
+        currency: z.string().trim().min(3).max(8),
+        budgetHkdCents: z.number().int().positive(),
+        startDateKey: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        endDateKey: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        createdAt: z.string(),
+      }),
+    )
+    .max(50)
+    .optional(),
 });
 
 export const pairDeviceSchema = z.object({

@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Calendar, Minus, Pencil, PiggyBank, Plus } from 'lucide-react';
+import { Calculator, Calendar, Minus, Pencil, PiggyBank, Plus } from 'lucide-react';
 import type { SinkingFundDto } from '@ledgerflow/shared';
 import { displayHkd } from '../lib/privacy';
+import { PurchasePlannerModal } from './PurchasePlannerModal';
 import { SinkingFundModal, type SinkingFundModalState } from './SinkingFundModal';
 
 interface SinkingFundsSectionProps {
@@ -22,6 +23,7 @@ export function SinkingFundsSection({
   onChanged,
 }: SinkingFundsSectionProps) {
   const [modalState, setModalState] = useState<SinkingFundModalState | null>(null);
+  const [plannerOpen, setPlannerOpen] = useState(false);
 
   const visibleFunds = showInactive ? funds : funds.filter((f) => f.isActive);
   const cardSurfaceCls = embedded
@@ -35,14 +37,24 @@ export function SinkingFundsSection({
           <span className="text-[11px] font-medium tabular-nums text-[#8E8E93]">
             已鎖定 {displayHkd(reservedFundCents, hideAmounts, { hideZeroCents: true })}（計入安全餘額扣減）
           </span>
-          <button
-            type="button"
-            onClick={() => setModalState({ mode: 'create' })}
-            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#007AFF]/12 px-2.5 py-1 text-[11px] font-semibold text-[#007AFF] active:opacity-70 dark:bg-[#0A84FF]/20 dark:text-[#0A84FF]"
-          >
-            <Plus className="h-3 w-3" />
-            新增目標
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setPlannerOpen(true)}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#5856D6]/12 px-2.5 py-1 text-[11px] font-semibold text-[#5856D6] active:opacity-70 dark:bg-[#5E5CE6]/20 dark:text-[#A5A4FF]"
+            >
+              <Calculator className="h-3 w-3" />
+              買前評估
+            </button>
+            <button
+              type="button"
+              onClick={() => setModalState({ mode: 'create' })}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#007AFF]/12 px-2.5 py-1 text-[11px] font-semibold text-[#007AFF] active:opacity-70 dark:bg-[#0A84FF]/20 dark:text-[#0A84FF]"
+            >
+              <Plus className="h-3 w-3" />
+              新增目標
+            </button>
+          </div>
         </div>
       ) : (
         <div className="mb-2 flex items-center justify-between px-1.5">
@@ -220,6 +232,13 @@ export function SinkingFundsSection({
         state={modalState}
         onClose={() => setModalState(null)}
         onSaved={onChanged}
+      />
+
+      <PurchasePlannerModal
+        open={plannerOpen}
+        hideAmounts={hideAmounts}
+        onClose={() => setPlannerOpen(false)}
+        onFundCreated={onChanged}
       />
     </section>
   );

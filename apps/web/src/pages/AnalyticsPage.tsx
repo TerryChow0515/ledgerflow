@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  Calculator,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -22,6 +23,7 @@ import { EmergencyFireCard } from '../components/analytics/EmergencyFireCard';
 import { FxPortfolioSection } from '../components/analytics/FxPortfolioSection';
 import { FxSummarySection } from '../components/analytics/FxSummarySection';
 import { PdfExportCard } from '../components/analytics/PdfExportCard';
+import { PurchasePlannerModal } from '../components/PurchasePlannerModal';
 import { SpendingAnomalyCard } from '../components/analytics/SpendingAnomalyCard';
 import { TagStatsSection } from '../components/analytics/TagStatsSection';
 import { TopMerchantsCard } from '../components/analytics/TopMerchantsCard';
@@ -76,6 +78,7 @@ export function AnalyticsPage({
   const [showAllCategories, setShowAllCategories] = useState(false);
   const [trendMode, setTrendMode] = useState<'expense' | 'compare'>('expense');
   const [activeReportTool, setActiveReportTool] = useState<'ai' | 'pdf' | null>(null);
+  const [plannerOpen, setPlannerOpen] = useState(false);
 
   const donutGeometry = useMemo(() => {
     const slices = analytics?.categoryBreakdown ?? [];
@@ -172,7 +175,32 @@ export function AnalyticsPage({
     return (
       <div className="space-y-5">
         {segmentedSwitch}
+        <button
+          type="button"
+          onClick={() => setPlannerOpen(true)}
+          className="ios-card flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition active:scale-[0.99]"
+        >
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#5856D6]/12 text-[#5856D6] dark:bg-[#5E5CE6]/20 dark:text-[#A5A4FF]">
+              <Calculator className="h-4.5 w-4.5" />
+            </span>
+            <div>
+              <p className="text-[13px] font-bold text-[#1D1D1F] dark:text-white">
+                大額購買能力評估與儲錢計劃
+              </p>
+              <p className="text-[11px] text-[#8E8E93]">
+                輸入想買的物品（如電腦），即時試算安全價位、儲蓄進度與分期壓力
+              </p>
+            </div>
+          </div>
+          <ChevronRight className="h-4 w-4 shrink-0 text-[#C7C7CC] dark:text-[#48484A]" />
+        </button>
         <CashflowForecastView hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
+        <PurchasePlannerModal
+          open={plannerOpen}
+          hideAmounts={hideAmounts}
+          onClose={() => setPlannerOpen(false)}
+        />
       </div>
     );
   }

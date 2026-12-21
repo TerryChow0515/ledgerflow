@@ -22,6 +22,7 @@ import {
 import { nativePrefs, nativeSecrets } from './native';
 import { redactPiiText, redactStatementLinesForAi } from './pii-redact';
 import { computeLocalAnalytics, computeLocalDashboardSummary } from './local-engine/vault-analytics';
+import { computeFinancialFreedomMetrics } from './financial-freedom';
 import { getLocalReceipt, loadVault, SYSTEM_UNCAT_NAME, toEpochMs } from './local-engine/vault-store';
 
 export { cleanBankMerchantPrefix } from '@ledgerflow/shared';
@@ -537,6 +538,12 @@ export async function askByokAiAssistant(
           ?.accountName ?? null,
     }));
 
+  const freedom = computeFinancialFreedomMetrics(vault);
+  const spendableAbove3mCents = Math.max(
+    0,
+    freedom.freeLiquidCents - freedom.monthlyExpenseBaselineCents * 3,
+  );
+
   const contextJson = JSON.stringify({
     todayHk: hk.dateKey,
     cycleLabel: summary.cycleLabel,
@@ -544,6 +551,12 @@ export async function askByokAiAssistant(
     safeToSpendHkd: formatHkd(summary.safeToSpend.safeToSpendCents),
     liquidAssetsHkd: formatHkd(summary.safeToSpend.liquidAssetsCents),
     creditDebtHkd: formatHkd(summary.safeToSpend.creditDebtCents),
+    freeLiquidHkd: formatHkd(freedom.freeLiquidCents),
+    monthlyExpenseBaselineHkd: formatHkd(freedom.monthlyExpenseBaselineCents),
+    monthlyIncomeBaselineHkd: formatHkd(freedom.monthlyIncomeBaselineCents),
+    monthlySavingsHkd: formatHkd(freedom.monthlySavingsCents),
+    emergencyFundMonths: freedom.emergencyMonths,
+    spendableAbove3MonthBufferHkd: formatHkd(spendableAbove3mCents),
     thisCycleExpenseHkd: formatHkd(analytics.totalExpenseCents),
     thisCycleIncomeHkd: formatHkd(analytics.totalIncomeCents),
     categoryBreakdown: analytics.categoryBreakdown.map((c) => ({

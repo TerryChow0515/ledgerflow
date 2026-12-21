@@ -17,7 +17,36 @@ export interface PurchasePlannerInput {
   savingsAllocationBps?: number;
   /** 比較之信用卡免息分期期數（6 | 12 | 24，預設 12） */
   installmentMonths?: 6 | 12 | 24;
+  /** v5.8: 匯入現有目標儲蓄罐 ID（已儲金額直接計入此項購買可用預算，不重複扣減流動資金） */
+  linkedSinkingFundId?: string | null;
   now?: Date;
+}
+
+export interface LinkedSinkingFundSummary {
+  id: string;
+  name: string;
+  icon: string;
+  currentAmountCents: number;
+  targetAmountCents: number;
+}
+
+export interface PurchaseComparisonOptionInput {
+  id: string;
+  label: string;
+  priceCents: number;
+}
+
+export interface PurchaseComparisonRow {
+  id: string;
+  label: string;
+  priceCents: number;
+  verdict: AffordabilityVerdict;
+  verdictLabel: string;
+  monthsToGoal: number | null;
+  monthlyInstallmentCents: number;
+  isSafeInstallment: boolean;
+  postLumpSumEmergencyMonths: number;
+  isBestFit: boolean;
 }
 
 export interface PurchaseAffordabilityPlan {
@@ -36,7 +65,11 @@ export interface PurchaseAffordabilityPlan {
     existingMonthlyInstallmentCents: number;
     currentEmergencyMonths: number;
     postLumpSumEmergencyMonths: number;
+    /** v5.8: 已匯入之目標儲蓄罐餘額（港仙） */
+    dedicatedFundCents: number;
   };
+  /** v5.8: 若已選擇匯入現有儲蓄罐，回傳其摘要 */
+  linkedFund: LinkedSinkingFundSummary | null;
   priceBands: {
     instantSafeMaxCents: number;
     threeMonthComfortableCents: number;
@@ -178,6 +211,23 @@ export function computePurchaseAffordabilityPlan(
   const freedom = computeFinancialFreedomMetrics(vault, { now });
   const installmentsSummary = computeInstallmentsPortfolioSummary(vault.installmentPlans ?? []);
 
+  // v5.8: 若指定現有目標儲蓄罐，因 freeLiquidCents 已預扣所有 active sinkingFunds，
+  // 將該儲蓄罐現有結餘專款專用加回本項購買的可用資金中（避免雙重扣減）。
+  const matchedFund = input.linkedSinkingFundId
+    ? (vault.sinkingFunds ?? []).find((f) => f.id === input.linkedSinkingFundId && f.isActive) ??
+      null
+    : null;
+  const linkedFund: LinkedSinkingFundSummary | null = matchedFund
+    ? {
+        id: matchedFund.id,
+        name: matchedFund.name,
+        icon: matchedFund.icon,
+        currentAmountCents: Math.max(0, matchedFund.currentAmountCents),
+        targetAmountCents: matchedFund.targetAmountCents,
+      }
+    : null;
+  const dedicatedFundCents = linkedFund ? linkedFund.currentAmountCents : 0;
+
   const freeLiquidCents = freedom.freeLiquidCents;
   const monthlyExpenseCents = freedom.monthlyExpenseBaselineCents;
   const monthlyIncomeCents = freedom.monthlyIncomeBaselineCents;
@@ -185,7 +235,8 @@ export function computePurchaseAffordabilityPlan(
   const existingMonthlyInstallmentCents = installmentsSummary.totalMonthlyCommitmentCents;
 
   const emergencyBufferTargetCents = monthlyExpenseCents * emergencyBufferMonths;
-  const spendableCashAboveBufferCents = Math.max(0, freeLiquidCents - emergencyBufferTargetCents);
+  const spendableCashAboveBufferCents =
+    Math.max(0, freeLiquidCents - emergencyBufferTargetCents) + dedicatedFundCents;
 
   // 每月可安心撥出作大額目標儲蓄之金額（扣除現有分期後按比例撥備，預設 60%）
   const allocatableMonthlyCents =
@@ -201,7 +252,8 @@ export function computePurchaseAffordabilityPlan(
   // 若未輸入目標價，以 3 個月舒適價作為參考試算基準（至少 0）
   const evalPriceCents = targetPriceCents ?? threeMonthComfortableCents;
 
-  const postLumpSumLiquidCents = freeLiquidCents - evalPriceCents;
+  const netOutOfPocketCents = Math.max(0, evalPriceCents - dedicatedFundCents);
+  const postLumpSumLiquidCents = freeLiquidCents - netOutOfPocketCents;
   const postLumpSumEmergencyMonths =
     monthlyExpenseCents > 0
       ? Number((Math.max(0, postLumpSumLiquidCents) / monthlyExpenseCents).toFixed(1))
@@ -308,7 +360,9 @@ export function computePurchaseAffordabilityPlan(
       existingMonthlyInstallmentCents,
       currentEmergencyMonths: freedom.emergencyMonths,
       postLumpSumEmergencyMonths,
+      dedicatedFundCents,
     },
+    linkedFund,
     priceBands: {
       instantSafeMaxCents,
       threeMonthComfortableCents,
@@ -330,4 +384,55 @@ export function computePurchaseAffordabilityPlan(
     },
     trimSuggestion,
   };
+}
+
+/**
+ * v5.8: 多方案並排比較（例：入門版 vs 中階版 vs 旗艦版），自動標示最符合現時經濟能力的「最推薦」方案。
+ */
+export function comparePurchaseOptions(
+  vault: LedgerVaultData,
+  options: PurchaseComparisonOptionInput[],
+  shared?: Omit<PurchasePlannerInput, 'itemName' | 'targetPriceCents'>,
+): PurchaseComparisonRow[] {
+  const valid = options.filter(
+    (o) => o.label.trim().length > 0 && Number.isSafeInteger(o.priceCents) && o.priceCents > 0,
+  );
+  if (valid.length === 0) return [];
+
+  const rows: PurchaseComparisonRow[] = valid.map((opt) => {
+    const plan = computePurchaseAffordabilityPlan(vault, {
+      ...shared,
+      itemName: opt.label.trim(),
+      targetPriceCents: opt.priceCents,
+    });
+    return {
+      id: opt.id,
+      label: opt.label.trim(),
+      priceCents: opt.priceCents,
+      verdict: plan.verdict,
+      verdictLabel: plan.verdictLabel,
+      monthsToGoal: plan.savingsPlan.monthsToGoal,
+      monthlyInstallmentCents: plan.installmentPlan.monthlyPaymentCents,
+      isSafeInstallment: plan.installmentPlan.isSafeInstallment,
+      postLumpSumEmergencyMonths: plan.snapshot.postLumpSumEmergencyMonths,
+      isBestFit: false,
+    };
+  });
+
+  // 推薦邏輯：優先選「輕鬆可負擔」中規格最高（價格最高）的方案；其次選「建議先儲後買」中達標月數最短的方案
+  const comfortable = rows.filter((r) => r.verdict === 'comfortable');
+  if (comfortable.length > 0) {
+    const best = comfortable.reduce((a, b) => (b.priceCents > a.priceCents ? b : a));
+    best.isBestFit = true;
+  } else {
+    const saveFirst = rows.filter((r) => r.verdict === 'save_first');
+    if (saveFirst.length > 0) {
+      const best = saveFirst.reduce((a, b) =>
+        (b.monthsToGoal ?? 999) < (a.monthsToGoal ?? 999) ? b : a,
+      );
+      best.isBestFit = true;
+    }
+  }
+
+  return rows;
 }

@@ -16,6 +16,7 @@ import { loadVault, type LedgerVaultData } from '../lib/local-engine/vault-store
 import { triggerHaptic } from '../lib/native';
 import { displayHkd } from '../lib/privacy';
 import {
+  comparePurchaseOptions,
   computePurchaseAffordabilityPlan,
   type AffordabilityVerdict,
 } from '../lib/purchase-planner';
@@ -63,10 +64,19 @@ export function PurchasePlannerModal({
   onFundCreated,
 }: PurchasePlannerModalProps) {
   const [vault, setVault] = useState<LedgerVaultData | null>(null);
+  const [mode, setMode] = useState<'single' | 'compare'>('single');
   const [itemName, setItemName] = useState('電腦');
   const [priceStr, setPriceStr] = useState('');
   const [bufferMonths, setBufferMonths] = useState<3 | 6>(3);
   const [installmentMonths, setInstallmentMonths] = useState<6 | 12 | 24>(12);
+  const [linkedFundId, setLinkedFundId] = useState<string>('');
+  const [compareDrafts, setCompareDrafts] = useState<
+    Array<{ id: string; label: string; priceStr: string }>
+  >([
+    { id: 'opt-1', label: '入門版（例：Air）', priceStr: '7999' },
+    { id: 'opt-2', label: '中階版（例：16GB）', priceStr: '10999' },
+    { id: 'opt-3', label: '旗艦版（例：Pro）', priceStr: '15999' },
+  ]);
   const [creatingFund, setCreatingFund] = useState(false);
   const [createdMsg, setCreatedMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -95,6 +105,11 @@ export function PurchasePlannerModal({
     }
   }, [priceStr]);
 
+  const activeFunds = useMemo(
+    () => (vault?.sinkingFunds ?? []).filter((f) => f.isActive),
+    [vault],
+  );
+
   const plan = useMemo(() => {
     if (!vault) return null;
     return computePurchaseAffordabilityPlan(vault, {
@@ -102,8 +117,31 @@ export function PurchasePlannerModal({
       targetPriceCents: parsedPriceCents,
       emergencyBufferMonths: bufferMonths,
       installmentMonths,
+      linkedSinkingFundId: linkedFundId || null,
     });
-  }, [vault, itemName, parsedPriceCents, bufferMonths, installmentMonths]);
+  }, [vault, itemName, parsedPriceCents, bufferMonths, installmentMonths, linkedFundId]);
+
+  const comparisonRows = useMemo(() => {
+    if (!vault) return [];
+    const parsedOptions = compareDrafts
+      .map((row) => {
+        const clean = row.priceStr.replace(/[,$\s]/g, '').trim();
+        if (!clean) return null;
+        try {
+          const priceCents = parseHkdStringToCents(clean);
+          return priceCents > 0 ? { id: row.id, label: row.label, priceCents } : null;
+        } catch {
+          return null;
+        }
+      })
+      .filter((x): x is { id: string; label: string; priceCents: number } => Boolean(x));
+
+    return comparePurchaseOptions(vault, parsedOptions, {
+      emergencyBufferMonths: bufferMonths,
+      installmentMonths,
+      linkedSinkingFundId: linkedFundId || null,
+    });
+  }, [vault, compareDrafts, bufferMonths, installmentMonths, linkedFundId]);
 
   async function handleCreateSinkingFund() {
     if (!plan || creatingFund) return;
@@ -169,52 +207,143 @@ export function PurchasePlannerModal({
           </button>
         </div>
 
+        {/* Mode Switch */}
+        <div className="ios-segmented grid grid-cols-2">
+          <button
+            type="button"
+            onClick={() => setMode('single')}
+            className={`py-1.5 text-[12px] font-semibold transition ${
+              mode === 'single'
+                ? 'ios-segmented-item-active'
+                : 'text-[#6E6E73] dark:text-[#98989D]'
+            }`}
+          >
+            單項評估
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('compare')}
+            className={`py-1.5 text-[12px] font-semibold transition ${
+              mode === 'compare'
+                ? 'ios-segmented-item-active'
+                : 'text-[#6E6E73] dark:text-[#98989D]'
+            }`}
+          >
+            多方案比較
+          </button>
+        </div>
+
         {/* Inputs */}
         <div className="space-y-2.5 rounded-2xl bg-[#F2F2F7]/85 p-3.5 dark:bg-[#2C2C2E]">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {ITEM_PRESETS.map((p) => (
-              <button
-                key={p.name}
-                type="button"
-                onClick={() => setItemName(p.name)}
-                className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
-                  itemName === p.name
-                    ? 'bg-[#007AFF] text-white dark:bg-[#0A84FF]'
-                    : 'bg-white text-[#6E6E73] dark:bg-[#1C1C1E] dark:text-[#AEAEB2]'
-                }`}
-              >
-                {p.icon} {p.name}
-              </button>
-            ))}
-          </div>
+          {mode === 'single' ? (
+            <>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {ITEM_PRESETS.map((p) => (
+                  <button
+                    key={p.name}
+                    type="button"
+                    onClick={() => setItemName(p.name)}
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                      itemName === p.name
+                        ? 'bg-[#007AFF] text-white dark:bg-[#0A84FF]'
+                        : 'bg-white text-[#6E6E73] dark:bg-[#1C1C1E] dark:text-[#AEAEB2]'
+                    }`}
+                  >
+                    {p.icon} {p.name}
+                  </button>
+                ))}
+              </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="mb-1 block text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
-                想買的物品
-              </label>
-              <input
-                type="text"
-                value={itemName}
-                onChange={(e) => setItemName(e.target.value)}
-                placeholder="例：MacBook Air"
-                className="w-full rounded-xl bg-white px-3 py-2 text-[13px] font-semibold text-[#1D1D1F] outline-none dark:bg-[#1C1C1E] dark:text-white"
-              />
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
+                    想買的物品
+                  </label>
+                  <input
+                    type="text"
+                    value={itemName}
+                    onChange={(e) => setItemName(e.target.value)}
+                    placeholder="例：MacBook Air"
+                    className="w-full rounded-xl bg-white px-3 py-2 text-[13px] font-semibold text-[#1D1D1F] outline-none dark:bg-[#1C1C1E] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
+                    預算價格（HK$ · 可留空）
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={priceStr}
+                    onChange={(e) => setPriceStr(e.target.value)}
+                    placeholder="留空睇建議價"
+                    className="w-full rounded-xl bg-white px-3 py-2 text-[13px] font-semibold tabular-nums text-[#1D1D1F] outline-none dark:bg-[#1C1C1E] dark:text-white"
+                  />
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="space-y-2">
+              <p className="text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
+                並排比較最多 3 個型號／價位（點擊下方結果可切回詳細評估）
+              </p>
+              {compareDrafts.map((row, idx) => (
+                <div key={row.id} className="grid grid-cols-5 gap-1.5">
+                  <input
+                    type="text"
+                    value={row.label}
+                    onChange={(e) =>
+                      setCompareDrafts((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, label: e.target.value } : item,
+                        ),
+                      )
+                    }
+                    placeholder={`方案 ${idx + 1}`}
+                    className="col-span-3 rounded-xl bg-white px-2.5 py-1.5 text-[12px] font-semibold text-[#1D1D1F] outline-none dark:bg-[#1C1C1E] dark:text-white"
+                  />
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={row.priceStr}
+                    onChange={(e) =>
+                      setCompareDrafts((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, priceStr: e.target.value } : item,
+                        ),
+                      )
+                    }
+                    placeholder="HK$"
+                    className="col-span-2 rounded-xl bg-white px-2.5 py-1.5 text-[12px] font-semibold tabular-nums text-[#1D1D1F] outline-none dark:bg-[#1C1C1E] dark:text-white"
+                  />
+                </div>
+              ))}
             </div>
-            <div>
-              <label className="mb-1 block text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
-                預算價格（HK$ · 可留空）
+          )}
+
+          {activeFunds.length > 0 && (
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              <label
+                htmlFor="planner-linked-fund"
+                className="shrink-0 text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]"
+              >
+                匯入現有儲蓄罐
               </label>
-              <input
-                type="text"
-                inputMode="decimal"
-                value={priceStr}
-                onChange={(e) => setPriceStr(e.target.value)}
-                placeholder="留空睇建議價"
-                className="w-full rounded-xl bg-white px-3 py-2 text-[13px] font-semibold tabular-nums text-[#1D1D1F] outline-none dark:bg-[#1C1C1E] dark:text-white"
-              />
+              <select
+                id="planner-linked-fund"
+                value={linkedFundId}
+                onChange={(e) => setLinkedFundId(e.target.value)}
+                className="max-w-[62%] truncate rounded-xl bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1D1D1F] outline-none dark:bg-[#1C1C1E] dark:text-white"
+              >
+                <option value="">不匯入（僅計算自由現金）</option>
+                {activeFunds.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.icon} {f.name}（已儲 {fmt(f.currentAmountCents)}）
+                  </option>
+                ))}
+              </select>
             </div>
-          </div>
+          )}
 
           <div className="flex items-center justify-between gap-2 pt-0.5">
             <span className="text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
@@ -239,7 +368,66 @@ export function PurchasePlannerModal({
           </div>
         </div>
 
-        {plan && (
+        {mode === 'compare' && (
+          <div className="space-y-2">
+            {comparisonRows.length === 0 ? (
+              <p className="rounded-2xl bg-[#F2F2F7]/80 px-3 py-4 text-center text-[12px] text-[#8E8E93] dark:bg-[#2C2C2E]">
+                請輸入至少一個方案名稱及港幣金額以即時比較。
+              </p>
+            ) : (
+              comparisonRows.map((row) => {
+                const rowStyle = VERDICT_STYLE[row.verdict];
+                return (
+                  <button
+                    key={row.id}
+                    type="button"
+                    onClick={() => {
+                      setItemName(row.label);
+                      setPriceStr(String(Math.round(row.priceCents / 100)));
+                      setMode('single');
+                      triggerHaptic('light');
+                    }}
+                    className={`w-full space-y-1.5 rounded-2xl border p-3 text-left transition active:scale-[0.99] ${rowStyle.border} ${rowStyle.bg}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate text-[13px] font-bold text-[#1D1D1F] dark:text-white">
+                          {row.label}
+                        </span>
+                        {row.isBestFit && (
+                          <span className="shrink-0 rounded-full bg-[#007AFF] px-2 py-0.5 text-[10px] font-bold text-white dark:bg-[#0A84FF]">
+                            最推薦
+                          </span>
+                        )}
+                      </div>
+                      <span className="shrink-0 text-[13px] font-bold tabular-nums text-[#1D1D1F] dark:text-white">
+                        {fmt(row.priceCents)}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                      <span
+                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${rowStyle.badge}`}
+                      >
+                        {row.verdictLabel}
+                      </span>
+                      <span className="tabular-nums text-[#6E6E73] dark:text-[#AEAEB2]">
+                        {row.monthsToGoal === 0
+                          ? '即時可買'
+                          : row.monthsToGoal !== null
+                            ? `需儲 ${row.monthsToGoal} 個月`
+                            : '需先增盈餘'}{' '}
+                        · {installmentMonths}期 {fmt(row.monthlyInstallmentCents)}/月 · 買後備用金{' '}
+                        {row.postLumpSumEmergencyMonths} 個月
+                      </span>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {mode === 'single' && plan && (
           <>
             {/* Verdict Banner */}
             <div className={`space-y-1.5 rounded-2xl border p-3.5 ${style.border} ${style.bg}`}>
@@ -259,6 +447,13 @@ export function PurchasePlannerModal({
               <p className="text-[12px] leading-relaxed text-[#1D1D1F] dark:text-[#EBEBF5]">
                 {plan.verdictReason}
               </p>
+              {plan.linkedFund && (
+                <p className="inline-flex items-center gap-1 rounded-full bg-white/80 px-2.5 py-0.5 text-[10px] font-semibold text-[#248A3D] dark:bg-[#1C1C1E]/80 dark:text-[#30D158]">
+                  <PiggyBank className="h-3 w-3" />
+                  已計入「{plan.linkedFund.icon} {plan.linkedFund.name}」現有結餘{' '}
+                  {fmt(plan.linkedFund.currentAmountCents)}
+                </p>
+              )}
             </div>
 
             {/* Recommended Price Bands (tap to apply) */}

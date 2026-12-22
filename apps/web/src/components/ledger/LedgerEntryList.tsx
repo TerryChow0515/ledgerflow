@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckSquare,
@@ -14,6 +15,7 @@ import {
   type AccountDto,
   type JournalEntryDto,
 } from '@ledgerflow/shared';
+import { triggerHaptic } from '../../lib/native';
 import { displayHkd } from '../../lib/privacy';
 import type { BatchActionDialog } from './LedgerDialogs';
 
@@ -99,8 +101,20 @@ export function LedgerEntryList({
   onEditEntry,
   onDeleteEntry,
 }: LedgerEntryListProps) {
+  const [swipedEntryId, setSwipedEntryId] = useState<string | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number; id: string } | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const didLongPressRef = useRef(false);
+
+  const clearLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
   return (
-    <section className="ios-card p-4">
+    <section className="ios-card lf-card-rise lf-stagger-1 p-4">
       <div className="mb-3 flex items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold text-[#1D1D1F] dark:text-white">
@@ -283,9 +297,57 @@ export function LedgerEntryList({
                   ? '-'
                   : '';
 
+            const isSwiped = !batchMode && swipedEntryId === entry.id;
+            const canQuickEdit = entry.txKind !== 'adjustment';
+
             return (
-              <div key={entry.id} className="py-3 first:pt-0 last:pb-0">
-                <div className="flex items-center gap-2.5">
+              <div
+                key={entry.id}
+                className="py-3 first:pt-0 last:pb-0"
+                onTouchStart={(e) => {
+                  if (batchMode || e.touches.length !== 1) return;
+                  const t = e.touches[0]!;
+                  touchStartRef.current = { x: t.clientX, y: t.clientY, id: entry.id };
+                  didLongPressRef.current = false;
+                  if (canQuickEdit) {
+                    clearLongPress();
+                    longPressTimerRef.current = window.setTimeout(() => {
+                      longPressTimerRef.current = null;
+                      didLongPressRef.current = true;
+                      triggerHaptic('light');
+                      onEditEntry(entry);
+                    }, 520);
+                  }
+                }}
+                onTouchMove={(e) => {
+                  const start = touchStartRef.current;
+                  if (!start || start.id !== entry.id || e.touches.length !== 1) return;
+                  const t = e.touches[0]!;
+                  const dx = t.clientX - start.x;
+                  const dy = t.clientY - start.y;
+                  if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
+                    clearLongPress();
+                  }
+                  if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+                    if (dx < 0 && swipedEntryId !== entry.id) {
+                      triggerHaptic('light');
+                      setSwipedEntryId(entry.id);
+                    } else if (dx > 0 && swipedEntryId === entry.id) {
+                      setSwipedEntryId(null);
+                    }
+                    touchStartRef.current = null;
+                  }
+                }}
+                onTouchEnd={() => {
+                  clearLongPress();
+                  touchStartRef.current = null;
+                }}
+                onTouchCancel={() => {
+                  clearLongPress();
+                  touchStartRef.current = null;
+                }}
+              >
+                <div className="flex items-center gap-2">
                   {batchMode && (
                     <button
                       type="button"
@@ -303,10 +365,25 @@ export function LedgerEntryList({
 
                   <button
                     type="button"
-                    onClick={() =>
-                      batchMode ? onToggleSelectEntry(entry.id) : onToggleExpandedId(entry.id)
-                    }
-                    className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                    onClick={() => {
+                      if (didLongPressRef.current) {
+                        didLongPressRef.current = false;
+                        return;
+                      }
+                      if (isSwiped) {
+                        setSwipedEntryId(null);
+                        return;
+                      }
+                      if (swipedEntryId) {
+                        setSwipedEntryId(null);
+                      }
+                      if (batchMode) {
+                        onToggleSelectEntry(entry.id);
+                      } else {
+                        onToggleExpandedId(entry.id);
+                      }
+                    }}
+                    className="flex min-w-0 flex-1 items-center gap-2.5 text-left transition duration-150 active:scale-[0.99]"
                   >
                     <div
                       className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl text-base font-bold ${avatarBg}`}
@@ -386,6 +463,38 @@ export function LedgerEntryList({
                         ))}
                     </div>
                   </button>
+
+                  {isSwiped && (
+                    <div className="flex shrink-0 items-center gap-1 animate-fade-in">
+                      {canQuickEdit && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSwipedEntryId(null);
+                            onEditEntry(entry);
+                          }}
+                          className="flex h-9 items-center gap-1 rounded-xl bg-[#007AFF] px-2.5 text-[11px] font-bold text-white transition active:scale-95 dark:bg-[#0A84FF]"
+                          aria-label={`編輯 ${entry.merchantName}`}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          編輯
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={deletingId === entry.id}
+                        onClick={() => {
+                          setSwipedEntryId(null);
+                          onDeleteEntry(entry);
+                        }}
+                        className="flex h-9 items-center gap-1 rounded-xl bg-[#FF3B30] px-2.5 text-[11px] font-bold text-white transition active:scale-95 disabled:opacity-50 dark:bg-[#FF453A]"
+                        aria-label={`刪除 ${entry.merchantName}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        刪除
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {isExpanded && !batchMode && (

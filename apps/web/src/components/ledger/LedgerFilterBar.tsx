@@ -102,7 +102,7 @@ export function LedgerFilterBar({
   const isLargeActive = minAmountText.trim() === '500' && maxAmountText.trim() === '';
 
   return (
-    <section className="ios-card space-y-2.5 p-3.5">
+    <section className="ios-card lf-card-rise space-y-2.5 p-3.5">
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -150,7 +150,7 @@ export function LedgerFilterBar({
         </button>
       </form>
 
-      {/* v3.7: 一鍵深度篩選快捷膠囊 */}
+      {/* v3.7: 一鍵深度篩選快捷膠囊（v7.1 彈簧觸感切換） */}
       <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
         <button
           type="button"
@@ -163,9 +163,9 @@ export function LedgerFilterBar({
               onDateToChange(thisMonthEnd);
             }
           }}
-          className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+          className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold transition duration-150 active:scale-92 ${
             isThisMonthActive
-              ? 'lf-accent-bg'
+              ? 'lf-accent-bg lf-accent-pill-shadow'
               : 'bg-[#767680]/12 text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]'
           }`}
         >
@@ -181,9 +181,9 @@ export function LedgerFilterBar({
               onMaxAmountTextChange('');
             }
           }}
-          className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+          className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold transition duration-150 active:scale-92 ${
             isLargeActive
-              ? 'lf-accent-bg'
+              ? 'lf-accent-bg lf-accent-pill-shadow'
               : 'bg-[#767680]/12 text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]'
           }`}
         >
@@ -192,9 +192,9 @@ export function LedgerFilterBar({
         <button
           type="button"
           onClick={() => onForeignOnlyChange(!foreignOnly)}
-          className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+          className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold transition duration-150 active:scale-92 ${
             foreignOnly
-              ? 'lf-accent-bg'
+              ? 'lf-accent-bg lf-accent-pill-shadow'
               : 'bg-[#767680]/12 text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]'
           }`}
         >
@@ -205,9 +205,9 @@ export function LedgerFilterBar({
           onClick={() =>
             onHasReceiptFilterChange(hasReceiptFilter === 'yes' ? 'all' : 'yes')
           }
-          className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+          className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold transition duration-150 active:scale-92 ${
             hasReceiptFilter === 'yes'
-              ? 'lf-accent-bg'
+              ? 'lf-accent-bg lf-accent-pill-shadow'
               : 'bg-[#767680]/12 text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]'
           }`}
         >
@@ -216,9 +216,9 @@ export function LedgerFilterBar({
         <button
           type="button"
           onClick={() => onSplitFilterChange(splitFilter === 'split' ? 'all' : 'split')}
-          className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+          className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold transition duration-150 active:scale-92 ${
             splitFilter === 'split'
-              ? 'lf-accent-bg'
+              ? 'lf-accent-bg lf-accent-pill-shadow'
               : 'bg-[#767680]/12 text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]'
           }`}
         >
@@ -228,7 +228,7 @@ export function LedgerFilterBar({
           <button
             type="button"
             onClick={onResetAllFilters}
-            className="shrink-0 inline-flex items-center gap-0.5 rounded-full bg-[#FF3B30]/12 px-2.5 py-1 text-[11px] font-semibold text-[#D70015] dark:bg-[#FF453A]/18 dark:text-[#FF453A]"
+            className="shrink-0 inline-flex items-center gap-0.5 rounded-full bg-[#FF3B30]/12 px-2.5 py-1 text-[11px] font-semibold text-[#D70015] transition duration-150 active:scale-92 dark:bg-[#FF453A]/18 dark:text-[#FF453A]"
           >
             <RotateCcw className="h-2.5 w-2.5" />
             重設

@@ -188,7 +188,7 @@ export function AnalyticsPage({
         <button
           type="button"
           onClick={() => setPlannerOpen(true)}
-          className="ios-card flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition active:scale-[0.99]"
+          className="lf-bento-tile lf-card-rise flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left"
         >
           <div className="flex items-center gap-2.5">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#5856D6]/12 text-[#5856D6] dark:bg-[#5E5CE6]/20 dark:text-[#A5A4FF]">
@@ -205,7 +205,9 @@ export function AnalyticsPage({
           </div>
           <ChevronRight className="h-4 w-4 shrink-0 text-[#C7C7CC] dark:text-[#48484A]" />
         </button>
-        <CashflowForecastView hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
+        <div className="lf-card-rise lf-stagger-1">
+          <CashflowForecastView hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
+        </div>
         <Suspense fallback={null}>
           {plannerOpen && (
             <PurchasePlannerModal
@@ -223,15 +225,23 @@ export function AnalyticsPage({
     return (
       <div className="space-y-5">
         {segmentedSwitch}
-        <AnnualSummaryView
-          hideAmounts={hideAmounts}
-          onEditEntry={onEditEntry}
-          refreshNonce={refreshNonce}
-        />
-        <AnnualMilestonesCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
-        <SavingsRateTrendCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
+        <div className="lf-card-rise">
+          <AnnualSummaryView
+            hideAmounts={hideAmounts}
+            onEditEntry={onEditEntry}
+            refreshNonce={refreshNonce}
+          />
+        </div>
+        <div className="lf-card-rise lf-stagger-1">
+          <AnnualMilestonesCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
+        </div>
+        <div className="lf-card-rise lf-stagger-2">
+          <SavingsRateTrendCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
+        </div>
         {/* v4.4: 緊急備用金與 FIRE 屬長遠規劃，移入年度分頁避免干擾每期記帳檢視 */}
-        <EmergencyFireCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
+        <div className="lf-card-rise lf-stagger-3">
+          <EmergencyFireCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
+        </div>
       </div>
     );
   }
@@ -331,24 +341,32 @@ export function AnalyticsPage({
     return (
       <div className="space-y-5">
         {segmentedSwitch}
-        {cycleSwitcher}
-        <TripBudgetSection
-          hideAmounts={hideAmounts}
-          refreshNonce={refreshNonce}
-          onQuickAddTripExpense={onQuickAddDraft}
-        />
-        <FxPortfolioSection hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
-        <TagStatsSection
-          cycleTagBreakdown={analytics.tagBreakdown ?? []}
-          hideAmounts={hideAmounts}
-          refreshNonce={refreshNonce}
-        />
-        <FxSummarySection
-          items={analytics.foreignCurrencySummary ?? []}
-          hideAmounts={hideAmounts}
-          periodLabel={analytics.cycleLabel}
-          showEmpty={true}
-        />
+        <div className="lf-card-rise">{cycleSwitcher}</div>
+        <div className="lf-card-rise lf-stagger-1">
+          <TripBudgetSection
+            hideAmounts={hideAmounts}
+            refreshNonce={refreshNonce}
+            onQuickAddTripExpense={onQuickAddDraft}
+          />
+        </div>
+        <div className="lf-card-rise lf-stagger-2">
+          <FxPortfolioSection hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
+        </div>
+        <div className="lf-card-rise lf-stagger-3">
+          <TagStatsSection
+            cycleTagBreakdown={analytics.tagBreakdown ?? []}
+            hideAmounts={hideAmounts}
+            refreshNonce={refreshNonce}
+          />
+        </div>
+        <div className="lf-card-rise lf-stagger-4">
+          <FxSummarySection
+            items={analytics.foreignCurrencySummary ?? []}
+            hideAmounts={hideAmounts}
+            periodLabel={analytics.cycleLabel}
+            showEmpty={true}
+          />
+        </div>
       </div>
     );
   }
@@ -361,17 +379,17 @@ export function AnalyticsPage({
     <div className="space-y-5">
       {segmentedSwitch}
       {/* 1. 歷史記帳週期切換列 */}
-      {cycleSwitcher}
+      <div className="lf-card-rise">{cycleSwitcher}</div>
 
       {/* v4.4: 將 AI 月報與 PDF 匯出收納成頂部快捷雙膠囊（點擊即展開，減少主頁垂直疲勞） */}
-      <div className="no-print grid grid-cols-2 gap-2">
+      <div className="no-print lf-card-rise lf-stagger-1 grid grid-cols-2 gap-2.5">
         <button
           type="button"
           onClick={() => setActiveReportTool((cur) => (cur === 'ai' ? null : 'ai'))}
           aria-expanded={activeReportTool === 'ai'}
-          className={`ios-card flex items-center justify-center gap-1.5 px-3 py-2.5 text-[12px] font-semibold transition active:scale-[0.98] ${
+          className={`lf-bento-tile flex items-center justify-center gap-1.5 px-3 py-2.5 text-[12px] font-semibold ${
             activeReportTool === 'ai'
-              ? 'ring-1.5 ring-[#5856D6] text-[#5856D6] dark:ring-[#A5A4FF] dark:text-[#A5A4FF]'
+              ? 'ring-2 ring-[#5856D6]/50 text-[#5856D6] dark:ring-[#A5A4FF]/55 dark:text-[#A5A4FF]'
               : 'text-[#1D1D1F] dark:text-white'
           }`}
         >
@@ -387,9 +405,9 @@ export function AnalyticsPage({
           type="button"
           onClick={() => setActiveReportTool((cur) => (cur === 'pdf' ? null : 'pdf'))}
           aria-expanded={activeReportTool === 'pdf'}
-          className={`ios-card flex items-center justify-center gap-1.5 px-3 py-2.5 text-[12px] font-semibold transition active:scale-[0.98] ${
+          className={`lf-bento-tile flex items-center justify-center gap-1.5 px-3 py-2.5 text-[12px] font-semibold ${
             activeReportTool === 'pdf'
-              ? 'ring-1.5 ring-[#007AFF] text-[#007AFF] dark:ring-[#0A84FF] dark:text-[#64D2FF]'
+              ? 'ring-2 ring-[#007AFF]/50 text-[#007AFF] dark:ring-[#0A84FF]/55 dark:text-[#64D2FF]'
               : 'text-[#1D1D1F] dark:text-white'
           }`}
         >
@@ -441,9 +459,9 @@ export function AnalyticsPage({
         onSelectMerchant={onSelectMerchant}
       />
 
-      {/* 2. 三欄收支摘要卡 */}
-      <section className="grid grid-cols-3 gap-2.5">
-        <div className="ios-card p-3.5">
+      {/* 2. 三欄 Bento 2.0 收支摘要卡 */}
+      <section className="lf-card-rise lf-stagger-2 grid grid-cols-3 gap-2.5">
+        <div className="lf-bento-tile p-3.5">
           <p className="text-[11px] font-medium text-[#8E8E93]">本期支出</p>
           <p className="mt-1 truncate text-[16px] font-bold tracking-tight tabular-nums text-[#1D1D1F] dark:text-white">
             {displayHkd(analytics.totalExpenseCents, hideAmounts, {
@@ -476,7 +494,7 @@ export function AnalyticsPage({
           </div>
         </div>
 
-        <div className="ios-card p-3.5">
+        <div className="lf-bento-tile p-3.5">
           <p className="text-[11px] font-medium text-[#8E8E93]">本期收入</p>
           <p className="mt-1 truncate text-[16px] font-bold tracking-tight tabular-nums text-[#34C759] dark:text-[#30D158]">
             {displayHkd(analytics.totalIncomeCents, hideAmounts, {
@@ -487,7 +505,7 @@ export function AnalyticsPage({
           <p className="mt-1 text-[10px] text-[#8E8E93]">已計入收支</p>
         </div>
 
-        <div className="ios-card p-3.5">
+        <div className="lf-bento-tile p-3.5">
           <p className="text-[11px] font-medium text-[#8E8E93]">淨現金流</p>
           <p
             className={`mt-1 truncate text-[16px] font-bold tracking-tight tabular-nums ${
@@ -507,13 +525,15 @@ export function AnalyticsPage({
       </section>
 
       {/* 3. Apple Health 風格分類圓餅圖 */}
-      <CycleComparisonCard
-        comparisons={analytics.categoryComparison}
-        categoryBreakdown={analytics.categoryBreakdown}
-        hideAmounts={hideAmounts}
-      />
+      <div className="lf-card-rise lf-stagger-3">
+        <CycleComparisonCard
+          comparisons={analytics.categoryComparison}
+          categoryBreakdown={analytics.categoryBreakdown}
+          hideAmounts={hideAmounts}
+        />
+      </div>
 
-      <section>
+      <section className="lf-card-rise lf-stagger-4">
         <div className="mb-2 flex items-center justify-between px-1.5">
           <h2 className="text-[13px] font-semibold text-[#6E6E73] dark:text-[#8E8E93]">
             分類支出分佈

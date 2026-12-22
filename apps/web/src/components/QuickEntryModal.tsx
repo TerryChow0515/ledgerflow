@@ -1499,14 +1499,14 @@ export function QuickEntryModal({
 
         {/* 中段可捲動區域：金額+幣種 + 分類/拆帳 + 帳戶/商戶 + 工具列 */}
         <div className="flex-1 space-y-2.5 overflow-y-auto px-4 pb-3 pt-0.5">
-          {/* 金額與外幣切換卡片 */}
-          <div className="rounded-2xl bg-white px-3.5 py-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:bg-[#2C2C2E]">
+          {/* 金額與外幣切換卡片（v7.1 Apple Wallet 風格大數字顯示） */}
+          <div className="ios-card lf-card-rise px-4 py-3">
             <div className="flex items-center justify-between gap-2">
               <select
                 aria-label="選擇幣種"
                 value={currency}
                 onChange={(e) => void handleCurrencyChange(e.target.value)}
-                className="rounded-xl bg-[#F2F2F7] px-2.5 py-1.5 text-[12px] font-bold text-[#1D1D1F] outline-none dark:bg-[#3A3A3C] dark:text-white"
+                className="rounded-xl bg-[#F2F2F7] px-2.5 py-1.5 text-[12px] font-bold text-[#1D1D1F] outline-none transition active:scale-95 dark:bg-[#3A3A3C] dark:text-white"
               >
                 {SUPPORTED_CURRENCIES.map((c) => (
                   <option key={c.code} value={c.code}>
@@ -1516,7 +1516,17 @@ export function QuickEntryModal({
               </select>
 
               <div className="text-right">
-                <p className="min-h-[2rem] text-[27px] font-bold leading-tight tracking-[-0.02em] tabular-nums text-[#1D1D1F] dark:text-white">
+                <p
+                  className={`min-h-[2.25rem] text-[31px] font-bold leading-tight tracking-[-0.03em] tabular-nums transition-colors ${
+                    !expr && !(splitMode && splitSumCents > 0)
+                      ? 'text-[#8E8E93]/70'
+                      : txKind === 'income' || txKind === 'refund'
+                        ? 'text-[#34C759] dark:text-[#30D158]'
+                        : txKind === 'transfer'
+                          ? 'text-[#007AFF] dark:text-[#0A84FF]'
+                          : 'text-[#1D1D1F] dark:text-white'
+                  }`}
+                >
                   {isForeign ? `${curInfo.symbol}` : ''}
                   {expr || (splitMode && splitSumCents > 0 ? centsToInputStr(splitSumCents) : '0.00')}
                 </p>
@@ -2161,7 +2171,7 @@ export function QuickEntryModal({
             </button>
           </div>
 
-          {/* 4x4 Apple Calculator 風格鍵盤 */}
+          {/* 4x4 Apple Calculator 風格鍵盤（v7.1 彈簧觸感鍵帽） */}
           <div className="grid grid-cols-4 gap-1.5">
             {KEYPAD_ROWS.flat().map((key) => {
               const isOp = '+-×÷'.includes(key);
@@ -2170,10 +2180,10 @@ export function QuickEntryModal({
                   key={key}
                   type="button"
                   onClick={() => handleKeyPress(key)}
-                  className={`flex h-11 items-center justify-center rounded-[12px] text-[18px] font-semibold transition active:scale-95 ${
+                  className={`flex h-11 items-center justify-center rounded-[13px] text-[18px] font-semibold transition duration-100 active:scale-[0.92] ${
                     isOp
-                      ? 'bg-[#FF9500]/16 text-[#FF9500] dark:bg-[#FF9F0A]/22 dark:text-[#FF9F0A]'
-                      : 'bg-white text-[#1D1D1F] shadow-[0_1px_1px_rgba(0,0,0,0.08)] dark:bg-[#2C2C2E] dark:text-white'
+                      ? 'bg-[#FF9500]/16 text-[#FF9500] shadow-[inset_0_1px_0_rgba(255,255,255,0.45)] dark:bg-[#FF9F0A]/22 dark:text-[#FF9F0A] dark:shadow-none'
+                      : 'bg-white text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.9)] dark:bg-[#2C2C2E] dark:text-white dark:shadow-[inset_0_0.5px_0_rgba(255,255,255,0.1)]'
                   }`}
                 >
                   {key}
@@ -2184,14 +2194,14 @@ export function QuickEntryModal({
             <button
               type="button"
               onClick={() => handleKeyPress('AC')}
-              className="flex h-11 items-center justify-center rounded-[12px] bg-[#D1D1D6]/85 text-[13px] font-semibold text-[#1D1D1F] active:scale-95 dark:bg-[#3A3A3C] dark:text-white"
+              className="flex h-11 items-center justify-center rounded-[13px] bg-[#D1D1D6]/85 text-[13px] font-semibold text-[#1D1D1F] transition duration-100 active:scale-[0.92] dark:bg-[#3A3A3C] dark:text-white"
             >
               AC
             </button>
             <button
               type="button"
               onClick={() => handleKeyPress('BACK')}
-              className="flex h-11 items-center justify-center rounded-[12px] bg-[#D1D1D6]/85 text-[#1D1D1F] active:scale-95 dark:bg-[#3A3A3C] dark:text-white"
+              className="flex h-11 items-center justify-center rounded-[13px] bg-[#D1D1D6]/85 text-[#1D1D1F] transition duration-100 active:scale-[0.92] dark:bg-[#3A3A3C] dark:text-white"
               aria-label="退格"
             >
               <Delete className="h-4 w-4" />
@@ -2205,12 +2215,12 @@ export function QuickEntryModal({
               onPointerCancel={handleDonePointerCancel}
               onClick={handleDoneClick}
               onKeyDown={handleDoneKeyDown}
-              className="col-span-2 flex h-11 flex-col items-center justify-center rounded-[12px] bg-[#007AFF] text-white shadow-xs transition active:scale-[0.98] active:opacity-85 disabled:opacity-50 dark:bg-[#0A84FF]"
+              className="lf-accent-cta col-span-2 flex h-11 flex-col items-center justify-center rounded-[13px] transition duration-150 active:scale-[0.96] disabled:opacity-50"
             >
-              <span className="text-[15px] font-semibold leading-none">
+              <span className="text-[15px] font-bold leading-none">
                 {submitting ? '記帳中...' : continuousMode ? '完成並續記' : '完成'}
               </span>
-              <span className="mt-0.5 text-[9px] text-white/80">長按連續記帳</span>
+              <span className="mt-0.5 text-[9px] text-white/85">長按連續記帳</span>
             </button>
           </div>
         </div>

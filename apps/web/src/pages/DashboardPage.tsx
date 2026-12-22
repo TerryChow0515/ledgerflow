@@ -48,9 +48,15 @@ const PaydaySplitModal = lazy(() =>
 );
 import { computeUpcomingBillGuard, type UpcomingBillGuardReport } from '../lib/cashflow-guard';
 import { findSamePaymentDuplicateGroups } from '../lib/duplicate-entries';
+import { useFeatureModules } from '../lib/feature-modules';
 import { computeInstallmentsPortfolioSummary } from '../lib/installment-plans';
 import { localListInstallmentPlans } from '../lib/local-engine/vault-core';
 import { loadVault, type InstallmentPlanRecord } from '../lib/local-engine/vault-store';
+import {
+  detectPaydayRitual,
+  getDismissedPaydayCycle,
+  markPaydayRitualDone,
+} from '../lib/payday-ritual';
 import { detectGentleCatchUp } from '../lib/payday-split';
 import { displayHkd } from '../lib/privacy';
 import { computeSevenDayHabitStrip, useAnimatedCents } from '../lib/useAnimatedCents';
@@ -105,6 +111,7 @@ export function DashboardPage({
   onInstantTemplateLog,
   onSinkingFundsChanged,
 }: DashboardPageProps) {
+  const [featureModules] = useFeatureModules();
   const [showBreakdown, setShowBreakdown] = useState(false);
   const [expandedDrawer, setExpandedDrawer] = useState<PlanningDrawerKey | null>(null);
   const [showAllEnvelopes, setShowAllEnvelopes] = useState(false);
@@ -114,6 +121,11 @@ export function DashboardPage({
   const [billGuard, setBillGuard] = useState<UpcomingBillGuardReport | null>(null);
   const [duplicateMergeOpen, setDuplicateMergeOpen] = useState(false);
   const [paydaySplitOpen, setPaydaySplitOpen] = useState(false);
+  const [paydayInitialIncomeCents, setPaydayInitialIncomeCents] = useState<number | null>(null);
+  const [paydayOfMonth, setPaydayOfMonth] = useState<number>(7);
+  const [dismissedPaydayCycle, setDismissedPaydayCycle] = useState<string | null>(() =>
+    getDismissedPaydayCycle(),
+  );
   const [catchUpDismissed, setCatchUpDismissed] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     const until = Number(window.localStorage.getItem('ledgerflow-catchup-dismissed-until') ?? '0');
@@ -121,6 +133,18 @@ export function DashboardPage({
   });
 
   const catchUpInfo = useMemo(() => detectGentleCatchUp(recentEntries), [recentEntries]);
+  const currentCycleId = summary?.cycleLabel ?? '';
+  const paydayRitual = useMemo(
+    () =>
+      detectPaydayRitual({
+        entries: recentEntries,
+        paydayOfMonth,
+        cycleKey: currentCycleId,
+        dismissedCycleKey: dismissedPaydayCycle,
+        asOfDateKey: summary?.asOfHkDate,
+      }),
+    [recentEntries, paydayOfMonth, currentCycleId, dismissedPaydayCycle, summary?.asOfHkDate],
+  );
   const habitStrip = useMemo(
     () => computeSevenDayHabitStrip(recentEntries, summary?.asOfHkDate),
     [recentEntries, summary?.asOfHkDate],
@@ -141,7 +165,12 @@ export function DashboardPage({
       if (active) setInstallmentPlans(list);
     });
     void loadVault().then((vault) => {
-      if (active) setBillGuard(computeUpcomingBillGuard(vault, { horizonDays: 14 }));
+      if (active) {
+        setBillGuard(computeUpcomingBillGuard(vault, { horizonDays: 14 }));
+        if (vault.budgetSettings?.paydayOfMonth) {
+          setPaydayOfMonth(vault.budgetSettings.paydayOfMonth);
+        }
+      }
     });
     return () => {
       active = false;
@@ -499,45 +528,86 @@ export function DashboardPage({
             </div>
           </div>
         )}
-        {/* v7.2: 7 日記帳／零消費微打卡條（零設定、一眼睇清本週節奏） */}
-        <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-black/[0.06] pt-3 dark:border-white/[0.08]">
-          <span className="text-[11px] font-medium text-[#8E8E93]">本週節奏</span>
-          <div className="flex items-center gap-2" aria-label="最近 7 日記帳節奏">
-            {habitStrip.map((day) => (
-              <div
-                key={day.dateKey}
-                className="flex flex-col items-center gap-1"
-                title={
-                  day.status === 'logged'
-                    ? `${day.dateKey}：已記 ${day.entryCount} 筆`
-                    : day.status === 'no_spend'
-                      ? `${day.dateKey}：零消費日`
-                      : `${day.dateKey}：今日待記帳`
-                }
-              >
-                <span
-                  className={`h-2.5 w-2.5 rounded-full transition-all ${
+        {/* v7.2: 7 日記帳／零消費微打卡條（受「習慣與深度洞察」模組控制） */}
+        {featureModules.habitsInsights && (
+          <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-black/[0.06] pt-3 dark:border-white/[0.08]">
+            <span className="text-[11px] font-medium text-[#8E8E93]">本週節奏</span>
+            <div className="flex items-center gap-2" aria-label="最近 7 日記帳節奏">
+              {habitStrip.map((day) => (
+                <div
+                  key={day.dateKey}
+                  className="flex flex-col items-center gap-1"
+                  title={
                     day.status === 'logged'
-                      ? 'bg-[#34C759] shadow-[0_0_6px_rgba(52,199,89,0.5)] dark:bg-[#30D158]'
+                      ? `${day.dateKey}：已記 ${day.entryCount} 筆`
                       : day.status === 'no_spend'
-                        ? 'bg-[#34C759]/30 dark:bg-[#30D158]/32'
-                        : 'ring-2 ring-[#007AFF]/65 bg-transparent dark:ring-[#0A84FF]/75'
-                  }`}
-                />
-                <span
-                  className={`text-[9px] leading-none ${
-                    day.isToday
-                      ? 'font-bold text-[#1D1D1F] dark:text-white'
-                      : 'text-[#8E8E93]'
-                  }`}
+                        ? `${day.dateKey}：零消費日`
+                        : `${day.dateKey}：今日待記帳`
+                  }
                 >
-                  {day.weekdayLabel}
-                </span>
-              </div>
-            ))}
+                  <span
+                    className={`h-2.5 w-2.5 rounded-full transition-all ${
+                      day.status === 'logged'
+                        ? 'bg-[#34C759] shadow-[0_0_6px_rgba(52,199,89,0.5)] dark:bg-[#30D158]'
+                        : day.status === 'no_spend'
+                          ? 'bg-[#34C759]/30 dark:bg-[#30D158]/32'
+                          : 'ring-2 ring-[#007AFF]/65 bg-transparent dark:ring-[#0A84FF]/75'
+                    }`}
+                  />
+                  <span
+                    className={`text-[9px] leading-none ${
+                      day.isToday
+                        ? 'font-bold text-[#1D1D1F] dark:text-white'
+                        : 'text-[#8E8E93]'
+                    }`}
+                  >
+                    {day.weekdayLabel}
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
       </section>
+
+      {/* v7.3: 出糧日儀式自動提示卡（受「儲蓄與大額規劃」模組控制，每期最多提示一次） */}
+      {featureModules.savingsPlanning && paydayRitual.shouldShow && currentCycleId && (
+        <section className="lf-bento-tile lf-card-rise flex items-center justify-between gap-3 border border-[#FF9500]/25 bg-gradient-to-r from-[#FF9500]/10 via-[#34C759]/8 to-transparent px-4 py-3 dark:border-[#FF9F0A]/30 dark:from-[#FF9F0A]/14 dark:via-[#30D158]/10">
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] font-bold text-[#1D1D1F] dark:text-white">
+              🎉{' '}
+              {paydayRitual.reason === 'salary_logged' && paydayRitual.suggestedIncomeCents
+                ? `出糧啦！已偵測薪金 ${displayHkd(paydayRitual.suggestedIncomeCents, hideAmounts, { hideZeroCents: true })}`
+                : '出糧日到！一鍵將薪金先儲後洗'}
+            </p>
+            <p className="mt-0.5 text-[11px] text-[#6E6E73] dark:text-[#AEAEB2]">
+              趁剛出糧即時劃分儲蓄目標與日常預算，最容易儲到錢
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setPaydayInitialIncomeCents(paydayRitual.suggestedIncomeCents);
+                setPaydaySplitOpen(true);
+              }}
+              className="rounded-full bg-[#34C759] px-3 py-1.5 text-[11px] font-bold text-white shadow-xs transition active:scale-95 dark:bg-[#30D158] dark:text-[#1D1D1F]"
+            >
+              一鍵分帳
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                markPaydayRitualDone(currentCycleId);
+                setDismissedPaydayCycle(currentCycleId);
+              }}
+              className="rounded-full px-2 py-1.5 text-[11px] font-medium text-[#8E8E93] active:opacity-60"
+            >
+              略過
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* v3.7: 一鍵快速記帳捷徑列（自訂常用範本或香港日常預設） */}
       {onOpenQuickDraft && (
@@ -663,8 +733,8 @@ export function DashboardPage({
         </section>
       )}
 
-      {/* v4.0: 本月理財倒數與分期摘要條（僅於有到期卡數或進行中分期時顯示） */}
-      {(upcomingCardMilestone || installmentsSummary.activeCount > 0) && (
+      {/* v4.0: 本月理財倒數與分期摘要條（受「信用卡玩家」模組控制） */}
+      {featureModules.creditCards && (upcomingCardMilestone || installmentsSummary.activeCount > 0) && (
         <section className="no-scrollbar -mx-1 flex items-center gap-2 overflow-x-auto px-1">
           {upcomingCardMilestone && (
             <button
@@ -867,7 +937,8 @@ export function DashboardPage({
             </div>
           </button>
 
-          {/* Tile 2: 目標儲蓄罐 */}
+          {/* Tile 2: 目標儲蓄罐（受「儲蓄與大額規劃」模組控制） */}
+          {featureModules.savingsPlanning && (
           <button
             type="button"
             onClick={() => toggleDrawer('sinkingFunds')}
@@ -908,11 +979,16 @@ export function DashboardPage({
               />
             </div>
           </button>
+          )}
 
-          {/* Tile 3: 出糧先儲後洗（一鍵分帳精靈） */}
+          {/* Tile 3: 出糧先儲後洗（受「儲蓄與大額規劃」模組控制） */}
+          {featureModules.savingsPlanning && (
           <button
             type="button"
-            onClick={() => setPaydaySplitOpen(true)}
+            onClick={() => {
+              setPaydayInitialIncomeCents(null);
+              setPaydaySplitOpen(true);
+            }}
             className="lf-bento-tile flex flex-col justify-between p-3.5 text-left"
           >
             <div className="flex w-full items-center justify-between">
@@ -933,8 +1009,10 @@ export function DashboardPage({
               </p>
             </div>
           </button>
+          )}
 
-          {/* Tile 4: 14 日扣帳雷達 & 固定訂閱 */}
+          {/* Tile 4: 14 日扣帳雷達 & 固定訂閱（受「帳單與對數效率」模組控制） */}
+          {featureModules.billingReconcile && (
           <button
             type="button"
             onClick={() => toggleDrawer('bills')}
@@ -999,10 +1077,11 @@ export function DashboardPage({
               </p>
             </div>
           </button>
+          )}
         </div>
 
-        {/* AA 待收款精簡膠囊列（僅在有未收齊項目時顯示） */}
-        {openAaReceivables.length > 0 && (
+        {/* AA 待收款精簡膠囊列（受「AA 拆帳與情侶對數」模組控制） */}
+        {featureModules.aaCouple && openAaReceivables.length > 0 && (
           <button
             type="button"
             onClick={() => toggleDrawer('aa')}
@@ -1464,10 +1543,19 @@ export function DashboardPage({
         {paydaySplitOpen && (
           <PaydaySplitModal
             open={paydaySplitOpen}
+            initialIncomeCents={paydayInitialIncomeCents}
             hideAmounts={hideAmounts}
-            onClose={() => setPaydaySplitOpen(false)}
-            onApplied={() => {
+            onClose={() => {
               setPaydaySplitOpen(false);
+              setPaydayInitialIncomeCents(null);
+            }}
+            onApplied={() => {
+              if (currentCycleId) {
+                markPaydayRitualDone(currentCycleId);
+                setDismissedPaydayCycle(currentCycleId);
+              }
+              setPaydaySplitOpen(false);
+              setPaydayInitialIncomeCents(null);
               onSinkingFundsChanged?.();
             }}
           />

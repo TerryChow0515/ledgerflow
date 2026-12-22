@@ -33,8 +33,10 @@ const PurchasePlannerModal = lazy(() =>
 import { SpendingAnomalyCard } from '../components/analytics/SpendingAnomalyCard';
 import { TagStatsSection } from '../components/analytics/TagStatsSection';
 import { TopMerchantsCard } from '../components/analytics/TopMerchantsCard';
+import { LatteFactorCard } from '../components/analytics/LatteFactorCard';
 import { NoSpendPulseCard } from '../components/analytics/NoSpendPulseCard';
 import { TripBudgetSection } from '../components/analytics/TripBudgetSection';
+import { useFeatureModules } from '../lib/feature-modules';
 import { displayHkd } from '../lib/privacy';
 
 interface AnalyticsPageProps {
@@ -83,6 +85,7 @@ export function AnalyticsPage({
   onQuickAddDraft,
   refreshNonce = 0,
 }: AnalyticsPageProps) {
+  const [featureModules] = useFeatureModules();
   const [viewMode, setViewMode] = useState<'cycle' | 'forecast' | 'annual' | 'details'>('cycle');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [showAllCategories, setShowAllCategories] = useState(false);
@@ -185,26 +188,28 @@ export function AnalyticsPage({
     return (
       <div className="space-y-5">
         {segmentedSwitch}
-        <button
-          type="button"
-          onClick={() => setPlannerOpen(true)}
-          className="lf-bento-tile lf-card-rise flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left"
-        >
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#5856D6]/12 text-[#5856D6] dark:bg-[#5E5CE6]/20 dark:text-[#A5A4FF]">
-              <Calculator className="h-4.5 w-4.5" />
-            </span>
-            <div>
-              <p className="text-[13px] font-bold text-[#1D1D1F] dark:text-white">
-                大額購買能力評估與儲錢計劃
-              </p>
-              <p className="text-[11px] text-[#8E8E93]">
-                輸入想買的物品（如電腦），即時試算安全價位、儲蓄進度與分期壓力
-              </p>
+        {featureModules.savingsPlanning && (
+          <button
+            type="button"
+            onClick={() => setPlannerOpen(true)}
+            className="lf-bento-tile lf-card-rise flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left"
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#5856D6]/12 text-[#5856D6] dark:bg-[#5E5CE6]/20 dark:text-[#A5A4FF]">
+                <Calculator className="h-4.5 w-4.5" />
+              </span>
+              <div>
+                <p className="text-[13px] font-bold text-[#1D1D1F] dark:text-white">
+                  大額購買能力評估與儲錢計劃
+                </p>
+                <p className="text-[11px] text-[#8E8E93]">
+                  輸入想買的物品（如電腦），即時試算安全價位、儲蓄進度與分期壓力
+                </p>
+              </div>
             </div>
-          </div>
-          <ChevronRight className="h-4 w-4 shrink-0 text-[#C7C7CC] dark:text-[#48484A]" />
-        </button>
+            <ChevronRight className="h-4 w-4 shrink-0 text-[#C7C7CC] dark:text-[#48484A]" />
+          </button>
+        )}
         <div className="lf-card-rise lf-stagger-1">
           <CashflowForecastView hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
         </div>
@@ -238,10 +243,12 @@ export function AnalyticsPage({
         <div className="lf-card-rise lf-stagger-2">
           <SavingsRateTrendCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
         </div>
-        {/* v4.4: 緊急備用金與 FIRE 屬長遠規劃，移入年度分頁避免干擾每期記帳檢視 */}
-        <div className="lf-card-rise lf-stagger-3">
-          <EmergencyFireCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
-        </div>
+        {/* v4.4 + v7.3: 緊急備用金與 FIRE 受「儲蓄與大額規劃」模組控制 */}
+        {featureModules.savingsPlanning && (
+          <div className="lf-card-rise lf-stagger-3">
+            <EmergencyFireCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
+          </div>
+        )}
       </div>
     );
   }
@@ -342,16 +349,20 @@ export function AnalyticsPage({
       <div className="space-y-5">
         {segmentedSwitch}
         <div className="lf-card-rise">{cycleSwitcher}</div>
-        <div className="lf-card-rise lf-stagger-1">
-          <TripBudgetSection
-            hideAmounts={hideAmounts}
-            refreshNonce={refreshNonce}
-            onQuickAddTripExpense={onQuickAddDraft}
-          />
-        </div>
-        <div className="lf-card-rise lf-stagger-2">
-          <FxPortfolioSection hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
-        </div>
+        {featureModules.travelFx && (
+          <>
+            <div className="lf-card-rise lf-stagger-1">
+              <TripBudgetSection
+                hideAmounts={hideAmounts}
+                refreshNonce={refreshNonce}
+                onQuickAddTripExpense={onQuickAddDraft}
+              />
+            </div>
+            <div className="lf-card-rise lf-stagger-2">
+              <FxPortfolioSection hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
+            </div>
+          </>
+        )}
         <div className="lf-card-rise lf-stagger-3">
           <TagStatsSection
             cycleTagBreakdown={analytics.tagBreakdown ?? []}
@@ -359,14 +370,16 @@ export function AnalyticsPage({
             refreshNonce={refreshNonce}
           />
         </div>
-        <div className="lf-card-rise lf-stagger-4">
-          <FxSummarySection
-            items={analytics.foreignCurrencySummary ?? []}
-            hideAmounts={hideAmounts}
-            periodLabel={analytics.cycleLabel}
-            showEmpty={true}
-          />
-        </div>
+        {featureModules.travelFx && (
+          <div className="lf-card-rise lf-stagger-4">
+            <FxSummarySection
+              items={analytics.foreignCurrencySummary ?? []}
+              hideAmounts={hideAmounts}
+              periodLabel={analytics.cycleLabel}
+              showEmpty={true}
+            />
+          </div>
+        )}
       </div>
     );
   }
@@ -443,13 +456,24 @@ export function AnalyticsPage({
         </div>
       )}
 
-      {/* v6.4: 本期「零消費日 🌿」正向打卡與近 7 日小結 */}
-      <NoSpendPulseCard
-        cycleStartDate={analytics.cycleStartDate}
-        cycleEndDate={analytics.cycleEndDate}
-        hideAmounts={hideAmounts}
-        refreshNonce={refreshNonce}
-      />
+      {/* v6.4 + v7.3: 本期「零消費日 🌿」與「隱形小額拿鐵因子」（受「習慣與深度洞察」模組控制） */}
+      {featureModules.habitsInsights && (
+        <>
+          <NoSpendPulseCard
+            cycleStartDate={analytics.cycleStartDate}
+            cycleEndDate={analytics.cycleEndDate}
+            hideAmounts={hideAmounts}
+            refreshNonce={refreshNonce}
+          />
+          <LatteFactorCard
+            cycleStartDate={analytics.cycleStartDate}
+            cycleEndDate={analytics.cycleEndDate}
+            hideAmounts={hideAmounts}
+            refreshNonce={refreshNonce}
+            onSelectMerchant={onSelectMerchant}
+          />
+        </>
+      )}
 
       {/* v4.4: 消費異常提醒（0 異常時完全隱藏不佔位；偵測到重複扣款或開支飆升立即提示） */}
       <SpendingAnomalyCard

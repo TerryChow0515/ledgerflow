@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarDays, ChevronRight, CopyCheck, CreditCard, List, Users, Wallet } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { CalendarDays, ChevronRight, CopyCheck, CreditCard, List, Scale, Users, Wallet } from 'lucide-react';
 import {
   formatHkd,
   getHkDateKey,
@@ -21,9 +21,16 @@ import { LedgerHeatmap } from '../components/ledger/LedgerHeatmap';
 import { api, type FetchLedgerParams, type RefreshScope } from '../lib/api';
 import { computeMerchantInsight } from '../lib/cashflow-guard';
 import { findSamePaymentDuplicateGroups } from '../lib/duplicate-entries';
+import { useFeatureModules } from '../lib/feature-modules';
 import { localRestoreTrashedEntry } from '../lib/local-engine/vault-core';
 import { displayHkd } from '../lib/privacy';
 import { useToast } from '../lib/useToast';
+
+const BatchReconcileModal = lazy(() =>
+  import('../components/ledger/BatchReconcileModal').then((m) => ({
+    default: m.BatchReconcileModal,
+  })),
+);
 
 interface LedgerPageProps {
   ledger: LedgerResponseDto | null;
@@ -79,7 +86,9 @@ export function LedgerPage({
   onInitialSearchConsumed,
   onChanged,
 }: LedgerPageProps) {
+  const [featureModules] = useFeatureModules();
   const [viewMode, setViewMode] = useState<'list' | 'accounts' | 'heatmap'>('list');
+  const [batchReconcileOpen, setBatchReconcileOpen] = useState(false);
   const [showAaHistory, setShowAaHistory] = useState(false);
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -739,6 +748,29 @@ export function LedgerPage({
             />
           </section>
 
+          {featureModules.billingReconcile && activePaymentAccounts.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setBatchReconcileOpen(true)}
+              className="lf-bento-tile lf-card-rise flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+            >
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#007AFF]/12 text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#0A84FF]">
+                  <Scale className="h-4.5 w-4.5" />
+                </span>
+                <div>
+                  <p className="text-[13px] font-bold text-[#1D1D1F] dark:text-white">
+                    30 秒一頁快速對數
+                  </p>
+                  <p className="text-[11px] text-[#8E8E93]">
+                    一頁過核對全部 {activePaymentAccounts.length} 個銀行／錢包／信用卡結餘
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="h-4 w-4 shrink-0 text-[#C7C7CC] dark:text-[#48484A]" />
+            </button>
+          )}
+
           <LedgerAccountsSection
             activePaymentAccounts={activePaymentAccounts}
             archivedAccounts={archivedAccounts}
@@ -766,35 +798,36 @@ export function LedgerPage({
             }}
           />
 
-          {openAaCount > 0 || showAaHistory ? (
-            <AaReceivablesSection
-              receivables={summary?.aaReceivables ?? []}
-              totalPendingCents={summary?.aaReceivablesSummary?.totalPendingCents ?? 0}
-              paymentAccounts={activePaymentAccounts}
-              hideAmounts={hideAmounts}
-              showSettledToggle={true}
-              onChanged={() => onChanged('transactions')}
-            />
-          ) : (
-            <button
-              type="button"
-              onClick={() => setShowAaHistory(true)}
-              className="ios-card flex w-full items-center justify-between px-4 py-3 text-left transition active:scale-[0.99]"
-            >
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-[#FF9500]/12 text-[#FF9500] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]">
-                  <Users className="h-4 w-4" />
+          {featureModules.aaCouple &&
+            (openAaCount > 0 || showAaHistory ? (
+              <AaReceivablesSection
+                receivables={summary?.aaReceivables ?? []}
+                totalPendingCents={summary?.aaReceivablesSummary?.totalPendingCents ?? 0}
+                paymentAccounts={activePaymentAccounts}
+                hideAmounts={hideAmounts}
+                showSettledToggle={true}
+                onChanged={() => onChanged('transactions')}
+              />
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowAaHistory(true)}
+                className="ios-card flex w-full items-center justify-between px-4 py-3 text-left transition active:scale-[0.99]"
+              >
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-[#FF9500]/12 text-[#FF9500] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]">
+                    <Users className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <p className="text-[14px] font-semibold text-[#1D1D1F] dark:text-white">
+                      AA 待收款清單
+                    </p>
+                    <p className="text-[11px] text-[#8E8E93]">目前沒有未結清項目 · 點擊查閱紀錄</p>
+                  </div>
                 </div>
-                <div>
-                  <p className="text-[14px] font-semibold text-[#1D1D1F] dark:text-white">
-                    AA 待收款清單
-                  </p>
-                  <p className="text-[11px] text-[#8E8E93]">目前沒有未結清項目 · 點擊查閱紀錄</p>
-                </div>
-              </div>
-              <ChevronRight className="h-4 w-4 text-[#C7C7CC] dark:text-[#48484A]" />
-            </button>
-          )}
+                <ChevronRight className="h-4 w-4 text-[#C7C7CC] dark:text-[#48484A]" />
+              </button>
+            ))}
         </>
       )}
 
@@ -1028,6 +1061,20 @@ export function LedgerPage({
         onCloseArchiveDialog={() => setPendingArchiveAccount(null)}
         onConfirmArchiveAccount={() => void confirmArchiveAccount()}
       />
+
+      <Suspense fallback={null}>
+        {batchReconcileOpen && (
+          <BatchReconcileModal
+            open={batchReconcileOpen}
+            accounts={activePaymentAccounts}
+            onClose={() => setBatchReconcileOpen(false)}
+            onSuccess={(count) => {
+              onChanged('transactions');
+              showToast(`已完成 ${count} 個戶口快速對數校準`);
+            }}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

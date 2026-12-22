@@ -40,6 +40,12 @@ import {
   type AccentTheme,
   type ThemeMode,
 } from '../lib/theme';
+import {
+  ALL_MODULES_ENABLED,
+  FEATURE_MODULE_LIST,
+  MINIMAL_MODULES_PRESET,
+  useFeatureModules,
+} from '../lib/feature-modules';
 import { useUiMode } from '../lib/ui-mode';
 import { useToast } from '../lib/useToast';
 import { JsonRestoreModal } from '../components/settings/JsonRestoreModal';
@@ -141,6 +147,8 @@ export function SettingsPage({
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => getSavedThemeMode());
   const [accentTheme, setAccentTheme] = useState<AccentTheme>(() => getSavedAccentTheme());
   const [uiMode, setUiMode] = useUiMode();
+  const [featureModules, setFeatureModules] = useFeatureModules();
+  const [showModulesDrawer, setShowModulesDrawer] = useState(false);
   const [showAdvancedTools, setShowAdvancedTools] = useState(false);
   const [trashCount, setTrashCount] = useState(0);
   const [warrantyCount, setWarrantyCount] = useState(0);
@@ -394,11 +402,11 @@ export function SettingsPage({
               <div className="flex items-center gap-2">
                 <SlidersHorizontal className="h-4 w-4 lf-accent-text" />
                 <h3 className="text-[14px] font-semibold text-[#1D1D1F] dark:text-white">
-                  介面顯示模式
+                  功能模組與顯示模式
                 </h3>
               </div>
-              <span className="text-[11px] text-[#8E8E93]">
-                {uiMode === 'simple' ? '日常清爽 · 按需展開' : '全部進階工具常駐'}
+              <span className="text-[11px] tabular-nums text-[#8E8E93]">
+                已開 {Object.values(featureModules).filter(Boolean).length} / {FEATURE_MODULE_LIST.length}
               </span>
             </div>
             <div className="ios-segmented grid grid-cols-2">
@@ -406,8 +414,9 @@ export function SettingsPage({
                 type="button"
                 onClick={() => {
                   setUiMode('simple');
+                  setFeatureModules(MINIMAL_MODULES_PRESET);
                   setShowAdvancedTools(false);
-                  showToast('已切換為精簡模式（進階工具收納於下方隨時可用）');
+                  showToast('已套用「日常極簡」：只保留核心記帳與習慣洞察');
                 }}
                 className={`py-1.5 text-[12px] font-semibold transition ${
                   uiMode === 'simple'
@@ -415,13 +424,14 @@ export function SettingsPage({
                     : 'text-[#6E6E73] dark:text-[#98989D]'
                 }`}
               >
-                精簡模式（推薦）
+                日常極簡
               </button>
               <button
                 type="button"
                 onClick={() => {
                   setUiMode('pro');
-                  showToast('已切換為專業模式（展開全部理財與香港專項工具）');
+                  setFeatureModules(ALL_MODULES_ENABLED);
+                  showToast('已套用「全能理財」：開啟全部 6 大理財模組');
                 }}
                 className={`py-1.5 text-[12px] font-semibold transition ${
                   uiMode === 'pro'
@@ -429,9 +439,69 @@ export function SettingsPage({
                     : 'text-[#6E6E73] dark:text-[#98989D]'
                 }`}
               >
-                專業模式（全功能）
+                全能理財（全開）
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setShowModulesDrawer((v) => !v)}
+              aria-expanded={showModulesDrawer}
+              className="flex w-full items-center justify-between rounded-xl bg-[#F2F2F7]/80 px-3 py-2 text-left text-[12px] font-semibold text-[#1D1D1F] transition active:opacity-70 dark:bg-[#2C2C2E] dark:text-white"
+            >
+              <span>按需要自訂開關各模組</span>
+              {showModulesDrawer ? (
+                <ChevronUp className="h-4 w-4 text-[#8E8E93]" />
+              ) : (
+                <ChevronDown className="h-4 w-4 text-[#8E8E93]" />
+              )}
+            </button>
+
+            {showModulesDrawer && (
+              <div className="divide-y divide-black/[0.06] rounded-2xl bg-[#F2F2F7]/65 px-3 py-1 animate-fade-in dark:divide-white/[0.08] dark:bg-black/35">
+                {FEATURE_MODULE_LIST.map((mod) => {
+                  const enabled = featureModules[mod.key];
+                  return (
+                    <div
+                      key={mod.key}
+                      className="flex items-center justify-between gap-3 py-2.5"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[13px] font-semibold text-[#1D1D1F] dark:text-white">
+                          {mod.emoji} {mod.title}
+                        </p>
+                        <p className="mt-0.5 text-[11px] leading-snug text-[#8E8E93]">
+                          {mod.description}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={enabled}
+                        aria-label={`${enabled ? '關閉' : '開啟'}${mod.title}`}
+                        onClick={() => {
+                          setFeatureModules((prev) => ({
+                            ...prev,
+                            [mod.key]: !prev[mod.key],
+                          }));
+                        }}
+                        className={`relative inline-flex h-[26px] w-[46px] shrink-0 items-center rounded-full transition-colors ${
+                          enabled
+                            ? 'bg-[#34C759] dark:bg-[#30D158]'
+                            : 'bg-[#767680]/30 dark:bg-[#39393D]'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-[22px] w-[22px] transform rounded-full bg-white shadow-xs transition-transform ${
+                            enabled ? 'translate-x-[22px]' : 'translate-x-[2px]'
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </section>
 
           {/* 核心常用設定 4 格 Bento（永遠顯示） */}
@@ -610,7 +680,7 @@ export function SettingsPage({
 
           {/* 版本與公開私隱／條款連結（符合 Google OAuth 驗證規範） */}
           <div className="space-y-1 pb-2 text-center text-[11px] text-[#8E8E93]">
-            <p>智帳通 LedgerFlow v7.2 · 零伺服器本機優先版</p>
+            <p>智帳通 LedgerFlow v7.3 · 零伺服器本機優先版</p>
             <p className="flex items-center justify-center gap-3">
               <a
                 href={`${import.meta.env.BASE_URL}privacy.html`}

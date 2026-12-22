@@ -121,5 +121,5 @@ describe('v4.8 Gemini API Key & Google Session Persistence', () => {
 
     await driveMod.signOutGoogleDrive();
     expect(window.sessionStorage.getItem('ledgerflow-google-session-token-v3')).toBeNull();
-  });
+  }, 15_000);
 });

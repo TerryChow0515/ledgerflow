@@ -33,9 +33,11 @@ const PurchasePlannerModal = lazy(() =>
 import { SpendingAnomalyCard } from '../components/analytics/SpendingAnomalyCard';
 import { TagStatsSection } from '../components/analytics/TagStatsSection';
 import { TopMerchantsCard } from '../components/analytics/TopMerchantsCard';
+import { CardSpendGoalsCard } from '../components/analytics/CardSpendGoalsCard';
 import { LatteFactorCard } from '../components/analytics/LatteFactorCard';
 import { NoSpendPulseCard } from '../components/analytics/NoSpendPulseCard';
 import { TripBudgetSection } from '../components/analytics/TripBudgetSection';
+import { WeeklyRecapCard } from '../components/analytics/WeeklyRecapCard';
 import { useFeatureModules } from '../lib/feature-modules';
 import { displayHkd } from '../lib/privacy';
 
@@ -349,6 +351,11 @@ export function AnalyticsPage({
       <div className="space-y-5">
         {segmentedSwitch}
         <div className="lf-card-rise">{cycleSwitcher}</div>
+        {featureModules.creditCards && (
+          <div className="lf-card-rise lf-stagger-1">
+            <CardSpendGoalsCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
+          </div>
+        )}
         {featureModules.travelFx && (
           <>
             <div className="lf-card-rise lf-stagger-1">
@@ -456,9 +463,10 @@ export function AnalyticsPage({
         </div>
       )}
 
-      {/* v6.4 + v7.3: 本期「零消費日 🌿」與「隱形小額拿鐵因子」（受「習慣與深度洞察」模組控制） */}
+      {/* v6.4 + v7.3 + v7.4: 零消費日、每週正向週報與隱形小額拿鐵因子（受「習慣與深度洞察」模組控制） */}
       {featureModules.habitsInsights && (
         <>
+          <WeeklyRecapCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
           <NoSpendPulseCard
             cycleStartDate={analytics.cycleStartDate}
             cycleEndDate={analytics.cycleEndDate}

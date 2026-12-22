@@ -28,7 +28,7 @@ export const FEATURE_MODULE_LIST: FeatureModuleMeta[] = [
     key: 'creditCards',
     emoji: '💳',
     title: '信用卡玩家',
-    description: '最佳回贈卡推薦、最長免息期、還款倒數與免息分期管理',
+    description: '最佳回贈卡推薦、最長免息期、迎新簽帳進度與免息分期管理',
   },
   {
     key: 'travelFx',
@@ -52,7 +52,7 @@ export const FEATURE_MODULE_LIST: FeatureModuleMeta[] = [
     key: 'habitsInsights',
     emoji: '📊',
     title: '習慣與深度洞察',
-    description: '7 日微打卡條、零消費日打卡與隱形小額「拿鐵因子」偵測',
+    description: '7 日微打卡條、每週正向週報、零消費日與隱形小額拿鐵因子偵測',
   },
 ];
 

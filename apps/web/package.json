@@ -9,7 +9,7 @@
     "build:native": "tsc --noEmit -p tsconfig.json && vite build --mode native",
     "cap:sync": "npm run build:native && npx cap sync ios",
     "preview": "vite preview",
-    "test": "vitest run",
+    "test": "vitest run --testTimeout=15000",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {

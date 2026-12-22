@@ -174,10 +174,18 @@ export function VoiceQuickEntryModal({
           accountId: d.accountId,
           expenseAccountId: d.txKind === 'expense' ? d.expenseAccountId || undefined : undefined,
           revenueAccountId: d.txKind === 'income' ? revenueAccounts[0]?.id : undefined,
-          note: '本機語音記帳',
+          note: d.aaReceivables?.length ? '本機語音記帳（自動拆 AA）' : '本機語音記帳',
           isRecurring: false,
           excludeFromBudget: false,
           occurredAt: nowIso,
+          aaReceivables:
+            d.txKind === 'expense' && d.aaReceivables && d.aaReceivables.length > 0
+              ? d.aaReceivables.map((r) => ({
+                  counterpartyName: r.payerName,
+                  amountCents: r.amountCents,
+                  note: null,
+                }))
+              : undefined,
         };
       });
 

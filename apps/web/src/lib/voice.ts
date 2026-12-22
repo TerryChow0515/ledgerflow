@@ -110,6 +110,7 @@ export interface ParsedVoiceBatchItem {
   amountCents: number;
   amountText: string;
   suggestedCategoryHint: string | null;
+  aaReceivables?: Array<{ payerName: string; amountCents: number }>;
 }
 
 const INCOME_KEYWORDS = [
@@ -198,6 +199,50 @@ function detectTxKind(rawSegment: string): 'expense' | 'income' {
   return INCOME_KEYWORDS.some((kw) => rawSegment.includes(kw)) ? 'income' : 'expense';
 }
 
+/**
+ * v7.4: 偵測粵語一句話 AA 拆帳（例如「同阿明食拉麵 240 AA」或「同小明、阿強食飯 300 夾錢」）。
+ */
+export function parseCantoneseAaSplit(
+  rawSegment: string,
+  totalCents: number,
+): { aaReceivables: Array<{ payerName: string; amountCents: number }>; cleanedSegment: string } | null {
+  if (totalCents <= 0) return null;
+  const aaTriggerRe = /(?:AA制|AA|夾錢|拆帳|平分|均分)/i;
+  if (!aaTriggerRe.test(rawSegment)) return null;
+
+  let cleanedSegment = rawSegment.replace(aaTriggerRe, ' ').trim();
+
+  // 嘗試抽取「同 XXX 食/去/買/飲/睇/玩/唱」中的朋友名稱
+  const withPeopleRe = /(?:^|[\s,，])(?:同|跟|和)([^\d\s食去買飲睇玩唱搭打俾比]{1,12}?)(?=(?:食|去|買|飲|睇|玩|唱|搭|打|一齊|\s|$))/;
+  const peopleMatch = withPeopleRe.exec(cleanedSegment);
+  let payers: string[] = [];
+
+  if (peopleMatch?.[1]) {
+    const rawNames = peopleMatch[1].trim();
+    payers = rawNames
+      .split(/[、,，同和跟與&]+/)
+      .map((n) => n.trim())
+      .filter((n) => n.length >= 1 && n.length <= 8);
+    cleanedSegment = cleanedSegment.replace(peopleMatch[0], ' ').trim();
+  }
+
+  if (payers.length === 0) {
+    payers = ['朋友'];
+  }
+
+  const totalPeople = payers.length + 1; // 包括自己
+  const perPersonCents = Math.round(totalCents / totalPeople);
+  if (perPersonCents <= 0) return null;
+
+  return {
+    aaReceivables: payers.map((payerName) => ({
+      payerName,
+      amountCents: perPersonCents,
+    })),
+    cleanedSegment,
+  };
+}
+
 function parseSingleSegment(segment: string): ParsedVoiceBatchItem | null {
   const cleaned = segment.normalize('NFKC').trim();
   if (!cleaned) return null;
@@ -212,13 +257,18 @@ function parseSingleSegment(segment: string): ParsedVoiceBatchItem | null {
     if (dm[0].includes('半')) val += 0.5;
     const cents = Math.round(val * 100);
     if (cents > 0) {
-      const merchant = cleanMerchantLabel(cleaned.replace(dm[0], ' ')) || (txKind === 'income' ? '收入' : '消費');
+      const withoutNum = cleaned.replace(dm[0], ' ');
+      const aa = txKind === 'expense' ? parseCantoneseAaSplit(withoutNum, cents) : null;
+      const merchant =
+        cleanMerchantLabel(aa ? aa.cleanedSegment : withoutNum) ||
+        (txKind === 'income' ? '收入' : '消費');
       return {
         txKind,
         merchantName: merchant,
         amountCents: cents,
         amountText: Number.isInteger(val) ? String(val) : val.toFixed(2),
         suggestedCategoryHint: txKind === 'expense' ? guessCategoryHint(cleaned) : null,
+        aaReceivables: aa?.aaReceivables,
       };
     }
   }
@@ -230,13 +280,18 @@ function parseSingleSegment(segment: string): ParsedVoiceBatchItem | null {
     const val = parseCantoneseNumber(cm[1]);
     if (val !== null && val > 0) {
       const cents = Math.round(val * 100);
-      const merchant = cleanMerchantLabel(cleaned.replace(cm[0], ' ')) || (txKind === 'income' ? '收入' : '消費');
+      const withoutNum = cleaned.replace(cm[0], ' ');
+      const aa = txKind === 'expense' ? parseCantoneseAaSplit(withoutNum, cents) : null;
+      const merchant =
+        cleanMerchantLabel(aa ? aa.cleanedSegment : withoutNum) ||
+        (txKind === 'income' ? '收入' : '消費');
       return {
         txKind,
         merchantName: merchant,
         amountCents: cents,
         amountText: Number.isInteger(val) ? String(val) : val.toFixed(2),
         suggestedCategoryHint: txKind === 'expense' ? guessCategoryHint(cleaned) : null,
+        aaReceivables: aa?.aaReceivables,
       };
     }
   }
@@ -254,9 +309,9 @@ export function parseCantoneseVoiceBatch(transcript: string): ParsedVoiceBatchIt
   const normalized = transcript.normalize('NFKC').trim();
   if (!normalized) return [];
 
-  // 先用標點、換行、連接詞切分
+  // 先用標點、換行、連接詞切分（保留「、」以便解析「同小明、阿強食飯 300 AA」多人群組）
   const roughParts = normalized
-    .split(/[\n\r,，、。;；]+|(?:同埋|仲有|加埋|另外|然後|跟住)/g)
+    .split(/[\n\r,，。;；]+|(?:同埋|仲有|加埋|另外|然後|跟住)/g)
     .map((p) => p.trim())
     .filter(Boolean);
 

@@ -33,6 +33,7 @@ interface LedgerPageProps {
   onToggleHideAmounts: () => void;
   onReconcile: (account: AccountDto) => void;
   onEditEntry: (entry: JournalEntryDto) => void;
+  onDuplicateEntry?: (entry: JournalEntryDto) => void;
   onOpenCsvImport?: () => void;
   onRepayCreditCard?: (accountId: string, amountCents: number) => void;
   onShowUndoBanner?: (message: string, onUndo: () => Promise<void>) => void;
@@ -70,6 +71,7 @@ export function LedgerPage({
   hideAmounts,
   onReconcile,
   onEditEntry,
+  onDuplicateEntry,
   onOpenCsvImport,
   onRepayCreditCard,
   onShowUndoBanner,
@@ -980,6 +982,7 @@ export function LedgerPage({
           onToggleExpandedId={(id) => setExpandedId((prev) => (prev === id ? null : id))}
           deletingId={deletingId}
           onEditEntry={onEditEntry}
+          onDuplicateEntry={onDuplicateEntry}
           onDeleteEntry={(entry) => setPendingDeleteEntry(entry)}
         />
       )}

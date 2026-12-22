@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ArrowUpCircle,
   BarChart3,
   BookOpen,
   Camera,
@@ -17,6 +18,7 @@ import {
   Settings,
   Sparkles,
   WifiOff,
+  X,
 } from 'lucide-react';
 import {
   isNonLiquidAssetSubType,
@@ -49,6 +51,11 @@ import { getActiveLedgerMeta, type LedgerBookMeta } from './lib/local-engine/vau
 import { subscribeNativeAppUrlOpen, subscribeNativeLifecycle } from './lib/native';
 import { notifyPendingSummaryOnce, syncAppBadgeCount } from './lib/notifications';
 import { displayHkd, getSavedPrivacyMode, savePrivacyMode } from './lib/privacy';
+import {
+  applyPwaUpdate,
+  dismissPwaUpdateBanner,
+  subscribePwaUpdate,
+} from './lib/pwa-update';
 import { resolveShortcutAutoEntryUrl } from './lib/shortcut-auto-entry';
 import {
   applyAccentTheme,
@@ -208,6 +215,9 @@ export function App() {
   const [showSignInOverlay, setShowSignInOverlay] = useState<boolean>(false);
   const [appLockCfg, setAppLockCfg] = useState<AppLockConfig | null>(() => readAppLockSync());
   const [isAppLocked, setIsAppLocked] = useState<boolean>(() => Boolean(readAppLockSync()?.enabled));
+  const [pwaUpdateReady, setPwaUpdateReady] = useState<boolean>(false);
+
+  useEffect(() => subscribePwaUpdate(setPwaUpdateReady), []);
 
   const backgroundedAtRef = useRef<number | null>(null);
   const settingsStaleRef = useRef(true);
@@ -1011,6 +1021,27 @@ export function App() {
           )}
         </div>
 
+        {pwaUpdateReady && (
+          <div className="mb-3 flex items-center justify-between gap-2 rounded-2xl border border-[#007AFF]/25 bg-[#007AFF]/10 px-3.5 py-2.5 text-xs shadow-sm animate-fade-in dark:border-[#0A84FF]/30 dark:bg-[#0A84FF]/16">
+            <button
+              type="button"
+              onClick={() => void applyPwaUpdate()}
+              className="flex min-w-0 flex-1 items-center gap-2 text-left font-semibold text-[#007AFF] active:opacity-70 dark:text-[#64D2FF]"
+            >
+              <ArrowUpCircle className="h-4 w-4 shrink-0" />
+              <span className="truncate">已有新版本可用 · 點擊立即更新</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => dismissPwaUpdateBanner()}
+              aria-label="稍後更新"
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[#8E8E93] transition active:bg-black/5 dark:active:bg-white/10"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
         {shortcutToast && (
           <div className="mb-4 rounded-2xl bg-[#34C759] px-4 py-2.5 text-xs font-bold text-white shadow-sm animate-fade-in dark:bg-[#30D158]">
             {shortcutToast}
@@ -1107,6 +1138,40 @@ export function App() {
                 onToggleHideAmounts={handleToggleHideAmounts}
                 onReconcile={(acc) => setReconcileTarget(acc)}
                 onEditEntry={handleOpenEditEntry}
+                onDuplicateEntry={(entry) => {
+                  if (entry.txKind === 'adjustment') return;
+                  const payLine = entry.lines.find(
+                    (l) => l.accountKind === 'asset' || l.accountKind === 'liability',
+                  );
+                  const counterLine =
+                    entry.txKind === 'transfer'
+                      ? entry.lines.find(
+                          (l) =>
+                            (l.accountKind === 'asset' || l.accountKind === 'liability') &&
+                            l.accountId !== payLine?.accountId,
+                        )
+                      : undefined;
+                  const expLine = entry.lines.find((l) => l.accountKind === 'expense');
+                  const revLine = entry.lines.find((l) => l.accountKind === 'revenue');
+                  handleOpenQuickDraft({
+                    txKind: entry.txKind,
+                    merchantName: entry.merchantName,
+                    amountCents: entry.amountCents,
+                    originalCurrency: entry.originalCurrency,
+                    originalAmountCents: entry.originalAmountCents ?? entry.amountCents,
+                    fxRate: entry.fxRate ?? 1,
+                    accountId: payLine?.accountId ?? '',
+                    accountName: payLine?.accountName ?? '',
+                    counterAccountId: counterLine?.accountId ?? null,
+                    counterAccountName: counterLine?.accountName ?? null,
+                    expenseAccountId: expLine?.accountId ?? null,
+                    expenseAccountName: expLine?.accountName ?? null,
+                    revenueAccountId: revLine?.accountId ?? null,
+                    excludeFromBudget: entry.excludeFromBudget,
+                    occurredAt: new Date().toISOString(),
+                    note: entry.note,
+                  });
+                }}
                 onOpenCsvImport={() => setCsvImportOpen(true)}
                 onRepayCreditCard={handleRepayCreditCard}
                 onShowUndoBanner={showUndoBanner}

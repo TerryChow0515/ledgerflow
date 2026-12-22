@@ -229,7 +229,7 @@ export function ReviewPage({
       )}
 
       {pendingEntries.length === 0 ? (
-        <div className="ios-card flex flex-col items-center justify-center border border-dashed border-black/[0.12] px-6 py-12 text-center dark:border-white/[0.14]">
+        <div className="ios-card lf-card-rise flex flex-col items-center justify-center border border-dashed border-black/[0.12] px-6 py-12 text-center dark:border-white/[0.14]">
           <CheckCircle2 className="h-10 w-10 text-[#34C759] dark:text-[#30D158]" />
           <p className="mt-3 text-sm font-semibold text-[#1D1D1F] dark:text-white">
             全部交易已審核完畢！
@@ -239,7 +239,7 @@ export function ReviewPage({
           </p>
         </div>
       ) : (
-        <div className="space-y-3.5">
+        <div className="lf-card-rise space-y-3.5">
           {pendingEntries.map((entry) => {
             const paymentLine = entry.lines.find(
               (l) => l.accountKind === 'asset' || l.accountKind === 'liability',

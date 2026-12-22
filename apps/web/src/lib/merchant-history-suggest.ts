@@ -5,6 +5,7 @@ import { toEpochMs, type LedgerVaultData } from './local-engine/vault-store';
 export interface MerchantHistorySuggestion {
   accountId: string | null;
   expenseAccountId: string | null;
+  lastAmountCents: number | null;
   matchedCount: number;
   source: 'rule' | 'learning' | 'history' | 'rule_and_history' | 'learning_and_history';
   learningMatched?: boolean;
@@ -154,6 +155,8 @@ export function suggestFromMerchantHistory(
   return {
     accountId: finalAccountId,
     expenseAccountId: txKind === 'income' ? null : finalExpenseId,
+    lastAmountCents:
+      topMatches[0] && topMatches[0].amountCents > 0 ? topMatches[0].amountCents : null,
     matchedCount: topMatches.length,
     source,
     learningMatched,

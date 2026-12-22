@@ -4,6 +4,7 @@ import {
   CheckSquare,
   ChevronDown,
   ChevronUp,
+  Copy,
   FileSpreadsheet,
   Pencil,
   Square,
@@ -71,6 +72,7 @@ interface LedgerEntryListProps {
   onToggleExpandedId: (id: string) => void;
   deletingId: string | null;
   onEditEntry: (entry: JournalEntryDto) => void;
+  onDuplicateEntry?: (entry: JournalEntryDto) => void;
   onDeleteEntry: (entry: JournalEntryDto) => void;
 }
 
@@ -99,6 +101,7 @@ export function LedgerEntryList({
   onToggleExpandedId,
   deletingId,
   onEditEntry,
+  onDuplicateEntry,
   onDeleteEntry,
 }: LedgerEntryListProps) {
   const [swipedEntryId, setSwipedEntryId] = useState<string | null>(null);
@@ -466,6 +469,21 @@ export function LedgerEntryList({
 
                   {isSwiped && (
                     <div className="flex shrink-0 items-center gap-1 animate-fade-in">
+                      {canQuickEdit && onDuplicateEntry && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSwipedEntryId(null);
+                            triggerHaptic('light');
+                            onDuplicateEntry(entry);
+                          }}
+                          className="flex h-9 items-center gap-1 rounded-xl bg-[#34C759] px-2.5 text-[11px] font-bold text-white transition active:scale-95 dark:bg-[#30D158] dark:text-[#1D1D1F]"
+                          aria-label={`複製 ${entry.merchantName}`}
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                          複製
+                        </button>
+                      )}
                       {canQuickEdit && (
                         <button
                           type="button"
@@ -537,6 +555,19 @@ export function LedgerEntryList({
                     </div>
 
                     <div className="mt-3 flex justify-end gap-2 border-t border-black/[0.06] pt-2.5 dark:border-white/[0.08]">
+                      {canQuickEdit && onDuplicateEntry && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('light');
+                            onDuplicateEntry(entry);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#34C759]/12 px-2.5 py-1.5 text-[11px] font-semibold text-[#248A3D] transition active:opacity-75 dark:bg-[#30D158]/20 dark:text-[#30D158]"
+                        >
+                          <Copy className="h-3 w-3" />
+                          再記一筆
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onEditEntry(entry)}

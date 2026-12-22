@@ -53,6 +53,7 @@ import { localListInstallmentPlans } from '../lib/local-engine/vault-core';
 import { loadVault, type InstallmentPlanRecord } from '../lib/local-engine/vault-store';
 import { detectGentleCatchUp } from '../lib/payday-split';
 import { displayHkd } from '../lib/privacy';
+import { computeSevenDayHabitStrip, useAnimatedCents } from '../lib/useAnimatedCents';
 
 type PlanningDrawerKey = 'envelopes' | 'sinkingFunds' | 'aa' | 'bills';
 
@@ -120,6 +121,14 @@ export function DashboardPage({
   });
 
   const catchUpInfo = useMemo(() => detectGentleCatchUp(recentEntries), [recentEntries]);
+  const habitStrip = useMemo(
+    () => computeSevenDayHabitStrip(recentEntries, summary?.asOfHkDate),
+    [recentEntries, summary?.asOfHkDate],
+  );
+  const animatedDailyAllowanceCents = useAnimatedCents(
+    summary?.safeToSpend.dailyAllowanceCents ?? 0,
+    hideAmounts,
+  );
 
   const duplicateGroups = useMemo(
     () => findSamePaymentDuplicateGroups(recentEntries, { lookbackDays: 60 }),
@@ -328,7 +337,7 @@ export function DashboardPage({
                   : 'text-[#1D1D1F] dark:text-white'
               }`}
             >
-              {displayHkd(safeToSpend.dailyAllowanceCents, hideAmounts)}
+              {displayHkd(animatedDailyAllowanceCents, hideAmounts)}
             </p>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1.5">
@@ -490,6 +499,44 @@ export function DashboardPage({
             </div>
           </div>
         )}
+        {/* v7.2: 7 日記帳／零消費微打卡條（零設定、一眼睇清本週節奏） */}
+        <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-black/[0.06] pt-3 dark:border-white/[0.08]">
+          <span className="text-[11px] font-medium text-[#8E8E93]">本週節奏</span>
+          <div className="flex items-center gap-2" aria-label="最近 7 日記帳節奏">
+            {habitStrip.map((day) => (
+              <div
+                key={day.dateKey}
+                className="flex flex-col items-center gap-1"
+                title={
+                  day.status === 'logged'
+                    ? `${day.dateKey}：已記 ${day.entryCount} 筆`
+                    : day.status === 'no_spend'
+                      ? `${day.dateKey}：零消費日`
+                      : `${day.dateKey}：今日待記帳`
+                }
+              >
+                <span
+                  className={`h-2.5 w-2.5 rounded-full transition-all ${
+                    day.status === 'logged'
+                      ? 'bg-[#34C759] shadow-[0_0_6px_rgba(52,199,89,0.5)] dark:bg-[#30D158]'
+                      : day.status === 'no_spend'
+                        ? 'bg-[#34C759]/30 dark:bg-[#30D158]/32'
+                        : 'ring-2 ring-[#007AFF]/65 bg-transparent dark:ring-[#0A84FF]/75'
+                  }`}
+                />
+                <span
+                  className={`text-[9px] leading-none ${
+                    day.isToday
+                      ? 'font-bold text-[#1D1D1F] dark:text-white'
+                      : 'text-[#8E8E93]'
+                  }`}
+                >
+                  {day.weekdayLabel}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
       </section>
 
       {/* v3.7: 一鍵快速記帳捷徑列（自訂常用範本或香港日常預設） */}

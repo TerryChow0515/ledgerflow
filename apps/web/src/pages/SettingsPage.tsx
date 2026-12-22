@@ -367,7 +367,7 @@ export function SettingsPage({
           <button
             type="button"
             onClick={() => setSubView('ledgers')}
-            className="ios-card flex w-full items-center justify-between gap-3 p-4 text-left transition active:scale-[0.99]"
+            className="lf-bento-tile lf-card-rise flex w-full items-center justify-between gap-3 p-4 text-left"
           >
             <div className="flex min-w-0 items-center gap-3">
               <span
@@ -389,7 +389,7 @@ export function SettingsPage({
           </button>
 
           {/* v4.4: 精簡模式 / 專業模式一鍵切換（預設精簡，減少新手疲勞） */}
-          <section className="ios-card space-y-2.5 p-3.5">
+          <section className="ios-card lf-card-rise lf-stagger-1 space-y-2.5 p-3.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <SlidersHorizontal className="h-4 w-4 lf-accent-text" />
@@ -435,7 +435,7 @@ export function SettingsPage({
           </section>
 
           {/* 核心常用設定 4 格 Bento（永遠顯示） */}
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="lf-card-rise lf-stagger-2 grid grid-cols-2 gap-2.5">
             {bentoTiles
               .filter((t) => ['categories', 'budget', 'backup', 'trash'].includes(t.key))
               .map((tile) => {
@@ -445,7 +445,7 @@ export function SettingsPage({
                     key={tile.key}
                     type="button"
                     onClick={tile.onClick}
-                    className="ios-card flex flex-col items-start gap-2 p-3.5 text-left transition active:scale-[0.97]"
+                    className="lf-bento-tile flex flex-col items-start gap-2 p-3.5 text-left"
                   >
                     <span
                       className={`flex h-9 w-9 items-center justify-center rounded-xl ${tile.iconBg}`}
@@ -610,7 +610,7 @@ export function SettingsPage({
 
           {/* 版本與公開私隱／條款連結（符合 Google OAuth 驗證規範） */}
           <div className="space-y-1 pb-2 text-center text-[11px] text-[#8E8E93]">
-            <p>智帳通 LedgerFlow v7.1 · 零伺服器本機優先版</p>
+            <p>智帳通 LedgerFlow v7.2 · 零伺服器本機優先版</p>
             <p className="flex items-center justify-center gap-3">
               <a
                 href={`${import.meta.env.BASE_URL}privacy.html`}

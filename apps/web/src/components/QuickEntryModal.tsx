@@ -901,16 +901,27 @@ export function QuickEntryModal({
     }
   }
 
-  // v4.5: 本機歷史智能預選 — 輸入商戶名稱時依過往習慣靜默預選常用分類與付款戶口
+  const [suggestedLastAmountCents, setSuggestedLastAmountCents] = useState<number | null>(null);
+
+  // v4.5 + v7.2: 本機歷史智能預選 — 輸入商戶名稱時依過往習慣靜默預選常用分類、付款戶口與上次金額快捷帶入
   useEffect(() => {
-    if (!open || !vaultSnapshot || splitMode || txKind === 'transfer') return;
-    if (manualAccountOverrideRef.current && manualCategoryOverrideRef.current) return;
+    if (!open || !vaultSnapshot || splitMode || txKind === 'transfer') {
+      setSuggestedLastAmountCents(null);
+      return;
+    }
     const trimmed = merchantName.trim();
-    if (trimmed.length < 2) return;
+    if (trimmed.length < 2) {
+      setSuggestedLastAmountCents(null);
+      return;
+    }
 
     const timer = window.setTimeout(() => {
       const suggestion = suggestFromMerchantHistory(trimmed, vaultSnapshot, txKind);
-      if (!suggestion) return;
+      if (!suggestion) {
+        setSuggestedLastAmountCents(null);
+        return;
+      }
+      setSuggestedLastAmountCents(suggestion.lastAmountCents);
       if (
         !manualCategoryOverrideRef.current &&
         suggestion.expenseAccountId &&
@@ -1534,6 +1545,19 @@ export function QuickEntryModal({
                   <p className="text-[12px] font-semibold tabular-nums text-[#007AFF] dark:text-[#0A84FF]">
                     = {formatHkd(enteredCents)}
                   </p>
+                )}
+                {!expr && !splitMode && !isForeign && suggestedLastAmountCents && suggestedLastAmountCents > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setExpr(centsToInputStr(suggestedLastAmountCents));
+                    }}
+                    className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#007AFF]/12 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-[#007AFF] transition active:scale-95 dark:bg-[#0A84FF]/20 dark:text-[#64D2FF]"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    帶入上次 {formatHkd(suggestedLastAmountCents, { hideZeroCents: true })}
+                  </button>
                 )}
               </div>
             </div>

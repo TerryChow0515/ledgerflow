@@ -9,6 +9,10 @@ import {
 } from './local-engine/vault-store';
 import { localCleanupOrphanReceipts } from './local-engine/vault-data';
 import { findSamePaymentDuplicateGroups } from './duplicate-entries';
+import {
+  findDuplicateAccountGroups,
+  remapAndDeduplicateVaultAccountsInPlace,
+} from './vault-account-dedupe';
 
 export interface VaultHealthReport {
   checkedAt: string;
@@ -29,6 +33,8 @@ export interface VaultHealthReport {
   staleDedupeKeysCount: number;
   /** v5.7: 目標儲蓄池鎖定金額偏差（港仙） */
   reservedFundDriftCents: number;
+  /** v7.6: 同名同類重複帳戶數（常見於多裝置初次同步） */
+  duplicateAccountsCount: number;
   status: 'healthy' | 'attention';
 }
 
@@ -105,13 +111,19 @@ export function inspectVaultIntegritySync(
     vault.budgetSettings.reservedFundCents - expectedReservedCents,
   );
 
+  const duplicateAccountsCount = findDuplicateAccountGroups(vault.accounts).reduce(
+    (sum, g) => sum + (g.accounts.length - 1),
+    0,
+  );
+
   const hasIssues =
     unbalancedEntriesCount > 0 ||
     balanceDriftAccountsCount > 0 ||
     orphanReceiptsCount > 0 ||
     staleInstallmentsCount > 0 ||
     staleDedupeKeysCount > 0 ||
-    reservedFundDriftCents > 0;
+    reservedFundDriftCents > 0 ||
+    duplicateAccountsCount > 0;
 
   return {
     checkedAt: new Date().toISOString(),
@@ -128,6 +140,7 @@ export function inspectVaultIntegritySync(
     staleInstallmentsCount,
     staleDedupeKeysCount,
     reservedFundDriftCents,
+    duplicateAccountsCount,
     status: hasIssues ? 'attention' : 'healthy',
   };
 }
@@ -152,6 +165,7 @@ export async function repairVaultHealth(): Promise<{
 
   await runVaultTransaction(async () => {
     const vault = await loadVault();
+    remapAndDeduplicateVaultAccountsInPlace(vault);
     recomputeAllAccountBalances(vault);
     recomputeReservedFundFromSinkingFunds(vault);
 

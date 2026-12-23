@@ -25,6 +25,10 @@ import { useFeatureModules } from '../lib/feature-modules';
 import { localRestoreTrashedEntry } from '../lib/local-engine/vault-core';
 import { displayHkd } from '../lib/privacy';
 import { useToast } from '../lib/useToast';
+import {
+  findDuplicateAccountGroups,
+  localDeduplicateAccounts,
+} from '../lib/vault-account-dedupe';
 
 const BatchReconcileModal = lazy(() =>
   import('../components/ledger/BatchReconcileModal').then((m) => ({
@@ -89,6 +93,7 @@ export function LedgerPage({
   const [featureModules] = useFeatureModules();
   const [viewMode, setViewMode] = useState<'list' | 'accounts' | 'heatmap'>('list');
   const [batchReconcileOpen, setBatchReconcileOpen] = useState(false);
+  const [mergingDupAccounts, setMergingDupAccounts] = useState(false);
   const [showAaHistory, setShowAaHistory] = useState(false);
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -747,6 +752,49 @@ export function LedgerPage({
               hideAmounts={hideAmounts}
             />
           </section>
+
+          {(() => {
+            const dupAccGroups = findDuplicateAccountGroups([
+              ...activePaymentAccounts,
+              ...ledger.expenseAccounts,
+            ]);
+            if (dupAccGroups.length === 0) return null;
+            const extraCount = dupAccGroups.reduce((s, g) => s + (g.accounts.length - 1), 0);
+            return (
+              <div className="lf-bento-tile lf-card-rise flex items-center justify-between gap-3 border border-[#FF9500]/30 bg-[#FF9500]/10 px-4 py-3 dark:border-[#FF9F0A]/30 dark:bg-[#FF9F0A]/14">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] font-bold text-[#C93400] dark:text-[#FF9F0A]">
+                    偵測到 {extraCount} 個重複同名帳戶（{dupAccGroups.slice(0, 3).map((g) => g.name).join('、')}{dupAccGroups.length > 3 ? ' 等' : ''}）
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[#6E6E73] dark:text-[#AEAEB2]">
+                    一鍵無損合併所有重複帳戶與交易紀錄，餘額自動重算平衡
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={mergingDupAccounts}
+                  onClick={async () => {
+                    if (mergingDupAccounts) return;
+                    setMergingDupAccounts(true);
+                    try {
+                      const res = await localDeduplicateAccounts();
+                      onChanged('all');
+                      showToast(
+                        res.mergedAccountsCount > 0
+                          ? `已無損合併 ${res.mergedAccountsCount} 個重複帳戶並重算餘額`
+                          : '目前沒有需要合併的重複帳戶',
+                      );
+                    } finally {
+                      setMergingDupAccounts(false);
+                    }
+                  }}
+                  className="shrink-0 rounded-full bg-[#FF9500] px-3 py-1.5 text-[11px] font-bold text-white shadow-xs transition active:scale-95 disabled:opacity-50 dark:bg-[#FF9F0A] dark:text-[#1D1D1F]"
+                >
+                  {mergingDupAccounts ? '合併中...' : '一鍵合併'}
+                </button>
+              </div>
+            );
+          })()}
 
           {featureModules.billingReconcile && activePaymentAccounts.length > 0 && (
             <button

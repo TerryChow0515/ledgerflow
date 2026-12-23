@@ -140,7 +140,7 @@ export function OnboardingModal({
   }
 
   async function handleFinish() {
-    if (!settings) return;
+    if (!settings || saving) return;
     setError(null);
 
     const step1 = validateStep1();

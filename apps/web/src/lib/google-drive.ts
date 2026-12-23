@@ -1,4 +1,5 @@
 import { nativePrefs } from './native';
+import { remapAndDeduplicateVaultAccountsInPlace } from './vault-account-dedupe';
 import {
   getActiveDriveVaultFilename,
   getActiveLedgerId,
@@ -1270,6 +1271,8 @@ export function mergeDivergentVaults(
     ),
   };
 
+  // v7.6: 自動合併跨裝置初次建立時產生的同名同類預設帳戶（如多個銀行戶口／信用卡／八達通），無損保留全部交易分錄
+  remapAndDeduplicateVaultAccountsInPlace(merged);
   recomputeAllAccountBalances(merged);
   recomputeReservedFundFromSinkingFunds(merged);
   return merged;

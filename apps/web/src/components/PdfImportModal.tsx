@@ -21,7 +21,36 @@ import { api } from '../lib/api';
 import { parseBankStatementWithByokAi, readByokAiSettingsSync } from '../lib/byok-ai';
 import { loadVault } from '../lib/local-engine/vault-store';
 import { triggerHaptic } from '../lib/native';
-import { redactStatementLinesForAi } from '../lib/pii-redact';
+import {
+  redactStatementLinesForAi,
+  type DroppedPiiCategory,
+} from '../lib/pii-redact';
+
+const DROPPED_CATEGORY_LABEL: Record<DroppedPiiCategory, string> = {
+  address: '已刪地址',
+  name: '已刪姓名',
+  account: '已刪戶口',
+  id: '已刪證件',
+};
+
+const PII_TOKEN_SPLIT_RE = /(\[(?:ADDRESS|CARD|ACCT|PHONE|NAME|HKID|EMAIL|PASSPORT|FPS_ID)\])/g;
+const PII_TOKEN_EXACT_RE = /^\[(?:ADDRESS|CARD|ACCT|PHONE|NAME|HKID|EMAIL|PASSPORT|FPS_ID)\]$/;
+
+function renderHighlightedRedactedText(text: string) {
+  const parts = text.split(PII_TOKEN_SPLIT_RE);
+  return parts.map((part, idx) =>
+    PII_TOKEN_EXACT_RE.test(part) ? (
+      <span
+        key={idx}
+        className="mx-0.5 inline-block rounded bg-[#34C759]/20 px-1 py-0.2 font-bold text-[#248A3D] dark:bg-[#30D158]/25 dark:text-[#30D158]"
+      >
+        {part}
+      </span>
+    ) : (
+      <span key={idx}>{part}</span>
+    ),
+  );
+}
 import {
   detectGenericFpsTransfer,
   extractTextLinesFromPdfFile,
@@ -81,6 +110,8 @@ export function PdfImportModal({
   const [fpsTargetWalletId, setFpsTargetWalletId] = useState<string>('');
   const [bulkCategoryId, setBulkCategoryId] = useState<string>('');
   const [showRedactionPreview, setShowRedactionPreview] = useState(false);
+  const [redactionTab, setRedactionTab] = useState<'removed' | 'outbound'>('removed');
+  const [manualExcludedLines, setManualExcludedLines] = useState<Set<number>>(() => new Set());
   const hasByokAi = Boolean(readByokAiSettingsSync());
 
   const redactionPreview = useMemo(
@@ -107,6 +138,8 @@ export function PdfImportModal({
     setBankHint(null);
     setRawLines([]);
     setShowRedactionPreview(false);
+    setRedactionTab('removed');
+    setManualExcludedLines(new Set());
     setRows([]);
     setRowFilter('all');
     setError(null);
@@ -214,7 +247,11 @@ export function PdfImportModal({
     setAiParsing(true);
     try {
       const vault = await loadVault();
-      const aiRows = await parseBankStatementWithByokAi(rawLines, {
+      const filteredRawLines =
+        manualExcludedLines.size > 0
+          ? rawLines.filter((_, idx) => !manualExcludedLines.has(idx + 1))
+          : rawLines;
+      const aiRows = await parseBankStatementWithByokAi(filteredRawLines, {
         learningMemory: vault.learningMemory,
       });
       const catById = new Map(vault.accounts.map((a) => [a.id, a]));
@@ -584,57 +621,208 @@ export function PdfImportModal({
           </div>
         )}
 
-        {/* Pre-Send Local PII Redaction Preview Drawer */}
-        {showRedactionPreview && redactionPreview && (
-          <div className="space-y-2.5 rounded-2xl border border-[#34C759]/30 bg-[#34C759]/8 p-3.5 dark:border-[#30D158]/30 dark:bg-[#30D158]/10">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="flex items-center gap-1.5 text-[12px] font-bold text-[#1D1D1F] dark:text-white">
-                  <ShieldCheck className="h-4 w-4 shrink-0 text-[#34C759] dark:text-[#30D158]" />
-                  送出 AI 前去敏預覽（以下為實際會傳送之全部文字）
-                </p>
-                <p className="mt-0.5 text-[11px] text-[#248A3D] dark:text-[#30D158]">
-                  本機已移除 {redactionPreview.droppedHeaderLines} 行個資頁首 · 遮蔽{' '}
-                  {redactionPreview.redactedTokens} 處卡號／戶口／電話（共{' '}
-                  {redactionPreview.sanitizedLines.length} 行）
-                </p>
+        {/* Pre-Send Local PII Redaction Preview Drawer (v7.5 Clear Before/After Inspector) */}
+        {showRedactionPreview && redactionPreview && (() => {
+          const totalRemovedChanges =
+            redactionPreview.droppedEntries.length +
+            redactionPreview.modifiedEntries.length +
+            manualExcludedLines.size;
+          const activeOutboundEntries = redactionPreview.sanitizedEntries.filter(
+            (e) => !manualExcludedLines.has(e.lineNumber),
+          );
+          const { address, name, accountCard, contactId } = redactionPreview.summaryByCategory;
+
+          return (
+            <div className="space-y-3 rounded-2xl border border-[#34C759]/35 bg-[#34C759]/8 p-3.5 dark:border-[#30D158]/30 dark:bg-[#30D158]/10">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="flex items-center gap-1.5 text-[13px] font-bold text-[#1D1D1F] dark:text-white">
+                    <ShieldCheck className="h-4 w-4 shrink-0 text-[#34C759] dark:text-[#30D158]" />
+                    送出 AI 前本機去敏對照
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[#248A3D] dark:text-[#30D158]">
+                    已整行移除 {redactionPreview.droppedHeaderLines + manualExcludedLines.size} 行 ·
+                    行內遮蔽 {redactionPreview.redactedTokens} 處 · 將送出{' '}
+                    {activeOutboundEntries.length} 行
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowRedactionPreview(false)}
+                  aria-label="關閉去敏預覽"
+                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-[#6E6E73] dark:bg-white/[0.1] dark:text-[#AEAEB2]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowRedactionPreview(false)}
-                aria-label="關閉去敏預覽"
-                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-[#6E6E73] dark:bg-white/[0.1] dark:text-[#AEAEB2]"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
 
-            <pre className="max-h-44 overflow-auto whitespace-pre-wrap break-all rounded-xl border border-black/[0.08] bg-white p-2.5 font-mono text-[10px] leading-relaxed text-[#1D1D1F] dark:border-white/[0.1] dark:bg-[#1C1C1E] dark:text-[#EBEBF5]">
-              {redactionPreview.sanitizedLines.length > 0
-                ? redactionPreview.sanitizedLines.slice(0, 320).join('\n')
-                : '（無可送出文字）'}
-            </pre>
+              {/* 分類統計膠囊：一眼睇清去掉咗邊幾類敏感資料 */}
+              <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
+                <span className="rounded-full bg-white/90 px-2.5 py-0.5 text-[#1D1D1F] shadow-2xs dark:bg-[#1C1C1E] dark:text-white">
+                  🏠 地址 {address}
+                </span>
+                <span className="rounded-full bg-white/90 px-2.5 py-0.5 text-[#1D1D1F] shadow-2xs dark:bg-[#1C1C1E] dark:text-white">
+                  👤 姓名 {name}
+                </span>
+                <span className="rounded-full bg-white/90 px-2.5 py-0.5 text-[#1D1D1F] shadow-2xs dark:bg-[#1C1C1E] dark:text-white">
+                  💳 戶口／卡號 {accountCard}
+                </span>
+                <span className="rounded-full bg-white/90 px-2.5 py-0.5 text-[#1D1D1F] shadow-2xs dark:bg-[#1C1C1E] dark:text-white">
+                  📱 電話／電郵／證件 {contactId}
+                </span>
+              </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setShowRedactionPreview(false)}
-                className="rounded-xl bg-white py-2 text-[12px] font-semibold text-[#6E6E73] transition active:scale-[0.98] dark:bg-[#1C1C1E] dark:text-[#AEAEB2]"
-              >
-                取消（維持純本機）
-              </button>
-              <button
-                type="button"
-                disabled={aiParsing || redactionPreview.sanitizedLines.length === 0}
-                onClick={() => void handleByokAiParse()}
-                className="lf-accent-bg flex items-center justify-center gap-1 rounded-xl py-2 text-[12px] font-bold transition active:scale-[0.98] disabled:opacity-50"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                {aiParsing ? 'AI 解析中...' : '確認送出至個人 AI'}
-              </button>
+              {/* 雙分頁切換：已去除項目 vs 將送出全文 */}
+              <div className="ios-segmented grid grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => setRedactionTab('removed')}
+                  className={`py-1.5 text-[11px] font-bold transition ${
+                    redactionTab === 'removed'
+                      ? 'ios-segmented-item-active'
+                      : 'text-[#6E6E73] dark:text-[#98989D]'
+                  }`}
+                >
+                  已去除項目（{totalRemovedChanges}）
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRedactionTab('outbound')}
+                  className={`py-1.5 text-[11px] font-bold transition ${
+                    redactionTab === 'outbound'
+                      ? 'ios-segmented-item-active'
+                      : 'text-[#6E6E73] dark:text-[#98989D]'
+                  }`}
+                >
+                  將送出全文（{activeOutboundEntries.length} 行）
+                </button>
+              </div>
+
+              {redactionTab === 'removed' ? (
+                <div className="max-h-60 space-y-2 overflow-y-auto rounded-xl border border-black/[0.08] bg-white p-2.5 text-[11px] dark:border-white/[0.1] dark:bg-[#1C1C1E]">
+                  {totalRemovedChanges === 0 ? (
+                    <p className="py-4 text-center text-[#8E8E93]">
+                      此份文件未偵測到姓名、地址或卡號等個資。如需手動隱藏特定行，請切到「將送出全文」逐行移除。
+                    </p>
+                  ) : (
+                    <>
+                      {redactionPreview.droppedEntries.map((item) => (
+                        <div
+                          key={`drop-${item.lineNumber}`}
+                          className="rounded-lg border border-[#FF3B30]/20 bg-[#FF3B30]/6 px-2.5 py-1.5 dark:border-[#FF453A]/25 dark:bg-[#FF453A]/10"
+                        >
+                          <div className="mb-0.5 flex items-center justify-between gap-2">
+                            <span className="rounded bg-[#FF3B30]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#D70015] dark:bg-[#FF453A]/25 dark:text-[#FF453A]">
+                              {DROPPED_CATEGORY_LABEL[item.category]}（整行不會送出）
+                            </span>
+                            <span className="font-mono text-[10px] text-[#8E8E93]">
+                              第 {item.lineNumber} 行
+                            </span>
+                          </div>
+                          <p className="break-all font-mono text-[11px] text-[#FF3B30]/85 line-through dark:text-[#FF453A]/85">
+                            {item.original}
+                          </p>
+                        </div>
+                      ))}
+
+                      {redactionPreview.modifiedEntries.map((item) => (
+                        <div
+                          key={`mod-${item.lineNumber}`}
+                          className="rounded-lg border border-[#FF9500]/25 bg-[#FF9500]/6 px-2.5 py-1.5 dark:border-[#FF9F0A]/25 dark:bg-[#FF9F0A]/10"
+                        >
+                          <div className="mb-1 flex items-center justify-between gap-2">
+                            <span className="rounded bg-[#FF9500]/18 px-1.5 py-0.5 text-[10px] font-bold text-[#C93400] dark:bg-[#FF9F0A]/25 dark:text-[#FF9F0A]">
+                              行內遮蔽 {item.tags.join(' ')}
+                            </span>
+                            <span className="font-mono text-[10px] text-[#8E8E93]">
+                              第 {item.lineNumber} 行
+                            </span>
+                          </div>
+                          <p className="break-all font-mono text-[10px] text-[#8E8E93] line-through">
+                            原：{item.original}
+                          </p>
+                          <p className="mt-0.5 break-all font-mono text-[11px] text-[#1D1D1F] dark:text-[#EBEBF5]">
+                            改：{renderHighlightedRedactedText(item.sanitized)}
+                          </p>
+                        </div>
+                      ))}
+
+                      {manualExcludedLines.size > 0 && (
+                        <div className="rounded-lg border border-[#5856D6]/20 bg-[#5856D6]/8 px-2.5 py-1.5 text-[11px] text-[#5856D6] dark:text-[#A5A4FF]">
+                          已手動排除 {manualExcludedLines.size} 行（可於「將送出全文」還原）
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              ) : (
+                <div className="max-h-60 divide-y divide-black/[0.05] overflow-y-auto rounded-xl border border-black/[0.08] bg-white px-2.5 py-1 font-mono text-[11px] leading-relaxed dark:divide-white/[0.08] dark:border-white/[0.1] dark:bg-[#1C1C1E]">
+                  {redactionPreview.sanitizedEntries.length === 0 ? (
+                    <p className="py-4 text-center font-sans text-[#8E8E93]">（無可送出文字）</p>
+                  ) : (
+                    redactionPreview.sanitizedEntries.slice(0, 320).map((entry) => {
+                      const excluded = manualExcludedLines.has(entry.lineNumber);
+                      return (
+                        <div
+                          key={`out-${entry.lineNumber}`}
+                          className={`flex items-start justify-between gap-2 py-1.5 ${
+                            excluded ? 'opacity-45' : ''
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1 break-all text-[#1D1D1F] dark:text-[#EBEBF5]">
+                            <span className="mr-1.5 select-none text-[10px] text-[#8E8E93]">
+                              {entry.lineNumber}.
+                            </span>
+                            <span className={excluded ? 'line-through' : ''}>
+                              {renderHighlightedRedactedText(entry.text)}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setManualExcludedLines((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(entry.lineNumber)) next.delete(entry.lineNumber);
+                                else next.add(entry.lineNumber);
+                                return next;
+                              });
+                            }}
+                            className={`shrink-0 rounded-md px-1.5 py-0.5 font-sans text-[10px] font-semibold transition active:scale-95 ${
+                              excluded
+                                ? 'bg-[#007AFF]/12 text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#64D2FF]'
+                                : 'bg-[#FF3B30]/10 text-[#FF3B30] dark:bg-[#FF453A]/18 dark:text-[#FF453A]'
+                            }`}
+                          >
+                            {excluded ? '還原' : '移除'}
+                          </button>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowRedactionPreview(false)}
+                  className="rounded-xl bg-white py-2 text-[12px] font-semibold text-[#6E6E73] transition active:scale-[0.98] dark:bg-[#1C1C1E] dark:text-[#AEAEB2]"
+                >
+                  取消（維持純本機）
+                </button>
+                <button
+                  type="button"
+                  disabled={aiParsing || activeOutboundEntries.length === 0}
+                  onClick={() => void handleByokAiParse()}
+                  className="lf-accent-bg flex items-center justify-center gap-1 rounded-xl py-2 text-[12px] font-bold transition active:scale-[0.98] disabled:opacity-50"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {aiParsing ? 'AI 解析中...' : '確認送出至個人 AI'}
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* Parsed Transactions Review & Batch Commit */}
         {rows.length > 0 && (

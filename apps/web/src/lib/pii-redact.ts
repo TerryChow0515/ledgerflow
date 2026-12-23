@@ -1,43 +1,140 @@
 /**
- * 純本機個人敏感資料（PII）自動去敏引擎：
+ * 純本機個人敏感資料（PII）自動去敏引擎（v7.5 強化香港中英文地址與詳細去敏對照）：
  * 在任何文字送出至個人 BYOK AI（Gemini / OpenRouter / 自訂端點）之前，
  * 於瀏覽器本機自動遮蔽姓名頁首、銀行戶口號碼、信用卡號（含遮罩尾號）、香港身份證（HKID）、
- * 護照號、FPS ID、電話號碼、電郵與住址，同時完整保留交易日期、商戶名稱與消費金額。
+ * 護照號、FPS ID、電話號碼、電郵與完整香港中英文住址（含多行郵寄地址區塊），
+ * 同時完整保留交易日期、商戶名稱與消費金額。
  */
+
+export type DroppedPiiCategory = 'address' | 'name' | 'account' | 'id';
+
+export interface DroppedPiiLine {
+  lineNumber: number;
+  original: string;
+  category: DroppedPiiCategory;
+}
+
+export interface ModifiedPiiLine {
+  lineNumber: number;
+  original: string;
+  sanitized: string;
+  tags: string[];
+}
+
+export interface SanitizedStatementLine {
+  lineNumber: number;
+  text: string;
+  wasModified: boolean;
+}
+
+export interface RedactionCategorySummary {
+  address: number;
+  name: number;
+  accountCard: number;
+  contactId: number;
+}
+
+export interface StatementRedactionResult {
+  sanitizedLines: string[];
+  sanitizedEntries: SanitizedStatementLine[];
+  droppedHeaderLines: number;
+  redactedTokens: number;
+  droppedEntries: DroppedPiiLine[];
+  modifiedEntries: ModifiedPiiLine[];
+  summaryByCategory: RedactionCategorySummary;
+}
 
 const TRANSACTION_LINE_HINT =
   /(?:\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b|\b\d{4}[/-]\d{1,2}[/-]\d{1,2}\b|\b\d{1,2}\s+(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)\b)/i;
 
 const AMOUNT_DECIMAL_HINT = /\b\d{1,3}(?:,\d{3})*\.\d{2}\b|\b\d+\.\d{2}\b/;
 
-const HEADER_PII_LINE_PATTERNS: RegExp[] = [
+/**
+ * 銀行月結單常見表頭／系統標題（避免被誤判為地址或姓名而影響 AI 判斷銀行類型）
+ */
+const BANK_SAFE_HEADER_HINT =
+  /\b(?:bank\s+of\s+china|bochk|hsbc|hang\s+seng|standard\s+chartered|citibank|mox\s+bank|za\s+bank|welab|livi|dbs\s+bank|bea|statement\s+of\s+account|monthly\s+statement|credit\s+card\s+statement|transaction\s+details|balance\s+brought\s+forward|previous\s+balance|new\s+balance|minimum\s+payment|payment\s+due\s+date|closing\s+balance|opening\s+balance|summary\s+of\s+accounts|total\s+amount|hkd\s+savings|current\s+account)\b|(?:月結單|綜合結單|信用卡結單|結餘|交易紀錄|交易明細|上期結餘|本期結餘|最低還款額|到期繳款日|總結餘|自動轉帳|轉數快)/i;
+
+const NAME_HEADER_PATTERNS: RegExp[] = [
   /^\s*(?:account\s*holder|card\s*holder|cardholder|customer\s*name|name\s*:|dear\s+(?:mr\.?|mrs\.?|ms\.?|miss)|mr\.?|mrs\.?|ms\.?|miss)\b/i,
   /^\s*(?:賬戶持有人|帳戶持有人|戶口持有人|持卡人|客戶姓名|姓名)\s*[:：]?/,
   /^\s*致\s*[:：]?\s*[\u4e00-\u9fff]{2,8}(?:先生|女士|小姐)/,
-  /^\s*(?:address|correspondence\s+address|mailing\s+address|residential\s+address)\s*[:：]?/i,
-  /^\s*(?:地址|住址|通訊地址|郵寄地址)\s*[:：]?/,
-  /^\s*(?:flat|room|rm|unit|suite)\s+[a-z0-9-]+(?:\s*,|\s+\d+\/?f\b)/i,
-  /\b(?:floor|\/f)\b.*\b(?:tower|block|building|bldg|court|garden|estate|plaza|centre|center|road|rd|street|st)\b/i,
-  /(?:室|樓|座|大廈|花園|邨|屋苑|道|街)\s*.*(?:香港|九龍|新界|HONG\s*KONG|KOWLOON|NEW\s*TERRITORIES)/i,
+];
+
+const ACCOUNT_HEADER_PATTERNS: RegExp[] = [
   /^\s*(?:account\s*(?:no\.?|number)|card\s*(?:no\.?|number)|statement\s+no\.?|customer\s*(?:id|no\.?))\s*[:：]/i,
   /^\s*(?:戶口號碼|賬戶號碼|帳戶號碼|信用卡號碼|卡號|客戶編號)\s*[:：]/,
+];
+
+const ID_HEADER_PATTERNS: RegExp[] = [
   /^\s*(?:hkid|identity\s*card|id\s*no\.?|passport)\s*[:：]?/i,
   /^\s*(?:香港身份證|身份證號碼|證件號碼|護照號碼)\s*[:：]?/,
 ];
 
+const ADDRESS_HEADER_PATTERNS: RegExp[] = [
+  // 顯式地址標籤
+  /^\s*(?:address|correspondence\s+address|mailing\s+address|residential\s+address|billing\s+address)\s*[:：]?/i,
+  /^\s*(?:地址|住址|通訊地址|郵寄地址|帳單地址|賬單地址)\s*[:：]?/,
+  // 英文單位／樓層／座數（Flat A, RM 1203, Unit 8B, 12/F, Block 3, Tower 5, Phase 2）
+  /\b(?:flat|room|rm\.?|unit|suite|apt\.?)\s*[a-z0-9-]+(?:\s*,|\s+\d+\s*\/\s*f\b|\s+block\b|\s+blk\b|\s+tower\b|\s*$)/i,
+  /^\s*(?:flat|room|rm\.?|unit|suite|apt\.?)\s*[a-z0-9-]+\b/i,
+  /\b(?:\d{1,2}|g|ug|lg|m)\s*\/\s*f\b/i,
+  /\b\d{1,2}(?:st|nd|rd|th)\s+floor\b/i,
+  /\b(?:block|blk\.?|tower|phase|wing)\s+[a-z0-9]+\b/i,
+  // 英文門牌 + 街道／道路
+  /\b(?:no\.?\s*)?\d{1,4}[a-z]?(?:-\d{1,4}[a-z]?)?\s+[a-z][a-z\s.'-]{1,34}\b(?:road|rd\.?|street|st\.?|avenue|ave\.?|lane|ln\.?|drive|dr\.?|terrace|crescent|path|way|boulevard|blvd\.?|highway|circuit|promenade)\b/i,
+  // 英文屋苑／大廈／商場／花園／閣／樓
+  /\b(?:estate|garden|gardens|court|mansion|mansions|house|building|bldg\.?|plaza|heights|villa|villas|residence|residences|park|terrace)\b/i,
+  // 英文香港地區／分區獨立行或結尾
+  /^\s*(?:hong\s*kong|hong\s*kong\s*sar|hong\s*kong\s*island|kowloon|new\s*territories|n\.?t\.?|kln|hk|central|admiralty|wan\s*chai|causeway\s*bay|tin\s*hau|fortress\s*hill|north\s*point|quarry\s*bay|tai\s*koo|sai\s*wan\s*ho|shau\s*kei\s*wan|heng\s*fa\s*chuen|chai\s*wan|aberdeen|ap\s*lei\s*chau|pok\s*fu\s*lam|kennedy\s*town|sheung\s*wan|mid-levels|tsim\s*sha\s*tsui|jordan|yau\s*ma\s*tei|mong\s*kok|prince\s*edward|sham\s*shui\s*po|cheung\s*sha\s*wan|lai\s*chi\s*kok|mei\s*foo|hung\s*hom|whampoa|to\s*kwa\s*wan|ho\s*man\s*tin|kowloon\s*city|kowloon\s*tong|lok\s*fu|wong\s*tai\s*sin|diamond\s*hill|san\s*po\s*kong|choi\s*hung|kowloon\s*bay|ngau\s*tau\s*kok|kwun\s*tong|lam\s*tin|yau\s*tong|sha\s*tin|shatin|tai\s*wai|fo\s*tan|ma\s*on\s*shan|tai\s*po|fanling|sheung\s*shui|yuen\s*long|tin\s*shui\s*wai|tuen\s*mun|tsuen\s*wan|kwai\s*chung|kwai\s*fong|tsing\s*yi|tseung\s*kwan\s*o|tiu\s*keng\s*leng|hang\s*hau|po\s*lam|lohas\s*park|sai\s*kung|tung\s*chung|discovery\s*bay|ma\s*wan)\s*[.,]*$/i,
+  // 中文單位／樓層／座數（例：12樓A室、第3座5樓B室、1205室、三樓）
+  /(?:[0-9０-９一二三四五六七八九十百]+[樓層]|第?[0-9０-９一二三四五六七八九十]+座|[A-Za-z0-9０-９]{1,5}室)/,
+  // 中文街道門牌（例：彌敦道88號、欣景路8號、軒尼詩道123號）
+  /[\u4e00-\u9fff]{2,12}(?:道|街|路|里|巷|坊|徑|台|臺)\s*[0-9０-９一二三四五六七八九十]+號/,
+  // 中文香港地區＋屋苑／大廈／邨／村／花園／中心／廣場／軒／閣／苑
+  /(?:香港|九龍|新界|港島|沙田|大圍|馬鞍山|大埔|粉嶺|上水|元朗|天水圍|屯門|荃灣|葵涌|葵芳|青衣|將軍澳|調景嶺|坑口|寶琳|日出康城|東涌|西貢|觀塘|九龍灣|牛頭角|藍田|油塘|黃大仙|鑽石山|慈雲山|新蒲崗|旺角|油麻地|佐敦|尖沙咀|紅磡|黃埔|土瓜灣|何文田|九龍塘|深水埗|長沙灣|荔枝角|美孚|中環|上環|西環|堅尼地城|半山|金鐘|灣仔|銅鑼灣|天后|炮台山|北角|鰂魚涌|太古|西灣河|筲箕灣|杏花邨|柴灣|香港仔|鴨脷洲).*(?:道|街|路|里|巷|坊|樓|層|座|室|號|期|邨|村|苑|軒|閣|花園|大廈|中心|廣場|屋苑|豪庭|名城|新都城|山莊|居|台|臺)/,
+  // 中文獨立地區／屋苑名稱行
+  /^\s*(?:香港|九龍|新界|香港特別行政區|港島|九龍區|新界區|新界東|新界西)\s*$/,
+  /[\u4e00-\u9fff]{2,10}(?:邨|屋苑|花園|大廈|豪庭|山莊|新都城|太古城|第一城|康城|美孚新邨|黃埔花園|嘉湖山莊)(?:第?[0-9０-９一二三四五六七八九十]+[期座])?\s*$/,
+];
+
+const STANDALONE_PERSON_NAME_EN =
+  /^\s*(?:(?:MR|MRS|MS|MISS|DR)\.?\s+)?[A-Z]{2,15}(?:[\s,]+[A-Z]{2,15}){1,3}\s*$/;
+
+const STANDALONE_PERSON_NAME_ZH = /^\s*[\u4e00-\u9fff]{2,4}(?:\s*(?:先生|女士|小姐))?\s*$/;
+
+function classifyHeaderPiiLine(trimmed: string): DroppedPiiCategory | null {
+  if (BANK_SAFE_HEADER_HINT.test(trimmed)) return null;
+  if (ID_HEADER_PATTERNS.some((re) => re.test(trimmed))) return 'id';
+  if (ACCOUNT_HEADER_PATTERNS.some((re) => re.test(trimmed))) return 'account';
+  if (NAME_HEADER_PATTERNS.some((re) => re.test(trimmed))) return 'name';
+  if (ADDRESS_HEADER_PATTERNS.some((re) => re.test(trimmed))) return 'address';
+  return null;
+}
+
+function looksLikeStandaloneNameLine(trimmed: string): boolean {
+  if (trimmed.length < 2 || trimmed.length > 42) return false;
+  if (/\d/.test(trimmed)) return false;
+  if (BANK_SAFE_HEADER_HINT.test(trimmed)) return false;
+  return STANDALONE_PERSON_NAME_EN.test(trimmed) || STANDALONE_PERSON_NAME_ZH.test(trimmed);
+}
+
 /**
  * 對單段文字做行內 PII 遮蔽（嚴格保留日期、港幣金額與正常商戶名稱）
  */
-export function redactPiiText(input: string): { text: string; redactions: number } {
+export function redactPiiText(input: string): { text: string; redactions: number; tags: string[] } {
   let text = input;
   let redactions = 0;
+  const tagSet = new Set<string>();
 
   const replaceCount = (
     re: RegExp,
     replacement: string | ((match: string, ...groups: string[]) => string),
+    tag: string,
   ) => {
     text = text.replace(re, (...args) => {
       redactions += 1;
+      tagSet.add(tag);
       if (typeof replacement === 'function') {
         return replacement(args[0] as string, ...(args.slice(1, -2) as string[]));
       }
@@ -46,108 +143,203 @@ export function redactPiiText(input: string): { text: string; redactions: number
   };
 
   // 1. 電郵地址
-  replaceCount(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[EMAIL]');
+  replaceCount(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[EMAIL]', '[EMAIL]');
 
   // 2. 香港身份證號碼（含括號如 A123456(7)、AB123456(A)，及有標籤無括號如 HKID: A1234567）
-  replaceCount(/\b[A-Z]{1,2}\d{6}\s*\([0-9A]\)/gi, '[HKID]');
+  replaceCount(/\b[A-Z]{1,2}\d{6}\s*\([0-9A]\)/gi, '[HKID]', '[HKID]');
   replaceCount(
     /((?:hkid|identity\s*card|id\s*no\.?|香港身份證|身份證號碼)\s*[:：]?\s*)[A-Z]{1,2}\d{6}[0-9A]\b/gi,
     (_m, prefix) => `${prefix}[HKID]`,
+    '[HKID]',
   );
 
   // 3. 護照號碼（帶標籤）
   replaceCount(
     /((?:passport(?:\s*no\.?)?|護照號碼)\s*[:：]\s*)[A-Z0-9]{6,12}\b/gi,
     (_m, prefix) => `${prefix}[PASSPORT]`,
+    '[PASSPORT]',
   );
 
   // 4. FPS 識別碼（帶標籤）
   replaceCount(
     /((?:fps\s*id|轉數快識別碼)\s*[:：]?\s*)(?:\+?\d{7,15}|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})/gi,
     (_m, prefix) => `${prefix}[FPS_ID]`,
+    '[FPS_ID]',
   );
 
   // 5. 完整與部分遮罩信用卡號碼（13–19 位、**** **** **** 1234、4123-45**-****-2345、尾號 1234）
-  replaceCount(/(?<!\d)(?:\d{4}[\s-]){3}\d{1,7}(?!\d)/g, '[CARD]');
+  replaceCount(/(?<!\d)(?:\d{4}[\s-]){3}\d{1,7}(?!\d)/g, '[CARD]', '[CARD]');
   replaceCount(
     /(?<![\d*X])(?=[*\dX\s-]*[*X])(?=[*\dX\s-]*\d{2,})(?:[\d*Xx]{4}[\s-]){3}[\d*Xx]{4}(?![\d*X])/g,
     '[CARD]',
+    '[CARD]',
   );
-  replaceCount(/(?:尾號\s*|ending\s+(?:in\s+)?)\d{4}\b/gi, '[CARD]');
-  replaceCount(/(?<!\d)\d{13,19}(?!\d)/g, '[CARD]');
+  replaceCount(/(?:尾號\s*|ending\s+(?:in\s+)?)\d{4}\b/gi, '[CARD]', '[CARD]');
+  replaceCount(/(?<!\d)\d{13,19}(?!\d)/g, '[CARD]', '[CARD]');
 
   // 6. 香港銀行戶口號碼（中銀 012-875-1-012345-6、滙豐/恒生 123-456789-833 等）
-  replaceCount(/(?<!\d)\d{3}-\d{3}-\d-\d{6}-\d(?!\d)/g, '[ACCT]');
-  replaceCount(/(?<!\d)\d{3}-\d{6,9}-\d{2,3}(?!\d)/g, '[ACCT]');
-  replaceCount(/(?<!\d)\d{3}-\d{2,4}-\d{5,8}(?!\d)/g, '[ACCT]');
+  replaceCount(/(?<!\d)\d{3}-\d{3}-\d-\d{6}-\d(?!\d)/g, '[ACCT]', '[ACCT]');
+  replaceCount(/(?<!\d)\d{3}-\d{6,9}-\d{2,3}(?!\d)/g, '[ACCT]', '[ACCT]');
+  replaceCount(/(?<!\d)\d{3}-\d{2,4}-\d{5,8}(?!\d)/g, '[ACCT]', '[ACCT]');
 
   // 7. 香港及國際電話號碼（+852 9123 4567 / 85291234567 / 9123-4567 / Tel: 6234 5678，嚴格避免誤吃後方日期）
-  replaceCount(/(?:\+?852[\s-]?|\(852\)[\s-]?)[2356789]\d{3}[\s-]?\d{4}\b/g, '[PHONE]');
-  replaceCount(/(?<!\d)852[2356789]\d{7}(?!\d)/g, '[PHONE]');
-  replaceCount(/(?<![\d/.-])[2356789]\d{3}-\d{4}(?![\d/.-])/g, '[PHONE]');
+  replaceCount(/(?:\+?852[\s-]?|\(852\)[\s-]?)[2356789]\d{3}[\s-]?\d{4}\b/g, '[PHONE]', '[PHONE]');
+  replaceCount(/(?<!\d)852[2356789]\d{7}(?!\d)/g, '[PHONE]', '[PHONE]');
+  replaceCount(/(?<![\d/.-])[2356789]\d{3}-\d{4}(?![\d/.-])/g, '[PHONE]', '[PHONE]');
   replaceCount(
     /((?:tel|phone|mobile|contact|電話|聯絡|手提)\s*[:：]?\s*)(?:\+?852[\s-]?)?[2356789]\d{3}[\s-]?\d{4}(?![\d/.-])/gi,
     (_m, prefix) => `${prefix}[PHONE]`,
+    '[PHONE]',
   );
   replaceCount(
     /((?:tel|phone|mobile|contact|電話|聯絡|手提)\s*[:：]?\s*)\+\d{1,3}[\s-]?\d{3,4}[\s-]?\d{3,4}(?:[\s-]?\d{3,4})?(?![\d/.-])/gi,
     (_m, prefix) => `${prefix}[PHONE]`,
+    '[PHONE]',
   );
 
   // 8. 行內標籤姓名與敬稱（保留標籤前綴，避免吞掉交易行後續日期/金額）
   replaceCount(
     /((?:account\s*holder|card\s*holder|cardholder|customer\s*name|客戶姓名|賬戶持有人|帳戶持有人|戶口持有人|持卡人|姓名)\s*[:：]\s*)[^\n\r,;|]{2,50}?(?=\s+\d{1,2}[/-]\d{1,2}|\s+\d{4}[/-]\d{1,2}|[,;|\n\r]|$)/gi,
     (_m, prefix) => `${prefix}[NAME]`,
+    '[NAME]',
   );
   replaceCount(
     /(dear\s+(?:mr\.?|mrs\.?|ms\.?|miss)\s+)[A-Za-z][A-Za-z\s.'-]{1,40}(?=[,\n\r]|$)/gi,
     (_m, prefix) => `${prefix}[NAME]`,
+    '[NAME]',
   );
   replaceCount(
     /(致\s*[:：]?\s*)[\u4e00-\u9fff]{2,8}(?:先生|女士|小姐)/g,
     (_m, prefix) => `${prefix}[NAME]`,
+    '[NAME]',
   );
 
-  // 9. 行內標籤地址
+  // 9. 行內標籤地址 ＋ 無標籤香港中英文完整住址片段
   replaceCount(
-    /((?:correspondence\s+address|mailing\s+address|residential\s+address|通訊地址|郵寄地址|住址|地址)\s*[:：]\s*)[^\n\r]{6,120}/gi,
+    /((?:correspondence\s+address|mailing\s+address|residential\s+address|billing\s+address|通訊地址|郵寄地址|帳單地址|賬單地址|住址|地址)\s*[:：]\s*)[^\n\r]{4,140}/gi,
     (_m, prefix) => `${prefix}[ADDRESS]`,
+    '[ADDRESS]',
+  );
+  replaceCount(
+    /\b(?:flat|room|rm\.?|unit|suite)\s+[a-z0-9-]+(?:\s*,\s*[^,\n\r]{2,45}){1,4}/gi,
+    '[ADDRESS]',
+    '[ADDRESS]',
+  );
+  replaceCount(
+    /(?:香港|九龍|新界)[\u4e00-\u9fff0-9０-９A-Za-z\s]{2,40}(?:室|樓|層|座|號)/g,
+    '[ADDRESS]',
+    '[ADDRESS]',
   );
 
   // 10. 獨立 9–12 位純數字長參考／戶口號（避開含小數點的金額）
-  replaceCount(/(?<![\d.,])\d{9,12}(?![\d.,])/g, '[ACCT]');
+  replaceCount(/(?<![\d.,])\d{9,12}(?![\d.,])/g, '[ACCT]', '[ACCT]');
 
-  return { text, redactions };
+  return { text, redactions, tags: Array.from(tagSet) };
 }
 
 /**
  * 專為銀行／信用卡 PDF 月結單文字行設計的本機去敏器：
- * - 自動過濾純個人資料頁首行（姓名、地址、戶口/卡號標籤行、身份證行）
- * - 保留含「日期 + 金額」的真實交易明細行，並對行內殘留的卡號／戶口／電郵／電話／HKID 做遮蔽
+ * - 自動過濾純個人資料頁首行（姓名、完整多行香港中英文地址、戶口/卡號標籤行、身份證行）
+ * - 保留含「日期 + 金額」的真實交易明細行，並對行內殘留的卡號／戶口／電郵／電話／HKID／地址做遮蔽
+ * - 回傳完整去敏對照清單（droppedEntries + modifiedEntries + summaryByCategory）供預覽介面清晰呈現
  */
-export function redactStatementLinesForAi(lines: string[]): {
-  sanitizedLines: string[];
-  droppedHeaderLines: number;
-  redactedTokens: number;
-} {
+export function redactStatementLinesForAi(lines: string[]): StatementRedactionResult {
+  const nonEmpty: Array<{ lineNumber: number; text: string }> = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const trimmed = lines[i]?.trim() ?? '';
+    if (trimmed) {
+      nonEmpty.push({ lineNumber: i + 1, text: trimmed });
+    }
+  }
+
+  // 第一階段：標記每一行是否為 PII 頁首行
+  const dropCategory = new Map<number, DroppedPiiCategory>();
+  for (let idx = 0; idx < nonEmpty.length; idx += 1) {
+    const item = nonEmpty[idx]!;
+    const looksLikeTx = TRANSACTION_LINE_HINT.test(item.text) && AMOUNT_DECIMAL_HINT.test(item.text);
+    if (looksLikeTx) continue;
+
+    const cat = classifyHeaderPiiLine(item.text);
+    if (cat) {
+      dropCategory.set(idx, cat);
+    }
+  }
+
+  // 第二階段：上下文關聯偵測 —— 若頁首（前 30 行內）出現地址區塊，其緊鄰上方若為獨立姓名行（如 CHAN TAI MAN），一併視為姓名頁首移除
+  for (let idx = 1; idx < Math.min(nonEmpty.length, 30); idx += 1) {
+    if (dropCategory.get(idx) !== 'address') continue;
+    const prevIdx = idx - 1;
+    if (dropCategory.has(prevIdx)) continue;
+    const prev = nonEmpty[prevIdx]!;
+    const prevLooksLikeTx =
+      TRANSACTION_LINE_HINT.test(prev.text) && AMOUNT_DECIMAL_HINT.test(prev.text);
+    if (!prevLooksLikeTx && looksLikeStandaloneNameLine(prev.text)) {
+      dropCategory.set(prevIdx, 'name');
+    }
+  }
+
   const sanitizedLines: string[] = [];
+  const sanitizedEntries: SanitizedStatementLine[] = [];
+  const droppedEntries: DroppedPiiLine[] = [];
+  const modifiedEntries: ModifiedPiiLine[] = [];
+  const summaryByCategory: RedactionCategorySummary = {
+    address: 0,
+    name: 0,
+    accountCard: 0,
+    contactId: 0,
+  };
+
   let droppedHeaderLines = 0;
   let redactedTokens = 0;
 
-  for (const rawLine of lines) {
-    const trimmed = rawLine.trim();
-    if (!trimmed) continue;
-
-    const looksLikeTx = TRANSACTION_LINE_HINT.test(trimmed) && AMOUNT_DECIMAL_HINT.test(trimmed);
-    if (!looksLikeTx && HEADER_PII_LINE_PATTERNS.some((re) => re.test(trimmed))) {
+  for (let idx = 0; idx < nonEmpty.length; idx += 1) {
+    const item = nonEmpty[idx]!;
+    const droppedCat = dropCategory.get(idx);
+    if (droppedCat) {
       droppedHeaderLines += 1;
+      droppedEntries.push({
+        lineNumber: item.lineNumber,
+        original: item.text,
+        category: droppedCat,
+      });
+      if (droppedCat === 'address') summaryByCategory.address += 1;
+      else if (droppedCat === 'name') summaryByCategory.name += 1;
+      else if (droppedCat === 'account') summaryByCategory.accountCard += 1;
+      else summaryByCategory.contactId += 1;
       continue;
     }
 
-    const { text, redactions } = redactPiiText(trimmed);
+    const { text, redactions, tags } = redactPiiText(item.text);
     redactedTokens += redactions;
+    if (redactions > 0) {
+      modifiedEntries.push({
+        lineNumber: item.lineNumber,
+        original: item.text,
+        sanitized: text,
+        tags,
+      });
+      for (const tag of tags) {
+        if (tag === '[ADDRESS]') summaryByCategory.address += 1;
+        else if (tag === '[NAME]') summaryByCategory.name += 1;
+        else if (tag === '[CARD]' || tag === '[ACCT]') summaryByCategory.accountCard += 1;
+        else summaryByCategory.contactId += 1;
+      }
+    }
     sanitizedLines.push(text);
+    sanitizedEntries.push({
+      lineNumber: item.lineNumber,
+      text,
+      wasModified: redactions > 0,
+    });
   }
 
-  return { sanitizedLines, droppedHeaderLines, redactedTokens };
+  return {
+    sanitizedLines,
+    sanitizedEntries,
+    droppedHeaderLines,
+    redactedTokens,
+    droppedEntries,
+    modifiedEntries,
+    summaryByCategory,
+  };
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   ArchiveRestore,
@@ -6,6 +6,7 @@ import {
   ArrowUp,
   ChevronDown,
   ChevronUp,
+  GripVertical,
   Pencil,
   Plus,
   Scale,
@@ -75,6 +76,8 @@ export function LedgerAccountsSection({
   const [settleInterestText, setSettleInterestText] = useState('0');
   const [settleBusy, setSettleBusy] = useState(false);
   const [batchOpen, setBatchOpen] = useState(false);
+  const [draggingAccountId, setDraggingAccountId] = useState<string | null>(null);
+  const dragReorderRef = useRef<{ accId: string; lastY: number } | null>(null);
 
   const holdingAccounts = useMemo(
     () =>
@@ -252,10 +255,62 @@ export function LedgerAccountsSection({
               ? computeForeignAccountValuation(acc, accMeta, liveFxRates)
               : null;
 
+          const isDraggingThis = draggingAccountId === acc.id;
+
           return (
-            <div key={acc.id} className="py-2.5 first:pt-0 last:pb-0">
+            <div
+              key={acc.id}
+              className={`py-2.5 first:pt-0 last:pb-0 transition-all ${
+                isDraggingThis
+                  ? 'rounded-xl bg-[#007AFF]/8 px-2 ring-2 ring-[#007AFF]/40 dark:bg-[#0A84FF]/14 dark:ring-[#0A84FF]/50'
+                  : ''
+              }`}
+            >
               <div className="flex items-center justify-between gap-2.5">
                 <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                  {manageAccountsMode && (
+                    <div
+                      role="slider"
+                      aria-label={`拖動排序 ${acc.name}`}
+                      aria-valuenow={idx + 1}
+                      aria-valuemin={1}
+                      aria-valuemax={activePaymentAccounts.length}
+                      tabIndex={0}
+                      onTouchStart={(e) => {
+                        if (isBusy || e.touches.length !== 1) return;
+                        dragReorderRef.current = { accId: acc.id, lastY: e.touches[0]!.clientY };
+                        setDraggingAccountId(acc.id);
+                        triggerHaptic('light');
+                      }}
+                      onTouchMove={(e) => {
+                        const drag = dragReorderRef.current;
+                        if (!drag || drag.accId !== acc.id || e.touches.length !== 1 || isBusy) return;
+                        const y = e.touches[0]!.clientY;
+                        const dy = y - drag.lastY;
+                        if (dy <= -38 && idx > 0) {
+                          drag.lastY = y;
+                          triggerHaptic('light');
+                          onReorderAccount(idx, -1);
+                        } else if (dy >= 38 && idx < activePaymentAccounts.length - 1) {
+                          drag.lastY = y;
+                          triggerHaptic('light');
+                          onReorderAccount(idx, 1);
+                        }
+                      }}
+                      onTouchEnd={() => {
+                        dragReorderRef.current = null;
+                        setDraggingAccountId(null);
+                      }}
+                      onTouchCancel={() => {
+                        dragReorderRef.current = null;
+                        setDraggingAccountId(null);
+                      }}
+                      className="flex h-9 w-7 shrink-0 touch-none cursor-grab items-center justify-center rounded-lg text-[#8E8E93] active:cursor-grabbing active:text-[#007AFF] dark:active:text-[#0A84FF]"
+                      title="按住上下拖動排序"
+                    >
+                      <GripVertical className="h-4 w-4" />
+                    </div>
+                  )}
                   <div
                     className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] text-[17px] ${
                       isCard

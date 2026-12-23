@@ -48,7 +48,7 @@ import {
 } from './lib/google-drive';
 import { localRestoreTrashedEntry } from './lib/local-engine/vault-core';
 import { getActiveLedgerMeta, type LedgerBookMeta } from './lib/local-engine/vault-store';
-import { subscribeNativeAppUrlOpen, subscribeNativeLifecycle } from './lib/native';
+import { subscribeNativeAppUrlOpen, subscribeNativeLifecycle, triggerHaptic } from './lib/native';
 import { notifyPendingSummaryOnce, syncAppBadgeCount } from './lib/notifications';
 import { displayHkd, getSavedPrivacyMode, savePrivacyMode } from './lib/privacy';
 import {
@@ -216,6 +216,13 @@ export function App() {
   const [appLockCfg, setAppLockCfg] = useState<AppLockConfig | null>(() => readAppLockSync());
   const [isAppLocked, setIsAppLocked] = useState<boolean>(() => Boolean(readAppLockSync()?.enabled));
   const [pwaUpdateReady, setPwaUpdateReady] = useState<boolean>(false);
+  const [fabQuickMenuOpen, setFabQuickMenuOpen] = useState<boolean>(false);
+  const [pullDistance, setPullDistance] = useState<number>(0);
+
+  const fabLongPressTimerRef = useRef<number | null>(null);
+  const fabDidLongPressRef = useRef<boolean>(false);
+  const pullStartYRef = useRef<number | null>(null);
+  const pullHapticFiredRef = useRef<boolean>(false);
 
   useEffect(() => subscribePwaUpdate(setPwaUpdateReady), []);
 
@@ -947,8 +954,69 @@ export function App() {
         </div>
       </header>
 
-      {/* 主內容區域（含 Authentic iOS Large Title + 語音／掃單快捷鍵） */}
-      <main className="flex-1 px-4 pt-1 pb-28">
+      {/* 主內容區域（含 Authentic iOS Large Title + 語音／掃單快捷鍵 + 下拉更新手勢） */}
+      <main
+        className="flex-1 px-4 pt-1 pb-28"
+        onTouchStart={(e) => {
+          if (e.touches.length !== 1 || window.scrollY > 2 || isBusy) {
+            pullStartYRef.current = null;
+            return;
+          }
+          pullStartYRef.current = e.touches[0]!.clientY;
+          pullHapticFiredRef.current = false;
+        }}
+        onTouchMove={(e) => {
+          const startY = pullStartYRef.current;
+          if (startY === null || e.touches.length !== 1) return;
+          if (window.scrollY > 2) {
+            pullStartYRef.current = null;
+            setPullDistance(0);
+            return;
+          }
+          const dy = e.touches[0]!.clientY - startY;
+          if (dy <= 0) {
+            setPullDistance(0);
+            return;
+          }
+          const damped = Math.min(88, Math.round(dy * 0.48));
+          setPullDistance(damped);
+          if (damped >= 62 && !pullHapticFiredRef.current) {
+            pullHapticFiredRef.current = true;
+            triggerHaptic('light');
+          }
+        }}
+        onTouchEnd={() => {
+          if (pullDistance >= 62) {
+            void refreshCore('all');
+            if (driveSnap.user && !isOffline) {
+              void syncWithGoogleDrive({ interactive: false });
+            }
+          }
+          pullStartYRef.current = null;
+          pullHapticFiredRef.current = false;
+          setPullDistance(0);
+        }}
+        onTouchCancel={() => {
+          pullStartYRef.current = null;
+          pullHapticFiredRef.current = false;
+          setPullDistance(0);
+        }}
+      >
+        {pullDistance > 12 && (
+          <div
+            className="mb-2 flex items-center justify-center overflow-hidden transition-all"
+            style={{ height: `${Math.min(44, pullDistance * 0.65)}px` }}
+          >
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/90 px-3 py-1 text-[11px] font-semibold text-[#6E6E73] shadow-xs dark:bg-[#2C2C2E] dark:text-[#AEAEB2]">
+              <RefreshCw
+                className={`h-3.5 w-3.5 lf-accent-text transition-transform ${
+                  pullDistance >= 62 ? 'rotate-180' : ''
+                }`}
+              />
+              {pullDistance >= 62 ? '放開立即更新' : '下拉重新整理'}
+            </span>
+          </div>
+        )}
         <div className="mb-3 flex items-center justify-between gap-2 px-0.5">
           <div className="flex items-baseline gap-2 min-w-0">
             <h1 className="text-[30px] font-bold leading-tight tracking-[-0.025em] text-[#1D1D1F] dark:text-white">
@@ -1273,7 +1341,71 @@ export function App() {
         </div>
       )}
 
-      {/* v7.0 單層懸浮毛玻璃導覽島（總覽｜帳本｜＋ 記帳｜報表｜設定） */}
+      {/* v7.7: 長按中央「＋ 記帳」彈出單手快捷動作選單 */}
+      {fabQuickMenuOpen && (
+        <>
+          <div
+            className="fixed inset-0 z-30 bg-black/25 backdrop-blur-[2px] animate-fade-in"
+            onClick={() => setFabQuickMenuOpen(false)}
+            aria-hidden="true"
+          />
+          <div
+            role="menu"
+            aria-label="長按快捷記帳選單"
+            className="fixed inset-x-0 bottom-[88px] z-40 mx-auto max-w-xs px-4 safe-bottom animate-sheet-up"
+          >
+            <div className="lf-floating-island grid grid-cols-2 gap-2 rounded-[24px] p-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setFabQuickMenuOpen(false);
+                  setVoiceModalOpen(true);
+                }}
+                className="flex items-center gap-2 rounded-2xl bg-white/90 px-3 py-2.5 text-left text-[12px] font-bold text-[#1D1D1F] shadow-2xs transition active:scale-95 dark:bg-[#2C2C2E] dark:text-white"
+              >
+                <Mic className="h-4 w-4 shrink-0 lf-accent-text" />
+                <span>粵語語音</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFabQuickMenuOpen(false);
+                  setQuickAutoReceipt(true);
+                  handleOpenQuickEntry();
+                }}
+                className="flex items-center gap-2 rounded-2xl bg-white/90 px-3 py-2.5 text-left text-[12px] font-bold text-[#1D1D1F] shadow-2xs transition active:scale-95 dark:bg-[#2C2C2E] dark:text-white"
+              >
+                <Camera className="h-4 w-4 shrink-0 text-[#34C759] dark:text-[#30D158]" />
+                <span>掃描收據</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFabQuickMenuOpen(false);
+                  setPdfImportOpen(true);
+                }}
+                className="flex items-center gap-2 rounded-2xl bg-white/90 px-3 py-2.5 text-left text-[12px] font-bold text-[#1D1D1F] shadow-2xs transition active:scale-95 dark:bg-[#2C2C2E] dark:text-white"
+              >
+                <FileText className="h-4 w-4 shrink-0 text-[#FF9500] dark:text-[#FF9F0A]" />
+                <span>PDF 月結單</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFabQuickMenuOpen(false);
+                  setAiAssistantOpen(true);
+                }}
+                className="flex items-center gap-2 rounded-2xl bg-white/90 px-3 py-2.5 text-left text-[12px] font-bold text-[#1D1D1F] shadow-2xs transition active:scale-95 dark:bg-[#2C2C2E] dark:text-white"
+              >
+                <Sparkles className="h-4 w-4 shrink-0 text-[#5856D6] dark:text-[#A5A4FF]" />
+                <span>問 AI 助手</span>
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* v7.0 + v7.7 單層懸浮毛玻璃導覽島（點擊記帳，長按彈出語音／掃單／PDF／AI 快捷選單） */}
       <nav
         aria-label="主導覽列"
         className="pointer-events-none fixed inset-x-0 bottom-2 z-30 mx-auto max-w-md px-3.5 safe-bottom"
@@ -1284,12 +1416,52 @@ export function App() {
           <div className="flex items-center justify-center px-0.5">
             <button
               type="button"
+              onPointerDown={() => {
+                if (fabLongPressTimerRef.current !== null) {
+                  window.clearTimeout(fabLongPressTimerRef.current);
+                }
+                fabDidLongPressRef.current = false;
+                fabLongPressTimerRef.current = window.setTimeout(() => {
+                  fabLongPressTimerRef.current = null;
+                  fabDidLongPressRef.current = true;
+                  triggerHaptic('medium');
+                  setFabQuickMenuOpen((v) => !v);
+                }, 420);
+              }}
+              onPointerUp={() => {
+                if (fabLongPressTimerRef.current !== null) {
+                  window.clearTimeout(fabLongPressTimerRef.current);
+                  fabLongPressTimerRef.current = null;
+                }
+              }}
+              onPointerLeave={() => {
+                if (fabLongPressTimerRef.current !== null) {
+                  window.clearTimeout(fabLongPressTimerRef.current);
+                  fabLongPressTimerRef.current = null;
+                }
+              }}
+              onPointerCancel={() => {
+                if (fabLongPressTimerRef.current !== null) {
+                  window.clearTimeout(fabLongPressTimerRef.current);
+                  fabLongPressTimerRef.current = null;
+                }
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setFabQuickMenuOpen((v) => !v);
+              }}
               onClick={() => {
+                if (fabDidLongPressRef.current) {
+                  fabDidLongPressRef.current = false;
+                  return;
+                }
+                setFabQuickMenuOpen(false);
                 setQuickAutoReceipt(false);
                 handleOpenQuickEntry();
               }}
               className="lf-accent-cta lf-cta-pulse flex h-11 w-full items-center justify-center gap-1 rounded-[20px] px-2 text-[13px] font-bold tracking-tight transition duration-150 active:scale-[0.94]"
-              aria-label="記一筆收入或支出"
+              aria-label="記一筆收入或支出（長按開啟語音與掃單選單）"
+              title="點擊記帳 · 長按開啟語音／掃單／PDF 選單"
             >
               <Plus className="h-4.5 w-4.5 shrink-0" strokeWidth={2.7} />
               <span>記帳</span>

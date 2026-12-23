@@ -85,6 +85,7 @@ import {
   localGetSettings,
   localGetSinkingFunds,
   localGetTemplates,
+  localLockCurrentBalancesAsAnchor,
   localMaterializeRecurringEntries,
   localReconcileAccount,
   localRecordLearningFeedback,
@@ -242,7 +243,7 @@ export const api = {
 
   createManualTransaction(
     payload: ManualTransactionInput,
-    options?: { warrantyMonths?: number | null },
+    options?: { warrantyMonths?: number | null; preserveCurrentBalance?: boolean },
   ): Promise<{ entry: JournalEntryDto; dailyAllowanceCents: number }> {
     return runLocal(() => localCreateManualTransaction(payload, options));
   },
@@ -304,6 +305,10 @@ export const api = {
     entry: JournalEntryDto | null;
   }> {
     return runLocal(() => localReconcileAccount(id, payload));
+  },
+
+  lockCurrentBalancesAsAnchor(accountIds?: string[]): Promise<{ lockedCount: number }> {
+    return runLocal(() => localLockCurrentBalancesAsAnchor(accountIds));
   },
 
   getTemplates(): Promise<{ templates: QuickTemplateDto[] }> {
@@ -414,8 +419,9 @@ export const api = {
 
   commitCsvImport(
     payload: CsvImportCommitInput,
+    options?: { preserveCurrentBalance?: boolean },
   ): Promise<{ importedCount: number; entries: JournalEntryDto[] }> {
-    return runLocal(() => localCommitCsvImport(payload));
+    return runLocal(() => localCommitCsvImport(payload, options));
   },
 
   // --- BYOK AI (Google Gemini / OpenRouter / 自訂 OpenAI 相容端點) ---

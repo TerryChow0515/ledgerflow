@@ -146,6 +146,16 @@ export interface LedgerBookMeta {
   createdAt: string;
 }
 
+export interface BalanceAnchorRecord {
+  accountId: string;
+  /** 用戶設定「現時實際餘額」的基準時間點（ISO UTC）；早於此時間的補錄交易會自動對沖，不改變現時餘額 */
+  anchorAt: string;
+  /** 該時間點鎖定之目標餘額（整數港仙，已扣除更未來預錄分錄） */
+  targetBalanceCents: number;
+  /** 對應的自動對沖期初／基準校準分錄 ID */
+  anchorEntryId: string;
+}
+
 export interface LedgerVaultData {
   version: '3.0';
   revision: number;
@@ -168,6 +178,7 @@ export interface LedgerVaultData {
   installmentPlans?: InstallmentPlanRecord[];
   learningMemory?: LocalLearningMemoryDto;
   tripBudgets?: TripBudgetRecord[];
+  balanceAnchors?: Record<string, BalanceAnchorRecord>;
 }
 
 export interface StoredReceiptRecord {
@@ -834,7 +845,218 @@ export function resetVaultCacheForTesting(): void {
   memoryVaultByLedger.clear();
 }
 
+let lastMonotonicMs = 0;
+
+/**
+ * 產生單調遞增的 ISO 時間戳，避免同一毫秒內「先校準餘額、後新增交易」出現時間戳重疊。
+ */
+export function nextMonotonicNowIso(minAfterMs = 0): string {
+  const now = Math.max(Date.now(), minAfterMs);
+  lastMonotonicMs = now > lastMonotonicMs ? now : lastMonotonicMs + 1;
+  return new Date(lastMonotonicMs).toISOString();
+}
+
+function ensureOpeningEquityAccount(vault: LedgerVaultData): AccountDto {
+  let eq = vault.accounts.find((a) => a.kind === 'equity' && a.name === SYSTEM_EQUITY_NAME);
+  if (!eq) {
+    eq = vault.accounts.find((a) => a.kind === 'equity');
+  }
+  if (!eq) {
+    eq = {
+      id: nextUuid(),
+      name: SYSTEM_EQUITY_NAME,
+      kind: 'equity',
+      subType: 'adjustment',
+      currency: 'HKD',
+      icon: '⚖️',
+      sortOrder: 10,
+      balanceCents: 0,
+      isActive: true,
+      statementDay: null,
+      paymentDueDay: null,
+      createdAt: new Date().toISOString(),
+    };
+    vault.accounts.push(eq);
+  }
+  return eq;
+}
+
+/**
+ * 在記憶體中為指定帳戶鎖定「現時餘額基準錨點」：
+ * 任何 occurredAt < anchorAt 的補錄舊月結單／舊收據均由基準校準分錄自動吸收差額，保持現時餘額不變。
+ */
+export function lockAccountBalanceAnchorInMemory(
+  vault: LedgerVaultData,
+  accountId: string,
+  desiredCurrentBalanceCents: number,
+  anchorAtIso: string,
+  preferredEntryId?: string,
+): BalanceAnchorRecord | null {
+  const acc = vault.accounts.find((a) => a.id === accountId);
+  if (!acc || (acc.kind !== 'asset' && acc.kind !== 'liability')) return null;
+
+  if (!vault.balanceAnchors) vault.balanceAnchors = {};
+  const existingAnchor = vault.balanceAnchors[accountId];
+  const canReuseExistingEntryId =
+    existingAnchor &&
+    (existingAnchor.anchorAt === anchorAtIso ||
+      !vault.entries.some((e) => e.id === existingAnchor.anchorEntryId));
+  const anchorEntryId =
+    preferredEntryId ??
+    (canReuseExistingEntryId ? existingAnchor.anchorEntryId : nextUuid());
+  const anchorMs = toEpochMs(anchorAtIso);
+
+  let postAnchorDelta = 0;
+  for (const e of vault.entries) {
+    if (e.id === anchorEntryId) continue;
+    if (toEpochMs(e.occurredAt) >= anchorMs) {
+      for (const line of e.lines) {
+        if (line.accountId === accountId) {
+          postAnchorDelta += line.deltaCents;
+        }
+      }
+    }
+  }
+
+  const record: BalanceAnchorRecord = {
+    accountId,
+    anchorAt: anchorAtIso,
+    targetBalanceCents: desiredCurrentBalanceCents - postAnchorDelta,
+    anchorEntryId,
+  };
+  vault.balanceAnchors[accountId] = record;
+  return record;
+}
+
 export function recomputeAllAccountBalances(vault: LedgerVaultData): void {
+  // v7.8: 若帳戶設有「現時餘額基準錨點」，自動同步基準對沖分錄以吸收早於 anchorAt 的補錄舊帳
+  const anchors = vault.balanceAnchors ? Object.values(vault.balanceAnchors) : [];
+  if (anchors.length > 0) {
+    const trashedIds = new Set((vault.trashedEntries ?? []).map((t) => t.entry.id));
+    const eq = ensureOpeningEquityAccount(vault);
+
+    for (const anchor of anchors) {
+      if (!anchor || trashedIds.has(anchor.anchorEntryId)) continue;
+      const acc = vault.accounts.find((a) => a.id === anchor.accountId);
+      if (!acc || (acc.kind !== 'asset' && acc.kind !== 'liability')) continue;
+
+      const anchorMs = toEpochMs(anchor.anchorAt);
+      let preAnchorNonAnchorDelta = 0;
+      for (const entry of vault.entries) {
+        if (entry.id === anchor.anchorEntryId) continue;
+        if (toEpochMs(entry.occurredAt) < anchorMs) {
+          for (const line of entry.lines) {
+            if (line.accountId === acc.id) {
+              preAnchorNonAnchorDelta += line.deltaCents;
+            }
+          }
+        }
+      }
+
+      const requiredAdjDelta = anchor.targetBalanceCents - preAnchorNonAnchorDelta;
+      const existingIdx = vault.entries.findIndex((e) => e.id === anchor.anchorEntryId);
+
+      if (requiredAdjDelta === 0) {
+        if (existingIdx >= 0) {
+          vault.entries.splice(existingIdx, 1);
+        }
+        continue;
+      }
+
+      const accSide =
+        acc.kind === 'liability'
+          ? requiredAdjDelta > 0
+            ? 'credit'
+            : 'debit'
+          : requiredAdjDelta > 0
+            ? 'debit'
+            : 'credit';
+      const counterSide = accSide === 'debit' ? 'credit' : 'debit';
+
+      if (existingIdx >= 0) {
+        const existing = vault.entries[existingIdx]!;
+        existing.amountCents = Math.abs(requiredAdjDelta);
+        const accLine = existing.lines.find((l) => l.accountId === acc.id);
+        const eqLine = existing.lines.find((l) => l.accountKind === 'equity' && l.accountId !== acc.id);
+        if (accLine && eqLine && existing.lines.length === 2) {
+          accLine.side = accSide;
+          accLine.deltaCents = requiredAdjDelta;
+          accLine.accountName = acc.name;
+          eqLine.side = counterSide;
+          eqLine.deltaCents = -requiredAdjDelta;
+          eqLine.accountId = eq.id;
+          eqLine.accountName = eq.name;
+        } else {
+          existing.lines = [
+            {
+              id: nextUuid(),
+              entryId: existing.id,
+              accountId: acc.id,
+              accountName: acc.name,
+              accountKind: acc.kind,
+              side: accSide,
+              deltaCents: requiredAdjDelta,
+              note: null,
+            },
+            {
+              id: nextUuid(),
+              entryId: existing.id,
+              accountId: eq.id,
+              accountName: eq.name,
+              accountKind: 'equity',
+              side: counterSide,
+              deltaCents: -requiredAdjDelta,
+              note: null,
+            },
+          ];
+        }
+      } else {
+        vault.entries.push({
+          id: anchor.anchorEntryId,
+          txKind: 'adjustment',
+          merchantName: `餘額基準保護 (${acc.name})`,
+          amountCents: Math.abs(requiredAdjDelta),
+          originalCurrency: 'HKD',
+          originalAmountCents: null,
+          fxRate: 1,
+          receiptKey: null,
+          note: '預設現時餘額保護（補錄舊月結單或舊收據自動對沖，不影響現時餘額）',
+          source: 'reconcile',
+          status: 'reconciled',
+          isRecurring: false,
+          excludeFromBudget: true,
+          isUserLocked: true,
+          isSplit: false,
+          occurredAt: anchor.anchorAt,
+          createdAt: anchor.anchorAt,
+          tags: [],
+          lines: [
+            {
+              id: nextUuid(),
+              entryId: anchor.anchorEntryId,
+              accountId: acc.id,
+              accountName: acc.name,
+              accountKind: acc.kind,
+              side: accSide,
+              deltaCents: requiredAdjDelta,
+              note: null,
+            },
+            {
+              id: nextUuid(),
+              entryId: anchor.anchorEntryId,
+              accountId: eq.id,
+              accountName: eq.name,
+              accountKind: 'equity',
+              side: counterSide,
+              deltaCents: -requiredAdjDelta,
+              note: null,
+            },
+          ],
+        });
+      }
+    }
+  }
+
   const balanceMap = new Map<string, number>();
   for (const acc of vault.accounts) {
     balanceMap.set(acc.id, 0);

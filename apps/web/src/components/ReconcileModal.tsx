@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Scale, X } from 'lucide-react';
+import { Scale, ShieldCheck, X } from 'lucide-react';
 import {
   centsToDecimalString,
   formatHkd,
@@ -185,6 +185,15 @@ export function ReconcileModal({
                 <p className="mt-0.5 text-[10px] opacity-80">對沖權益帳戶，不計入支出</p>
               </button>
             </div>
+
+            {mode === 'adjustment' && (
+              <div className="flex items-start gap-1.5 rounded-xl bg-[#34C759]/10 px-3 py-2 text-[11px] leading-relaxed text-[#248A3D] dark:bg-[#30D158]/16 dark:text-[#30D158]">
+                <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>
+                  校準後會鎖定為「現時餘額基準」：之後補匯入早於此刻的舊月結單或舊收據，只會補齊明細與圖表，不會改變現時餘額。
+                </span>
+              </div>
+            )}
 
             {mode === 'expense' && (
               <select

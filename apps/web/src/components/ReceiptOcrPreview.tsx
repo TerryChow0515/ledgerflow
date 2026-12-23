@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ShieldCheck, Sparkles, X } from 'lucide-react';
 import {
   formatForeignAmount,
   formatHkDateTime,
@@ -20,8 +20,16 @@ interface ReceiptOcrPreviewProps {
   defaultAccountId: string;
   posting: boolean;
   onApplyToForm: (draft: ReceiptOcrDraftDto, accountId: string) => void;
-  onConfirmPost: (draft: ReceiptOcrDraftDto, accountId: string) => void;
-  onConfirmBatchPost?: (items: ReceiptOcrBatchItemDto[], accountId: string) => void;
+  onConfirmPost: (
+    draft: ReceiptOcrDraftDto,
+    accountId: string,
+    preserveCurrentBalance?: boolean,
+  ) => void;
+  onConfirmBatchPost?: (
+    items: ReceiptOcrBatchItemDto[],
+    accountId: string,
+    preserveCurrentBalance?: boolean,
+  ) => void;
   onDismiss: () => void;
 }
 
@@ -109,9 +117,20 @@ export function ReceiptOcrPreview({
   );
 
   const isBatch = Boolean(draft.batchItems && draft.batchItems.length >= 2);
+  const isPastDraft = useMemo(() => {
+    const todayHk = getHkDateKey(new Date().toISOString());
+    return Boolean(draft.occurredAt && getHkDateKey(draft.occurredAt) < todayHk);
+  }, [draft.occurredAt]);
+  const [preserveCurrentBalance, setPreserveCurrentBalance] = useState<boolean>(
+    isBatch || isPastDraft,
+  );
   const [batchRows, setBatchRows] = useState<
     Array<ReceiptOcrBatchItemDto & { isDuplicate: boolean; selected: boolean }>
   >(buildInitialBatchRows);
+
+  useEffect(() => {
+    setPreserveCurrentBalance(isBatch || isPastDraft);
+  }, [draft.receiptKey, isBatch, isPastDraft]);
 
   useEffect(() => {
     if (matchedHintAccountId) {
@@ -329,11 +348,39 @@ export function ReceiptOcrPreview({
         </select>
       </div>
 
+      {(isBatch || isPastDraft) && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-[#34C759]/30 bg-[#34C759]/8 px-2.5 py-2 dark:border-[#30D158]/28 dark:bg-[#30D158]/12">
+          <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[#1D1D1F] dark:text-white">
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#34C759] dark:text-[#30D158]" />
+            只補齊舊單資料（保持現時餘額不變）
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={preserveCurrentBalance}
+            onClick={() => setPreserveCurrentBalance((v) => !v)}
+            className={`relative inline-flex h-[22px] w-[38px] shrink-0 items-center rounded-full transition-colors ${
+              preserveCurrentBalance
+                ? 'bg-[#34C759] dark:bg-[#30D158]'
+                : 'bg-[#767680]/30 dark:bg-[#39393D]'
+            }`}
+          >
+            <span
+              className={`inline-block h-[18px] w-[18px] transform rounded-full bg-white shadow-xs transition-transform ${
+                preserveCurrentBalance ? 'translate-x-[18px]' : 'translate-x-[2px]'
+              }`}
+            />
+          </button>
+        </div>
+      )}
+
       {isBatch && onConfirmBatchPost ? (
         <button
           type="button"
           disabled={posting || !selectedAccountId || selectedBatchItems.length === 0}
-          onClick={() => onConfirmBatchPost(selectedBatchItems, selectedAccountId)}
+          onClick={() =>
+            onConfirmBatchPost(selectedBatchItems, selectedAccountId, preserveCurrentBalance)
+          }
           className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#34C759] py-2.5 text-[12px] font-bold text-white transition active:opacity-80 disabled:opacity-50 dark:bg-[#30D158]"
         >
           <CheckCircle2 className="h-4 w-4" />
@@ -354,7 +401,7 @@ export function ReceiptOcrPreview({
           <button
             type="button"
             disabled={posting || !selectedAccountId}
-            onClick={() => onConfirmPost(draft, selectedAccountId)}
+            onClick={() => onConfirmPost(draft, selectedAccountId, preserveCurrentBalance)}
             className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#34C759] py-2 text-[12px] font-semibold text-white transition active:opacity-80 disabled:opacity-50 dark:bg-[#30D158]"
           >
             <CheckCircle2 className="h-3.5 w-3.5" />

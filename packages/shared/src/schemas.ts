@@ -1671,6 +1671,17 @@ export const jsonRestorePayloadSchema = z.object({
     )
     .max(50)
     .optional(),
+  balanceAnchors: z
+    .record(
+      z.string().uuid(),
+      z.object({
+        accountId: z.string().uuid(),
+        anchorAt: restoreTimestampSchema,
+        targetBalanceCents: z.number().int(),
+        anchorEntryId: z.string().uuid(),
+      }),
+    )
+    .optional(),
 });
 
 export const pairDeviceSchema = z.object({

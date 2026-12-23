@@ -217,7 +217,24 @@ export function App() {
   const [isAppLocked, setIsAppLocked] = useState<boolean>(() => Boolean(readAppLockSync()?.enabled));
   const [pwaUpdateReady, setPwaUpdateReady] = useState<boolean>(false);
   const [fabQuickMenuOpen, setFabQuickMenuOpen] = useState<boolean>(false);
+  const [fabHintDismissed, setFabHintDismissed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      return window.localStorage.getItem('ledgerflow-fab-hint-dismissed-v1') === '1';
+    } catch {
+      return true;
+    }
+  });
   const [pullDistance, setPullDistance] = useState<number>(0);
+
+  const dismissFabHint = useCallback(() => {
+    setFabHintDismissed(true);
+    try {
+      window.localStorage.setItem('ledgerflow-fab-hint-dismissed-v1', '1');
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const fabLongPressTimerRef = useRef<number | null>(null);
   const fabDidLongPressRef = useRef<boolean>(false);
@@ -941,15 +958,6 @@ export function App() {
             >
               {hideAmounts ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
             </button>
-            <button
-              type="button"
-              onClick={() => void refreshCore('all')}
-              disabled={isBusy}
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-[#767680]/12 text-[#1D1D1F] transition active:scale-95 dark:bg-[#767680]/28 dark:text-white"
-              aria-label="重新整理"
-            >
-              <RefreshCw className={`h-4 w-4 ${isBusy ? 'animate-spin' : ''}`} />
-            </button>
           </div>
         </div>
       </header>
@@ -1405,6 +1413,23 @@ export function App() {
         </>
       )}
 
+      {/* v7.8: 新手首次手勢微提示（長按 ＋記帳） */}
+      {!fabHintDismissed && !fabQuickMenuOpen && !undoBanner && activeTab === 'dashboard' && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-[74px] z-30 mx-auto flex max-w-md justify-center px-4 safe-bottom animate-fade-in">
+          <div className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-black/[0.08] bg-white/95 py-1 pr-1.5 pl-3 text-[11px] font-semibold text-[#1D1D1F] shadow-md backdrop-blur-md dark:border-white/[0.14] dark:bg-[#2C2C2E]/95 dark:text-white">
+            <span>💡 長按「＋記帳」可快速開語音／掃單／月結單</span>
+            <button
+              type="button"
+              onClick={dismissFabHint}
+              aria-label="關閉長按提示"
+              className="flex h-5 w-5 items-center justify-center rounded-full bg-[#767680]/14 text-[#6E6E73] transition active:scale-95 dark:bg-white/12 dark:text-[#AEAEB2]"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* v7.0 + v7.7 單層懸浮毛玻璃導覽島（點擊記帳，長按彈出語音／掃單／PDF／AI 快捷選單） */}
       <nav
         aria-label="主導覽列"
@@ -1425,6 +1450,7 @@ export function App() {
                   fabLongPressTimerRef.current = null;
                   fabDidLongPressRef.current = true;
                   triggerHaptic('medium');
+                  dismissFabHint();
                   setFabQuickMenuOpen((v) => !v);
                 }, 420);
               }}
@@ -1448,6 +1474,7 @@ export function App() {
               }}
               onContextMenu={(e) => {
                 e.preventDefault();
+                dismissFabHint();
                 setFabQuickMenuOpen((v) => !v);
               }}
               onClick={() => {

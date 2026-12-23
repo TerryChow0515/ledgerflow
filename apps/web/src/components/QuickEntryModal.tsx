@@ -4,11 +4,13 @@ import {
   Calendar,
   Camera,
   Delete,
+  ExternalLink,
   FileText,
   Mic,
   MicOff,
   Plus,
   Repeat,
+  ShieldCheck,
   Sparkles,
   Split,
   Trash2,
@@ -20,6 +22,7 @@ import {
   formatHkd,
   fromHkDateTimeLocalValue,
   getCurrencyInfo,
+  getHkDateKey,
   isNonLiquidAssetSubType,
   normalizeTags,
   parseHkdStringToCents,
@@ -44,7 +47,17 @@ import {
 import { rankCreditCardsByGracePeriod } from '../lib/card-grace-period';
 import { findPotentialDuplicateForDraft } from '../lib/duplicate-entries';
 import { suggestFromMerchantHistory } from '../lib/merchant-history-suggest';
-import { loadVault, nextUuid, type LedgerVaultData } from '../lib/local-engine/vault-store';
+import {
+  BYOK_PROVIDER_PRESETS,
+  readByokAiSettingsSync,
+  saveByokAiSettings,
+} from '../lib/byok-ai';
+import {
+  loadVault,
+  nextUuid,
+  toEpochMs,
+  type LedgerVaultData,
+} from '../lib/local-engine/vault-store';
 import { evaluateCalculatorExpression, hasCalculatorOperator } from '../lib/calculator';
 import { compressReceiptImage } from '../lib/image';
 import { captureReceiptNativeFile, isNativeApp, triggerHaptic } from '../lib/native';
@@ -190,6 +203,10 @@ export function QuickEntryModal({
   const [aaOpen, setAaOpen] = useState(false);
   const [aaDraftRows, setAaDraftRows] = useState<AaDraftRow[]>([]);
   const [warrantyMonths, setWarrantyMonths] = useState<number | null>(null);
+  const [preserveCurrentBalance, setPreserveCurrentBalance] = useState(false);
+  const [showInlineByokSetup, setShowInlineByokSetup] = useState(false);
+  const [inlineApiKey, setInlineApiKey] = useState('');
+  const [savingInlineKey, setSavingInlineKey] = useState(false);
   const autoReceiptTriggeredRef = useRef(false);
 
   useEffect(() => {
@@ -263,6 +280,9 @@ export function QuickEntryModal({
     setParsingOcr(false);
     setReceiptKey(null);
     setReceiptPreviewUrl(null);
+    setPreserveCurrentBalance(false);
+    setShowInlineByokSetup(false);
+    setInlineApiKey('');
     manualAccountOverrideRef.current = Boolean(initialDraft?.accountId);
     manualCategoryOverrideRef.current = Boolean(initialDraft?.expenseAccountId);
     void loadVault().then(setVaultSnapshot).catch(() => null);
@@ -352,6 +372,7 @@ export function QuickEntryModal({
     setError(null);
     clearToast();
     setOcrDraft(null);
+    setPreserveCurrentBalance(false);
     setExpr('');
     setMerchantName('');
     setNote('');
@@ -690,6 +711,11 @@ export function QuickEntryModal({
   async function handleAiOcrButtonClick() {
     if (uploadingReceipt || parsingOcr) return;
     setError(null);
+    if (!readByokAiSettingsSync()) {
+      setShowInlineByokSetup(true);
+      return;
+    }
+    setShowInlineByokSetup(false);
     if (receiptKey) {
       await runOcrForReceiptKey(receiptKey);
       return;
@@ -709,6 +735,39 @@ export function QuickEntryModal({
       return;
     }
     ocrFileInputRef.current?.click();
+  }
+
+  async function handleSaveInlineByokKey() {
+    const trimmed = inlineApiKey.trim();
+    if (!trimmed) {
+      setError('請先貼上 API Key（例如 AIza... 或 sk-or-...）');
+      return;
+    }
+    setError(null);
+    setSavingInlineKey(true);
+    try {
+      const provider = trimmed.startsWith('sk-or-') ? 'openrouter' : 'gemini';
+      const preset = BYOK_PROVIDER_PRESETS[provider];
+      await saveByokAiSettings({
+        provider,
+        apiKey: trimmed,
+        model: preset.defaultModel,
+        baseUrl: preset.defaultBaseUrl,
+      });
+      setInlineApiKey('');
+      setShowInlineByokSetup(false);
+      triggerHaptic('success');
+      showBriefToast('已啟用 AI 讀單 ✓');
+      if (receiptKey) {
+        await runOcrForReceiptKey(receiptKey);
+      } else if (!isNativeApp()) {
+        ocrFileInputRef.current?.click();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '儲存 API Key 失敗');
+    } finally {
+      setSavingInlineKey(false);
+    }
   }
 
   async function handleOcrFileSelected(e: React.ChangeEvent<HTMLInputElement>) {
@@ -739,6 +798,12 @@ export function QuickEntryModal({
     }
     setDatePreset('custom');
     setCustomDateTimeLocal(toHkDateTimeLocalValue(draft.occurredAt));
+    if (
+      draft.occurredAt &&
+      getHkDateKey(draft.occurredAt) < getHkDateKey(new Date().toISOString())
+    ) {
+      setPreserveCurrentBalance(true);
+    }
 
     if (!draftIsForeign && draft.suggestedSplits.length >= 2) {
       setSplitMode(true);
@@ -771,6 +836,7 @@ export function QuickEntryModal({
   async function handleConfirmOcrBatchPost(
     items: ReceiptOcrBatchItemDto[],
     targetAccountId: string,
+    preserveBalance = true,
   ) {
     if (!targetAccountId) {
       setError('請選擇付款帳戶');
@@ -781,21 +847,24 @@ export function QuickEntryModal({
     setSubmitting(true);
     try {
       const defaultExp = visibleExpenseAccounts[0]?.id ?? expenseAccounts[0]?.id ?? null;
-      await api.commitCsvImport({
-        accountId: targetAccountId,
-        rows: items.map((item) => ({
-          occurredAt: item.occurredAt || new Date().toISOString(),
-          merchantName: item.merchantName.trim() || '銀行截圖消費',
-          txKind: item.txKind,
-          amountCents: item.amountCents,
-          expenseAccountId:
-            item.txKind === 'expense' || item.txKind === 'refund'
-              ? (item.suggestedExpenseAccountId || defaultExp)
-              : null,
-          excludeFromBudget: false,
-          note: item.note ?? '銀行截圖 AI 批次讀單',
-        })),
-      });
+      await api.commitCsvImport(
+        {
+          accountId: targetAccountId,
+          rows: items.map((item) => ({
+            occurredAt: item.occurredAt || new Date().toISOString(),
+            merchantName: item.merchantName.trim() || '銀行截圖消費',
+            txKind: item.txKind,
+            amountCents: item.amountCents,
+            expenseAccountId:
+              item.txKind === 'expense' || item.txKind === 'refund'
+                ? (item.suggestedExpenseAccountId || defaultExp)
+                : null,
+            excludeFromBudget: false,
+            note: item.note ?? '銀行截圖 AI 批次讀單',
+          })),
+        },
+        { preserveCurrentBalance: preserveBalance },
+      );
       for (const item of items) {
         try {
           await api.recordLearningFeedback({
@@ -826,7 +895,11 @@ export function QuickEntryModal({
     }
   }
 
-  async function handleConfirmOcrPost(draft: ReceiptOcrDraftDto, targetAccountId: string) {
+  async function handleConfirmOcrPost(
+    draft: ReceiptOcrDraftDto,
+    targetAccountId: string,
+    preserveBalance = false,
+  ) {
     if (!targetAccountId) {
       setError('請選擇付款帳戶');
       return;
@@ -837,31 +910,36 @@ export function QuickEntryModal({
       const isDraftForeign = draft.originalCurrency !== 'HKD';
       const hasSplits = !isDraftForeign && draft.suggestedSplits.length >= 2;
       const normalizedTags = normalizeTags(tags);
-      await api.createManualTransaction({
-        txKind: 'expense',
-        merchantName: draft.merchantName,
-        amountCents: draft.amountCents,
-        originalCurrency: draft.originalCurrency || 'HKD',
-        originalAmountCents:
-          isDraftForeign && draft.originalAmountCents > 0 ? draft.originalAmountCents : undefined,
-        fxRate: isDraftForeign && draft.fxRate > 0 ? draft.fxRate : undefined,
-        receiptKey: draft.receiptKey,
-        accountId: targetAccountId,
-        expenseAccountId: hasSplits ? undefined : draft.suggestedExpenseAccountId || undefined,
-        splits: hasSplits
-          ? draft.suggestedSplits.map((s) => ({
-              expenseAccountId: s.expenseAccountId,
-              amountCents: s.amountCents,
-              note: s.note ?? s.name ?? null,
-            }))
-          : undefined,
-        note: draft.note ?? null,
-        isRecurring: false,
-        excludeFromBudget: false,
-        occurredAt: draft.occurredAt || new Date().toISOString(),
-        clientDedupeKey: `qm_${nextUuid()}`,
-        tags: normalizedTags.length > 0 ? normalizedTags : undefined,
-      });
+      await api.createManualTransaction(
+        {
+          txKind: 'expense',
+          merchantName: draft.merchantName,
+          amountCents: draft.amountCents,
+          originalCurrency: draft.originalCurrency || 'HKD',
+          originalAmountCents:
+            isDraftForeign && draft.originalAmountCents > 0
+              ? draft.originalAmountCents
+              : undefined,
+          fxRate: isDraftForeign && draft.fxRate > 0 ? draft.fxRate : undefined,
+          receiptKey: draft.receiptKey,
+          accountId: targetAccountId,
+          expenseAccountId: hasSplits ? undefined : draft.suggestedExpenseAccountId || undefined,
+          splits: hasSplits
+            ? draft.suggestedSplits.map((s) => ({
+                expenseAccountId: s.expenseAccountId,
+                amountCents: s.amountCents,
+                note: s.note ?? s.name ?? null,
+              }))
+            : undefined,
+          note: draft.note ?? null,
+          isRecurring: false,
+          excludeFromBudget: false,
+          occurredAt: draft.occurredAt || new Date().toISOString(),
+          clientDedupeKey: `qm_${nextUuid()}`,
+          tags: normalizedTags.length > 0 ? normalizedTags : undefined,
+        },
+        { preserveCurrentBalance: preserveBalance },
+      );
 
       try {
         await api.recordLearningFeedback({
@@ -1317,16 +1395,23 @@ export function QuickEntryModal({
       setAaOpen(false);
       setAaDraftRows([]);
       setWarrantyMonths(null);
+      setPreserveCurrentBalance(false);
       if (useSplits) {
         setSplitRows((prev) => prev.map((r) => ({ ...r, amountStr: '', note: '' })));
       }
       showBriefToast(toastMessage);
     };
 
+    const isBackfillDate =
+      datePreset === 'yesterday' ||
+      (datePreset === 'custom' &&
+        getHkDateKey(frozenOccurredAt) < getHkDateKey(new Date().toISOString()));
+
     setSubmitting(true);
     try {
       const created = await api.createManualTransaction(payload, {
         warrantyMonths: txKind === 'expense' ? warrantyMonths : null,
+        preserveCurrentBalance: isBackfillDate && preserveCurrentBalance,
       });
       if (created?.entry) {
         onCreated?.(created.entry);
@@ -1995,6 +2080,138 @@ export function QuickEntryModal({
             />
           )}
 
+          {(() => {
+            if (datePreset === 'today') return null;
+            let draftIso = new Date().toISOString();
+            if (datePreset === 'yesterday') {
+              draftIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+            } else if (customDateTimeLocal) {
+              try {
+                draftIso = fromHkDateTimeLocalValue(customDateTimeLocal);
+              } catch {
+                return null;
+              }
+            }
+            const isPastDay =
+              datePreset === 'yesterday' ||
+              getHkDateKey(draftIso) < getHkDateKey(new Date().toISOString());
+            if (!isPastDay) return null;
+
+            const trashedIds = new Set(
+              (vaultSnapshot?.trashedEntries ?? []).map((t) => t.entry.id),
+            );
+            const anchor = accountId ? vaultSnapshot?.balanceAnchors?.[accountId] : undefined;
+            const coveredByAnchor = Boolean(
+              anchor &&
+                !trashedIds.has(anchor.anchorEntryId) &&
+                toEpochMs(draftIso) < toEpochMs(anchor.anchorAt) &&
+                (txKind !== 'transfer' ||
+                  (counterAccountId &&
+                    vaultSnapshot?.balanceAnchors?.[counterAccountId] &&
+                    !trashedIds.has(
+                      vaultSnapshot.balanceAnchors[counterAccountId]!.anchorEntryId,
+                    ) &&
+                    toEpochMs(draftIso) <
+                      toEpochMs(vaultSnapshot.balanceAnchors[counterAccountId]!.anchorAt))),
+            );
+
+            if (coveredByAnchor) {
+              return (
+                <div className="flex items-center gap-1.5 rounded-xl bg-[#34C759]/10 px-3 py-1.5 text-[11px] font-semibold text-[#248A3D] dark:bg-[#30D158]/16 dark:text-[#30D158]">
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                  <span>早於餘額基準：只補齊舊紀錄與圖表，不會改變現時餘額</span>
+                </div>
+              );
+            }
+
+            return (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#34C759]/30 bg-[#34C759]/8 px-3 py-1.5 dark:border-[#30D158]/28 dark:bg-[#30D158]/12">
+                <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[#1D1D1F] dark:text-white">
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#34C759] dark:text-[#30D158]" />
+                  只補齊舊紀錄（保持現時戶口餘額不變）
+                </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={preserveCurrentBalance}
+                  onClick={() => setPreserveCurrentBalance((v) => !v)}
+                  className={`relative inline-flex h-[22px] w-[38px] shrink-0 items-center rounded-full transition-colors ${
+                    preserveCurrentBalance
+                      ? 'bg-[#34C759] dark:bg-[#30D158]'
+                      : 'bg-[#767680]/30 dark:bg-[#39393D]'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-[18px] w-[18px] transform rounded-full bg-white shadow-xs transition-transform ${
+                      preserveCurrentBalance ? 'translate-x-[18px]' : 'translate-x-[2px]'
+                    }`}
+                  />
+                </button>
+              </div>
+            );
+          })()}
+
+          {showInlineByokSetup && (
+            <div className="space-y-2 rounded-2xl border border-[#007AFF]/25 bg-white p-3 shadow-xs animate-fade-in dark:border-[#0A84FF]/35 dark:bg-[#2C2C2E]">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="flex items-center gap-1 text-[12px] font-bold text-[#1D1D1F] dark:text-white">
+                    <Sparkles className="h-3.5 w-3.5 text-[#007AFF] dark:text-[#0A84FF]" />
+                    2 步免費啟用 AI 自動讀單
+                  </p>
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-[#6E6E73] dark:text-[#AEAEB2]">
+                    智帳通零伺服器、零月費，只需貼上你個人的免費 API Key（僅存於本機）：
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowInlineByokSetup(false)}
+                  aria-label="關閉 AI 設定提示"
+                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#767680]/12 text-[#6E6E73] dark:text-[#AEAEB2]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <a
+                  href="https://aistudio.google.com/apikey"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#007AFF]/10 px-2.5 py-1 font-semibold text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#64D2FF]"
+                >
+                  1. 免費領取 Gemini Key（免信用卡）
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+                <a
+                  href="https://openrouter.ai/keys"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#767680]/12 px-2.5 py-1 font-semibold text-[#6E6E73] dark:bg-[#767680]/28 dark:text-[#EBEBF5]"
+                >
+                  或 OpenRouter（香港免 VPN）
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="password"
+                  value={inlineApiKey}
+                  onChange={(e) => setInlineApiKey(e.target.value)}
+                  placeholder="2. 貼上 AIza... 或 sk-or-..."
+                  className="min-w-0 flex-1 rounded-xl border border-black/[0.08] bg-[#F2F2F7] px-2.5 py-1.5 text-[12px] text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.12] dark:bg-[#1C1C1E] dark:text-white"
+                />
+                <button
+                  type="button"
+                  disabled={savingInlineKey || !inlineApiKey.trim()}
+                  onClick={() => void handleSaveInlineByokKey()}
+                  className="lf-accent-bg shrink-0 rounded-xl px-3 py-1.5 text-[12px] font-bold disabled:opacity-50"
+                >
+                  {savingInlineKey ? '啟用中...' : '啟用並讀單'}
+                </button>
+              </div>
+            </div>
+          )}
+
           {showNoteInput && (
             <input
               type="text"
@@ -2051,9 +2268,11 @@ export function QuickEntryModal({
               defaultAccountId={accountId}
               posting={submitting}
               onApplyToForm={handleApplyOcrDraft}
-              onConfirmPost={(d, accId) => void handleConfirmOcrPost(d, accId)}
-              onConfirmBatchPost={(items, accId) =>
-                void handleConfirmOcrBatchPost(items, accId)
+              onConfirmPost={(d, accId, preserveBal) =>
+                void handleConfirmOcrPost(d, accId, preserveBal)
+              }
+              onConfirmBatchPost={(items, accId, preserveBal) =>
+                void handleConfirmOcrBatchPost(items, accId, preserveBal)
               }
               onDismiss={() => setOcrDraft(null)}
             />

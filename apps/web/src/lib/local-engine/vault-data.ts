@@ -29,6 +29,8 @@ import {
   deleteLocalReceipt,
   listAllLocalReceipts,
   loadVault,
+  lockAccountBalanceAnchorInMemory,
+  nextMonotonicNowIso,
   nextUuid,
   recomputeAllAccountBalances,
   recomputeReservedFundFromSinkingFunds,
@@ -164,6 +166,7 @@ export async function buildLocalExportFile(
             assetMeta: vault.assetMeta ?? {},
             installmentPlans: vault.installmentPlans ?? [],
             tripBudgets: vault.tripBudgets ?? [],
+            balanceAnchors: vault.balanceAnchors ?? {},
             ...(vault.learningMemory ? { learningMemory: vault.learningMemory } : {}),
           }
         : {}),
@@ -469,6 +472,7 @@ export async function localPreviewCsvImport(
 
 export async function localCommitCsvImport(
   payload: CsvImportCommitInput,
+  options?: { preserveCurrentBalance?: boolean },
 ): Promise<{ importedCount: number; entries: JournalEntryDto[] }> {
   const parsed = csvImportCommitSchema.safeParse(payload);
   if (!parsed.success) {
@@ -481,6 +485,25 @@ export async function localCommitCsvImport(
     const vault = await loadVault();
     const uncat = vault.accounts.find((a) => a.kind === 'expense' && a.name === SYSTEM_UNCAT_NAME);
     const imported: JournalEntryDto[] = [];
+    const preserve = Boolean(options?.preserveCurrentBalance);
+    const preBalances = new Map<string, number>();
+
+    if (preserve) {
+      const candidateIds = new Set<string>([data.accountId]);
+      for (const r of data.rows) {
+        if (r.txKind === 'transfer' && r.counterAccountId) {
+          candidateIds.add(r.counterAccountId);
+        }
+      }
+      for (const id of candidateIds) {
+        const acc = vault.accounts.find(
+          (a) => a.id === id && (a.kind === 'asset' || a.kind === 'liability'),
+        );
+        if (acc) {
+          preBalances.set(acc.id, acc.balanceCents);
+        }
+      }
+    }
 
     for (const r of data.rows) {
       const expenseAccountId =
@@ -505,6 +528,14 @@ export async function localCommitCsvImport(
         { source: 'csv_import', skipRecompute: true },
       );
       imported.push(entry);
+    }
+
+    if (preserve && imported.length > 0 && preBalances.size > 0) {
+      const maxImportedMs = imported.reduce((m, e) => Math.max(m, toEpochMs(e.occurredAt)), 0);
+      const anchorIso = nextMonotonicNowIso(maxImportedMs + 1);
+      for (const [accId, targetBal] of preBalances.entries()) {
+        lockAccountBalanceAnchorInMemory(vault, accId, targetBal, anchorIso);
+      }
     }
 
     recomputeAllAccountBalances(vault);
@@ -780,6 +811,7 @@ export async function localCommitJsonRestore(
       learningMemory: d.learningMemory
         ? normalizeLearningMemory(d.learningMemory, new Set(d.accounts.map((a) => a.id)))
         : createEmptyLearningMemory(),
+      balanceAnchors: d.balanceAnchors ? { ...d.balanceAnchors } : {},
     };
 
     recomputeAllAccountBalances(nextVault);

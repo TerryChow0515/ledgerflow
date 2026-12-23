@@ -39,6 +39,7 @@ export function GmailImportModal({
   const [rows, setRows] = useState<ParsedGmailAlertRow[]>([]);
   const initialRowsRef = useRef<Map<string, ParsedGmailAlertRow>>(new Map());
   const [targetAccountId, setTargetAccountId] = useState<string>('');
+  const [preserveCurrentBalance, setPreserveCurrentBalance] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -46,6 +47,7 @@ export function GmailImportModal({
     setError(null);
     setRows([]);
     setScannedEmails(null);
+    setPreserveCurrentBalance(true);
     setTargetAccountId(paymentAccounts[0]?.id ?? '');
   }, [open, paymentAccounts]);
 
@@ -95,21 +97,24 @@ export function GmailImportModal({
       }
 
       for (const [accId, group] of byAccount.entries()) {
-        await api.commitCsvImport({
-          accountId: accId,
-          rows: group.map((r) => ({
-            occurredAt: r.occurredAt,
-            merchantName: r.merchantName.trim() || '銀行電郵交易',
-            txKind: r.txKind,
-            amountCents: r.amountCents,
-            expenseAccountId:
-              r.txKind === 'expense' || r.txKind === 'refund'
-                ? (r.expenseAccountId ?? defaultExp)
-                : null,
-            excludeFromBudget: false,
-            note: `Gmail 交易通知匯入${r.bankHint ? `（${r.bankHint}）` : ''}`,
-          })),
-        });
+        await api.commitCsvImport(
+          {
+            accountId: accId,
+            rows: group.map((r) => ({
+              occurredAt: r.occurredAt,
+              merchantName: r.merchantName.trim() || '銀行電郵交易',
+              txKind: r.txKind,
+              amountCents: r.amountCents,
+              expenseAccountId:
+                r.txKind === 'expense' || r.txKind === 'refund'
+                  ? (r.expenseAccountId ?? defaultExp)
+                  : null,
+              excludeFromBudget: false,
+              note: `Gmail 交易通知匯入${r.bankHint ? `（${r.bankHint}）` : ''}`,
+            })),
+          },
+          { preserveCurrentBalance },
+        );
       }
 
       for (const r of selectedRows) {
@@ -358,6 +363,38 @@ export function GmailImportModal({
                   </div>
                 </div>
               ))}
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#34C759]/30 bg-[#34C759]/8 px-3.5 py-2.5 dark:border-[#30D158]/28 dark:bg-[#30D158]/10">
+              <div className="min-w-0 flex-1">
+                <p className="flex items-center gap-1.5 text-[12px] font-bold text-[#1D1D1F] dark:text-white">
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#34C759] dark:text-[#30D158]" />
+                  <span>僅補齊歷史資料（保持現時戶口餘額不變）</span>
+                </p>
+                <p className="mt-0.5 text-[10.5px] leading-snug text-[#6E6E73] dark:text-[#AEAEB2]">
+                  {preserveCurrentBalance
+                    ? '只補齊過往通知明細與圖表，不扣減現時戶口結餘'
+                    : '已關閉保護：匯入交易將直接增減現時戶口結餘'}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={preserveCurrentBalance}
+                aria-label="僅補齊歷史資料（保持現時戶口餘額不變）"
+                onClick={() => setPreserveCurrentBalance((v) => !v)}
+                className={`relative inline-flex h-[26px] w-[46px] shrink-0 items-center rounded-full transition-colors ${
+                  preserveCurrentBalance
+                    ? 'bg-[#34C759] dark:bg-[#30D158]'
+                    : 'bg-[#767680]/30 dark:bg-[#39393D]'
+                }`}
+              >
+                <span
+                  className={`inline-block h-[22px] w-[22px] transform rounded-full bg-white shadow-xs transition-transform ${
+                    preserveCurrentBalance ? 'translate-x-[22px]' : 'translate-x-[2px]'
+                  }`}
+                />
+              </button>
             </div>
 
             <button

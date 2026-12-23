@@ -195,6 +195,17 @@ export function remapAndDeduplicateVaultAccountsInPlace(
     }
     vault.assetMeta = nextMeta;
   }
+  if (vault.balanceAnchors) {
+    const nextAnchors: typeof vault.balanceAnchors = {};
+    for (const [accId, anchor] of Object.entries(vault.balanceAnchors)) {
+      const targetId = resolveId(accId);
+      const prev = nextAnchors[targetId];
+      if (!prev || anchor.anchorAt > prev.anchorAt) {
+        nextAnchors[targetId] = { ...anchor, accountId: targetId };
+      }
+    }
+    vault.balanceAnchors = nextAnchors;
+  }
 
   // 5. 移除重複帳戶並重算所有餘額
   const beforeLen = vault.accounts.length;

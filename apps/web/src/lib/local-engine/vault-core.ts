@@ -72,8 +72,10 @@ import {
   deleteLocalReceipt,
   ensureEnvelopesForMonth,
   loadVault,
+  lockAccountBalanceAnchorInMemory,
   mapAaReceivableDto,
   mapSinkingFundDto,
+  nextMonotonicNowIso,
   nextUuid,
   recomputeAllAccountBalances,
   recomputeReservedFundFromSinkingFunds,
@@ -253,7 +255,7 @@ export function insertManualIntoVault(
     if (existing) return existing;
   }
 
-  const nowIso = new Date().toISOString();
+  const nowIso = nextMonotonicNowIso();
   const entryId = nextUuid();
   const { lines, isSplit } = buildEntryLines(vault, entryId, {
     txKind: data.txKind,
@@ -350,11 +352,35 @@ function applyWarrantyInVault(
 
 export async function localCreateManualTransaction(
   payload: ManualTransactionInput,
-  options?: { warrantyMonths?: number | null },
+  options?: { warrantyMonths?: number | null; preserveCurrentBalance?: boolean },
 ): Promise<{ entry: JournalEntryDto; dailyAllowanceCents: number }> {
   const entry = await runVaultTransaction(async () => {
     const vault = await loadVault();
-    const created = insertManualIntoVault(vault, payload);
+    const preserve = Boolean(options?.preserveCurrentBalance);
+    const affectedIds: string[] = [];
+    const preBalances = new Map<string, number>();
+
+    if (preserve) {
+      for (const id of [payload.accountId, payload.counterAccountId]) {
+        if (!id || preBalances.has(id)) continue;
+        const acc = vault.accounts.find(
+          (a) => a.id === id && (a.kind === 'asset' || a.kind === 'liability'),
+        );
+        if (acc) {
+          affectedIds.push(acc.id);
+          preBalances.set(acc.id, acc.balanceCents);
+        }
+      }
+    }
+
+    const created = insertManualIntoVault(vault, payload, { skipRecompute: preserve });
+    if (preserve && affectedIds.length > 0) {
+      const anchorIso = nextMonotonicNowIso(toEpochMs(created.occurredAt) + 1);
+      for (const accId of affectedIds) {
+        lockAccountBalanceAnchorInMemory(vault, accId, preBalances.get(accId) ?? 0, anchorIso);
+      }
+      recomputeAllAccountBalances(vault);
+    }
     if (options && options.warrantyMonths !== undefined) {
       applyWarrantyInVault(vault, created.id, options.warrantyMonths, created.occurredAt);
     }
@@ -1233,90 +1259,133 @@ export async function localReconcileAccount(
   if (!parsed.success) {
     throw new LocalEngineError(parsed.error.issues[0]?.message ?? '校準金額無效', 400);
   }
-  const vault = await loadVault();
-  const acc = vault.accounts.find((a) => a.id === id);
-  if (!acc) throw new LocalEngineError('找不到指定的帳戶', 404);
+  return runVaultTransaction(async () => {
+    const vault = await loadVault();
+    const acc = vault.accounts.find((a) => a.id === id);
+    if (!acc) throw new LocalEngineError('找不到指定的帳戶', 404);
 
-  const diffCents = parsed.data.actualBalanceCents - acc.balanceCents;
-  if (diffCents === 0) {
-    return { reconciled: true, diffCents: 0, account: acc, entry: null };
-  }
+    const nowIso = nextMonotonicNowIso();
+    const diffCents = parsed.data.actualBalanceCents - acc.balanceCents;
+    if (diffCents === 0) {
+      if (parsed.data.mode !== 'expense') {
+        lockAccountBalanceAnchorInMemory(vault, acc.id, parsed.data.actualBalanceCents, nowIso);
+        await saveVault(vault);
+      }
+      return { reconciled: true, diffCents: 0, account: acc, entry: null };
+    }
 
-  const nowIso = new Date().toISOString();
-  const entryId = nextUuid();
+    const entryId = nextUuid();
 
-  const accSideForDiff =
-    acc.kind === 'liability'
-      ? diffCents > 0
-        ? 'credit'
-        : 'debit'
-      : diffCents > 0
-        ? 'debit'
-        : 'credit';
+    const accSideForDiff =
+      acc.kind === 'liability'
+        ? diffCents > 0
+          ? 'credit'
+          : 'debit'
+        : diffCents > 0
+          ? 'debit'
+          : 'credit';
 
-  if (parsed.data.mode === 'expense' && parsed.data.expenseAccountId) {
-    const expAcc = vault.accounts.find((a) => a.id === parsed.data.expenseAccountId);
-    if (!expAcc) throw new LocalEngineError('找不到指定的補記分類', 404);
-    const isSpend = (acc.kind === 'asset' && diffCents < 0) || (acc.kind === 'liability' && diffCents > 0);
-    const entry: JournalEntryDto = {
-      id: entryId,
-      txKind: isSpend ? 'expense' : 'refund',
-      merchantName: `餘額校準差額 (${acc.name})`,
-      amountCents: Math.abs(diffCents),
-      originalCurrency: 'HKD',
-      originalAmountCents: null,
-      fxRate: 1,
-      receiptKey: null,
-      note: parsed.data.note ?? '對帳差額計入支出分類',
-      source: 'reconcile',
-      status: 'reconciled',
-      isRecurring: false,
-      excludeFromBudget: false,
-      isUserLocked: true,
-      isSplit: false,
-      occurredAt: nowIso,
-      createdAt: nowIso,
-      tags: [],
-      lines: [
-        {
-          id: nextUuid(),
-          entryId,
-          accountId: acc.id,
-          accountName: acc.name,
-          accountKind: acc.kind,
-          side: accSideForDiff,
-          deltaCents: diffCents,
-          note: null,
-        },
-        {
-          id: nextUuid(),
-          entryId,
-          accountId: expAcc.id,
-          accountName: expAcc.name,
-          accountKind: 'expense',
-          side: isSpend ? 'debit' : 'credit',
-          deltaCents: isSpend ? Math.abs(diffCents) : -Math.abs(diffCents),
-          note: null,
-        },
-      ],
-    };
+    if (parsed.data.mode === 'expense' && parsed.data.expenseAccountId) {
+      const expAcc = vault.accounts.find((a) => a.id === parsed.data.expenseAccountId);
+      if (!expAcc) throw new LocalEngineError('找不到指定的補記分類', 404);
+      const isSpend =
+        (acc.kind === 'asset' && diffCents < 0) || (acc.kind === 'liability' && diffCents > 0);
+      const entry: JournalEntryDto = {
+        id: entryId,
+        txKind: isSpend ? 'expense' : 'refund',
+        merchantName: `餘額校準差額 (${acc.name})`,
+        amountCents: Math.abs(diffCents),
+        originalCurrency: 'HKD',
+        originalAmountCents: null,
+        fxRate: 1,
+        receiptKey: null,
+        note: parsed.data.note ?? '對帳差額計入支出分類',
+        source: 'reconcile',
+        status: 'reconciled',
+        isRecurring: false,
+        excludeFromBudget: false,
+        isUserLocked: true,
+        isSplit: false,
+        occurredAt: nowIso,
+        createdAt: nowIso,
+        tags: [],
+        lines: [
+          {
+            id: nextUuid(),
+            entryId,
+            accountId: acc.id,
+            accountName: acc.name,
+            accountKind: acc.kind,
+            side: accSideForDiff,
+            deltaCents: diffCents,
+            note: null,
+          },
+          {
+            id: nextUuid(),
+            entryId,
+            accountId: expAcc.id,
+            accountName: expAcc.name,
+            accountKind: 'expense',
+            side: isSpend ? 'debit' : 'credit',
+            deltaCents: isSpend ? Math.abs(diffCents) : -Math.abs(diffCents),
+            note: null,
+          },
+        ],
+      };
+      vault.entries.unshift(entry);
+      recomputeAllAccountBalances(vault);
+      await saveVault(vault);
+      return { reconciled: true, diffCents, account: acc, entry };
+    }
+
+    const entry = createEquityAdjustmentEntry(
+      vault,
+      acc,
+      diffCents,
+      parsed.data.note ?? '手動校準帳戶餘額',
+      `餘額校準 (${acc.name})`,
+      nowIso,
+    );
     vault.entries.unshift(entry);
+    lockAccountBalanceAnchorInMemory(
+      vault,
+      acc.id,
+      parsed.data.actualBalanceCents,
+      nowIso,
+      entry.id,
+    );
     recomputeAllAccountBalances(vault);
     await saveVault(vault);
     return { reconciled: true, diffCents, account: acc, entry };
-  }
+  });
+}
 
-  const entry = createEquityAdjustmentEntry(
-    vault,
-    acc,
-    diffCents,
-    parsed.data.note ?? '手動校準帳戶餘額',
-    `餘額校準 (${acc.name})`,
-  );
-  vault.entries.unshift(entry);
-  recomputeAllAccountBalances(vault);
-  await saveVault(vault);
-  return { reconciled: true, diffCents, account: acc, entry };
+export async function localLockCurrentBalancesAsAnchor(
+  accountIds?: string[],
+): Promise<{ lockedCount: number }> {
+  return runVaultTransaction(async () => {
+    const vault = await loadVault();
+    const targetIds = accountIds
+      ? new Set(accountIds)
+      : new Set(
+          vault.accounts
+            .filter((a) => a.isActive && (a.kind === 'asset' || a.kind === 'liability'))
+            .map((a) => a.id),
+        );
+    const nowIso = nextMonotonicNowIso();
+    let lockedCount = 0;
+    for (const acc of vault.accounts) {
+      if (!targetIds.has(acc.id)) continue;
+      if (acc.kind !== 'asset' && acc.kind !== 'liability') continue;
+      const rec = lockAccountBalanceAnchorInMemory(vault, acc.id, acc.balanceCents, nowIso);
+      if (rec) lockedCount += 1;
+    }
+    if (lockedCount > 0) {
+      recomputeAllAccountBalances(vault);
+      await saveVault(vault);
+    }
+    return { lockedCount };
+  });
 }
 
 function createEquityAdjustmentEntry(
@@ -1325,6 +1394,7 @@ function createEquityAdjustmentEntry(
   diffCents: number,
   note: string,
   merchantName: string,
+  atIso?: string,
 ): JournalEntryDto {
   const accSideForDiff =
     acc.kind === 'liability'
@@ -1335,7 +1405,7 @@ function createEquityAdjustmentEntry(
         ? 'debit'
         : 'credit';
   const counterSideForDiff = accSideForDiff === 'debit' ? 'credit' : 'debit';
-  const nowIso = new Date().toISOString();
+  const nowIso = atIso ?? nextMonotonicNowIso();
   const entryId = nextUuid();
   const eq = getSystemAccount(vault, 'equity', SYSTEM_EQUITY_NAME);
   return {

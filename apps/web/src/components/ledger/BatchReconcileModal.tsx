@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Scale, X } from 'lucide-react';
+import { CheckCircle2, Scale, ShieldCheck, X } from 'lucide-react';
 import { formatHkd, parseHkdStringToCents, type AccountDto } from '@ledgerflow/shared';
 import { api } from '../../lib/api';
 import { triggerHaptic } from '../../lib/native';
@@ -70,7 +70,7 @@ export function BatchReconcileModal({
   const validChanges = changes.filter((c) => !c.invalid);
 
   async function handleSubmit() {
-    if (submitting || hasInvalid || validChanges.length === 0) return;
+    if (submitting || hasInvalid || accounts.length === 0) return;
     setSubmitting(true);
     setError(null);
     let done = 0;
@@ -83,8 +83,9 @@ export function BatchReconcileModal({
         });
         done += 1;
       }
+      await api.lockCurrentBalancesAsAnchor(accounts.map((a) => a.id));
       triggerHaptic('success');
-      onSuccess(done);
+      onSuccess(validChanges.length > 0 ? done : accounts.length);
       onClose();
     } catch (err) {
       setError(
@@ -129,6 +130,12 @@ export function BatchReconcileModal({
       </div>
 
       <div className="flex-1 space-y-2 overflow-y-auto px-4 py-3">
+        <div className="flex items-start gap-2 rounded-2xl bg-[#34C759]/10 px-3 py-2 text-[11px] leading-relaxed text-[#248A3D] dark:bg-[#30D158]/16 dark:text-[#30D158]">
+          <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>
+            對數後會同步鎖定各戶口為「現時餘額基準」：日後補錄更早之前的月結單或舊收據，只會補齊明細，不會影響現時餘額。
+          </span>
+        </div>
         {accounts.length === 0 ? (
           <p className="py-6 text-center text-xs text-[#8E8E93]">暫無活躍帳戶可供對數。</p>
         ) : (
@@ -196,17 +203,17 @@ export function BatchReconcileModal({
       <div className="shrink-0 border-t border-black/[0.06] bg-white/90 px-4 py-3 safe-bottom dark:border-white/[0.08] dark:bg-[#1C1C1E]/95">
         <button
           type="button"
-          disabled={submitting || hasInvalid || validChanges.length === 0}
+          disabled={submitting || hasInvalid || accounts.length === 0}
           onClick={() => void handleSubmit()}
           className="lf-accent-cta flex h-11 w-full items-center justify-center gap-1.5 rounded-2xl text-[14px] font-bold transition active:scale-[0.98] disabled:opacity-45"
         >
           <CheckCircle2 className="h-4.5 w-4.5" />
           <span>
             {submitting
-              ? '正在批次校準...'
+              ? '正在鎖定與校準...'
               : validChanges.length > 0
-                ? `一鍵校準 ${validChanges.length} 個戶口`
-                : '修改任何戶口餘額即可一鍵對數'}
+                ? `一鍵校準 ${validChanges.length} 個戶口並鎖定基準`
+                : '鎖定現時餘額基準（補舊單不改餘額）'}
           </span>
         </button>
       </div>

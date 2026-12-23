@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, CreditCard, Sparkles, Wallet, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, CreditCard, ShieldCheck, Sparkles, Wallet, X } from 'lucide-react';
 import {
   centsToDecimalString,
   parseHkdStringToCents,
@@ -200,6 +200,10 @@ export function OnboardingModal({
         });
       }
 
+      if (effectiveAccounts.length > 0) {
+        await api.lockCurrentBalancesAsAnchor(effectiveAccounts.map((a) => a.id));
+      }
+
       try {
         window.localStorage.setItem(ONBOARDING_DONE_STORAGE_KEY, '1');
       } catch {
@@ -325,11 +329,17 @@ export function OnboardingModal({
           <div className="space-y-3 animate-fade-in">
             <div className="rounded-2xl bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:bg-[#2C2C2E]">
               <h3 className="text-[14px] font-bold text-[#1D1D1F] dark:text-white">
-                設定帳戶初始結餘 / 信用卡欠款
+                設定帳戶現時結餘 / 信用卡欠款
               </h3>
               <p className="mt-1 text-[12px] leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
-                核對各戶口現時實際餘額；信用卡請輸入目前未還欠款（正數）。未修改的帳戶不會產生校準分錄。
+                直接輸入各戶口此刻的實際餘額（信用卡輸入目前未還欠款正數）即可。
               </p>
+              <div className="mt-2.5 flex items-start gap-2 rounded-xl bg-[#34C759]/10 px-3 py-2 text-[11px] leading-relaxed text-[#248A3D] dark:bg-[#30D158]/16 dark:text-[#30D158]">
+                <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>
+                  完成後會自動鎖定為「現時餘額基準」：日後補匯入之前的月結單或舊收據，只會補齊交易與報表資料，不會扣減或改動現時餘額。
+                </span>
+              </div>
 
               <div className="mt-3 space-y-2.5">
                 {effectiveAccounts.map((acc) => {

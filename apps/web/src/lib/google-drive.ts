@@ -1261,6 +1261,10 @@ export function mergeDivergentVaults(
       ...(primary.cardRewardRules ?? {}),
     },
     assetMeta: { ...(secondary.assetMeta ?? {}), ...(primary.assetMeta ?? {}) },
+    balanceAnchors: {
+      ...(secondary.balanceAnchors ?? {}),
+      ...(primary.balanceAnchors ?? {}),
+    },
     installmentPlans: mergeById(
       primary.installmentPlans ?? [],
       secondary.installmentPlans ?? [],

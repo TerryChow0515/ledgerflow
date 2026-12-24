@@ -53,6 +53,10 @@ import type {
 } from '@ledgerflow/shared';
 import { askByokAiAssistant, parseReceiptWithByokAi } from './byok-ai';
 import {
+  localApplyFpsPassThroughUpgrades,
+  type FpsPassThroughUpgradeInput,
+} from './fps-passthrough';
+import {
   deleteReceiptFromGoogleDrive,
   downloadReceiptFromGoogleDrive,
   syncWithGoogleDrive,
@@ -424,9 +428,18 @@ export const api = {
     return runLocal(() => localCommitCsvImport(payload, options));
   },
 
-  // --- BYOK AI (Google Gemini / OpenRouter / 自訂 OpenAI 相容端點) ---
-  parseReceiptOcr(receiptKey: string): Promise<ReceiptOcrDraftDto> {
-    return runLocal(() => parseReceiptWithByokAi(receiptKey));
+  // --- BYOK AI + v8.0 純本機離線 OCR（無 Key 亦可直接讀單） ---
+  parseReceiptOcr(
+    receiptKey: string,
+    options?: { preferLocal?: boolean; onProgress?: (msg: string) => void },
+  ): Promise<ReceiptOcrDraftDto> {
+    return runLocal(() => parseReceiptWithByokAi(receiptKey, options));
+  },
+
+  applyFpsPassThroughUpgrades(
+    upgrades: FpsPassThroughUpgradeInput[],
+  ): Promise<{ upgradedCount: number; entries: JournalEntryDto[] }> {
+    return runLocal(() => localApplyFpsPassThroughUpgrades(upgrades));
   },
 
   askAiAssistant(payload: AiAssistantRequestInput): Promise<AiAssistantResponseDto> {

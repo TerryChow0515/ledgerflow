@@ -114,11 +114,28 @@ export default defineConfig(({ mode }) => {
               ],
             },
           ],
+          share_target: {
+            action: `${normalizedWebBase}?share-target=1`,
+            method: 'POST',
+            enctype: 'multipart/form-data',
+            params: {
+              title: 'title',
+              text: 'text',
+              url: 'url',
+              files: [
+                {
+                  name: 'files',
+                  accept: ['application/pdf', '.pdf', 'image/*', '.csv', 'text/csv'],
+                },
+              ],
+            },
+          },
         },
         includeManifestIcons: false,
         injectManifest: {
-          // v3.5 完整快取所有靜態資源、index.html 及 pdf.worker.min.mjs，確保斷網仍可離線解析 PDF 月結單
+          // v3.5 完整快取所有靜態資源、index.html 及 pdf.worker.min.mjs；v8.0 惰性載入 tesseract-core WASM 不佔首次預快取
           globPatterns: ['**/*.{js,mjs,css,html,svg,png,ico,woff2}'],
+          globIgnores: ['**/tesseract-core*'],
           maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         },
       }),

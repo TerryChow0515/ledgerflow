@@ -400,6 +400,8 @@ export interface ReceiptOcrBatchItemDto {
   suggestedExpenseAccountId: string;
   suggestedExpenseAccountName: string;
   isPaymentNotice?: boolean;
+  receiptKey?: string | null;
+  sourceLabel?: string | null;
   note?: string | null;
 }
 
@@ -417,6 +419,7 @@ export interface ReceiptOcrDraftDto {
   suggestedSplits: ReceiptOcrSplitItemDto[];
   batchItems?: ReceiptOcrBatchItemDto[];
   accountHint?: string | null;
+  ocrEngine?: 'byok_ai' | 'local_ocr';
   note: string | null;
   confidence: 'high' | 'medium' | 'low';
   warnings: string[];

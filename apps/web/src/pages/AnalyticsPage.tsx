@@ -25,6 +25,7 @@ import { EmergencyFireCard } from '../components/analytics/EmergencyFireCard';
 import { FxPortfolioSection } from '../components/analytics/FxPortfolioSection';
 import { FxSummarySection } from '../components/analytics/FxSummarySection';
 import { PdfExportCard } from '../components/analytics/PdfExportCard';
+import { NetWorthTrendCard } from '../components/analytics/NetWorthTrendCard';
 import { SavingsRateTrendCard } from '../components/analytics/SavingsRateTrendCard';
 
 const PurchasePlannerModal = lazy(() =>
@@ -233,16 +234,19 @@ export function AnalyticsPage({
       <div className="space-y-5">
         {segmentedSwitch}
         <div className="lf-card-rise">
+          <NetWorthTrendCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
+        </div>
+        <div className="lf-card-rise lf-stagger-1">
           <AnnualSummaryView
             hideAmounts={hideAmounts}
             onEditEntry={onEditEntry}
             refreshNonce={refreshNonce}
           />
         </div>
-        <div className="lf-card-rise lf-stagger-1">
+        <div className="lf-card-rise lf-stagger-2">
           <AnnualMilestonesCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
         </div>
-        <div className="lf-card-rise lf-stagger-2">
+        <div className="lf-card-rise lf-stagger-3">
           <SavingsRateTrendCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
         </div>
         {/* v4.4 + v7.3: 緊急備用金與 FIRE 受「儲蓄與大額規劃」模組控制 */}

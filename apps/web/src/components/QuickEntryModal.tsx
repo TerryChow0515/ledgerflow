@@ -46,6 +46,7 @@ import {
 } from '../lib/hk-card-rewards';
 import { rankCreditCardsByGracePeriod } from '../lib/card-grace-period';
 import { findPotentialDuplicateForDraft } from '../lib/duplicate-entries';
+import { findFpsPassThroughMatches } from '../lib/fps-passthrough';
 import { suggestFromMerchantHistory } from '../lib/merchant-history-suggest';
 import {
   BYOK_PROVIDER_PRESETS,
@@ -97,6 +98,8 @@ interface QuickEntryModalProps {
   initialDraft?: AiTransactionDraftItemDto | null;
   availableTags?: string[];
   autoTriggerReceipt?: boolean;
+  initialOcrFiles?: File[] | null;
+  onInitialOcrFilesConsumed?: () => void;
 }
 
 const LAST_ACCOUNT_STORAGE_KEY = 'ledgerflow-last-account-id';
@@ -158,6 +161,8 @@ export function QuickEntryModal({
   initialDraft = null,
   availableTags = [],
   autoTriggerReceipt = false,
+  initialOcrFiles = null,
+  onInitialOcrFilesConsumed,
 }: QuickEntryModalProps) {
   const [txKind, setTxKind] = useState<EntryTabKind>('expense');
   const [expr, setExpr] = useState('');
@@ -184,6 +189,7 @@ export function QuickEntryModal({
   const [receiptPreviewUrl, setReceiptPreviewUrl] = useState<string | null>(null);
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const [parsingOcr, setParsingOcr] = useState(false);
+  const [ocrProgressText, setOcrProgressText] = useState<string | null>(null);
   const [ocrDraft, setOcrDraft] = useState<ReceiptOcrDraftDto | null>(null);
   const appliedOcrBaselineRef = useRef<{
     rawMerchantName: string;
@@ -679,42 +685,141 @@ export function QuickEntryModal({
   async function runOcrForReceiptKey(targetKey: string) {
     setError(null);
     setParsingOcr(true);
+    setOcrProgressText('正在準備讀單...');
     try {
-      const draft = await api.parseReceiptOcr(targetKey);
+      const draft = await api.parseReceiptOcr(targetKey, {
+        onProgress: (msg) => setOcrProgressText(msg),
+      });
       setOcrDraft(draft);
       triggerHaptic('success');
-      showBriefToast('AI 讀單完成，請確認草稿內容');
+      showBriefToast(
+        draft.ocrEngine === 'local_ocr'
+          ? '本機離線讀單完成（免 Key），請確認草稿'
+          : 'AI 讀單完成，請確認草稿內容',
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'AI 讀單識別失敗，請手動輸入或重試');
+      setError(err instanceof Error ? err.message : '讀單識別失敗，請手動輸入或重試');
     } finally {
       setParsingOcr(false);
+      setOcrProgressText(null);
     }
   }
 
-  async function processSelectedOcrFile(file: File) {
+  async function processSelectedOcrFiles(files: File[]) {
+    if (files.length === 0) return;
     setError(null);
     setOcrDraft(null);
-    setUploadingReceipt(true);
+
+    if (files.length === 1) {
+      const file = files[0]!;
+      setUploadingReceipt(true);
+      try {
+        const compressed = await compressReceiptImage(file);
+        const res = await api.uploadReceipt(compressed);
+        setReceiptKey(res.receiptKey);
+        setReceiptPreviewUrl(URL.createObjectURL(compressed));
+        setUploadingReceipt(false);
+        await runOcrForReceiptKey(res.receiptKey);
+      } catch (err) {
+        setUploadingReceipt(false);
+        setError(err instanceof Error ? err.message : '上傳收據或讀單失敗');
+      }
+      return;
+    }
+
+    // v8.0: 多張收據／截圖一次過排隊壓縮、上傳與批次讀單
+    setParsingOcr(true);
     try {
-      const compressed = await compressReceiptImage(file);
-      const res = await api.uploadReceipt(compressed);
-      setReceiptKey(res.receiptKey);
-      setReceiptPreviewUrl(URL.createObjectURL(compressed));
-      setUploadingReceipt(false);
-      await runOcrForReceiptKey(res.receiptKey);
+      const mergedItems: ReceiptOcrBatchItemDto[] = [];
+      let firstReceiptKey = '';
+      let firstAccountHint: string | null = null;
+      let usedEngine: ReceiptOcrDraftDto['ocrEngine'] = 'local_ocr';
+
+      for (let i = 0; i < files.length; i++) {
+        const f = files[i]!;
+        setOcrProgressText(`正在處理第 ${i + 1} / ${files.length} 張收據圖片...`);
+        const compressed = await compressReceiptImage(f);
+        const uploaded = await api.uploadReceipt(compressed);
+        if (!firstReceiptKey) {
+          firstReceiptKey = uploaded.receiptKey;
+          setReceiptKey(uploaded.receiptKey);
+          setReceiptPreviewUrl(URL.createObjectURL(compressed));
+        }
+        const draft = await api.parseReceiptOcr(uploaded.receiptKey, {
+          onProgress: (msg) => setOcrProgressText(`(${i + 1}/${files.length}) ${msg}`),
+        });
+        if (draft.ocrEngine === 'byok_ai') usedEngine = 'byok_ai';
+        if (!firstAccountHint && draft.accountHint) firstAccountHint = draft.accountHint;
+
+        if (draft.batchItems && draft.batchItems.length >= 2) {
+          for (const b of draft.batchItems) {
+            mergedItems.push({
+              ...b,
+              receiptKey: b.receiptKey ?? uploaded.receiptKey,
+              sourceLabel: f.name,
+            });
+          }
+        } else {
+          mergedItems.push({
+            merchantName: draft.merchantName,
+            occurredAt: draft.occurredAt,
+            amountCents: draft.amountCents,
+            txKind: 'expense',
+            suggestedExpenseAccountId: draft.suggestedExpenseAccountId,
+            suggestedExpenseAccountName: draft.suggestedExpenseAccountName,
+            isPaymentNotice: false,
+            receiptKey: uploaded.receiptKey,
+            sourceLabel: f.name,
+            note: draft.note,
+          });
+        }
+      }
+
+      if (mergedItems.length > 0) {
+        const primary = mergedItems[0]!;
+        setOcrDraft({
+          receiptKey: firstReceiptKey,
+          receiptType: 'general',
+          merchantName: primary.merchantName,
+          occurredAt: primary.occurredAt,
+          originalCurrency: 'HKD',
+          originalAmountCents: primary.amountCents,
+          fxRate: 1,
+          amountCents: primary.amountCents,
+          suggestedExpenseAccountId: primary.suggestedExpenseAccountId,
+          suggestedExpenseAccountName: primary.suggestedExpenseAccountName,
+          suggestedSplits: [],
+          batchItems: mergedItems,
+          accountHint: firstAccountHint,
+          ocrEngine: usedEngine,
+          note: `一次過批次讀單共 ${files.length} 張圖片（${mergedItems.length} 筆交易）`,
+          confidence: 'high',
+          warnings: [],
+        });
+        triggerHaptic('success');
+        showBriefToast(`已完成 ${files.length} 張圖片批次讀單（共 ${mergedItems.length} 筆）`);
+      }
     } catch (err) {
+      setError(err instanceof Error ? err.message : '批次讀單失敗');
+    } finally {
       setUploadingReceipt(false);
-      setError(err instanceof Error ? err.message : '上傳收據或 AI 讀單失敗');
+      setParsingOcr(false);
+      setOcrProgressText(null);
     }
   }
+
+  useEffect(() => {
+    if (!open || !initialOcrFiles || initialOcrFiles.length === 0) return;
+    const imgs = initialOcrFiles.filter((f) => f.type.startsWith('image/'));
+    onInitialOcrFilesConsumed?.();
+    if (imgs.length > 0) {
+      void processSelectedOcrFiles(imgs);
+    }
+  }, [open, initialOcrFiles]);
 
   async function handleAiOcrButtonClick() {
     if (uploadingReceipt || parsingOcr) return;
     setError(null);
-    if (!readByokAiSettingsSync()) {
-      setShowInlineByokSetup(true);
-      return;
-    }
     setShowInlineByokSetup(false);
     if (receiptKey) {
       await runOcrForReceiptKey(receiptKey);
@@ -724,7 +829,7 @@ export function QuickEntryModal({
       try {
         const nativeFile = await captureReceiptNativeFile();
         if (nativeFile) {
-          await processSelectedOcrFile(nativeFile);
+          await processSelectedOcrFiles([nativeFile]);
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : '';
@@ -771,10 +876,10 @@ export function QuickEntryModal({
   }
 
   async function handleOcrFileSelected(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+    const files = e.target.files ? Array.from(e.target.files) : [];
     e.target.value = '';
-    if (!file) return;
-    await processSelectedOcrFile(file);
+    if (files.length === 0) return;
+    await processSelectedOcrFiles(files);
   }
 
   function handleApplyOcrDraft(draft: ReceiptOcrDraftDto, targetAccountId: string) {
@@ -847,24 +952,69 @@ export function QuickEntryModal({
     setSubmitting(true);
     try {
       const defaultExp = visibleExpenseAccounts[0]?.id ?? expenseAccounts[0]?.id ?? null;
-      await api.commitCsvImport(
-        {
-          accountId: targetAccountId,
-          rows: items.map((item) => ({
-            occurredAt: item.occurredAt || new Date().toISOString(),
-            merchantName: item.merchantName.trim() || '銀行截圖消費',
-            txKind: item.txKind,
-            amountCents: item.amountCents,
-            expenseAccountId:
-              item.txKind === 'expense' || item.txKind === 'refund'
-                ? (item.suggestedExpenseAccountId || defaultExp)
-                : null,
-            excludeFromBudget: false,
-            note: item.note ?? '銀行截圖 AI 批次讀單',
-          })),
-        },
-        { preserveCurrentBalance: preserveBalance },
+      const existingEntries = vaultSnapshot?.entries ?? (await loadVault()).entries;
+      const fpsMatches = findFpsPassThroughMatches(
+        existingEntries,
+        items.map((item, idx) => ({
+          id: String(idx),
+          occurredAt: item.occurredAt || new Date().toISOString(),
+          merchantName: item.merchantName.trim() || '收據消費',
+          amountCents: item.amountCents,
+          txKind: item.txKind,
+          expenseAccountId: item.suggestedExpenseAccountId || defaultExp,
+          receiptKey: item.receiptKey ?? null,
+        })),
       );
+
+      const toUpgrade: Array<{
+        targetEntryId: string;
+        merchantName: string;
+        expenseAccountId?: string | null;
+        receiptKey?: string | null;
+        noteSuffix?: string | null;
+      }> = [];
+      const toInsert: ReceiptOcrBatchItemDto[] = [];
+
+      items.forEach((item, idx) => {
+        const matchedFps = fpsMatches.upgradeTargetsByIncomingId.get(String(idx));
+        if (matchedFps && item.txKind === 'expense') {
+          toUpgrade.push({
+            targetEntryId: matchedFps.id,
+            merchantName: item.merchantName.trim() || '收據消費',
+            expenseAccountId: item.suggestedExpenseAccountId || defaultExp,
+            receiptKey: item.receiptKey ?? null,
+            noteSuffix: '批次收據穿透配對',
+          });
+        } else {
+          toInsert.push(item);
+        }
+      });
+
+      if (toUpgrade.length > 0) {
+        await api.applyFpsPassThroughUpgrades(toUpgrade);
+      }
+
+      if (toInsert.length > 0) {
+        await api.commitCsvImport(
+          {
+            accountId: targetAccountId,
+            rows: toInsert.map((item) => ({
+              occurredAt: item.occurredAt || new Date().toISOString(),
+              merchantName: item.merchantName.trim() || '銀行截圖消費',
+              txKind: item.txKind,
+              amountCents: item.amountCents,
+              expenseAccountId:
+                item.txKind === 'expense' || item.txKind === 'refund'
+                  ? (item.suggestedExpenseAccountId || defaultExp)
+                  : null,
+              receiptKey: item.receiptKey ?? null,
+              excludeFromBudget: false,
+              note: item.note ?? '批次讀單匯入',
+            })),
+          },
+          { preserveCurrentBalance: preserveBalance },
+        );
+      }
       for (const item of items) {
         try {
           await api.recordLearningFeedback({
@@ -890,6 +1040,35 @@ export function QuickEntryModal({
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : '批次入帳失敗');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleUpgradeExistingFpsFromOcr(
+    targetEntryId: string,
+    draft: ReceiptOcrDraftDto,
+  ) {
+    if (submitting) return;
+    setError(null);
+    setSubmitting(true);
+    try {
+      const defaultExp = visibleExpenseAccounts[0]?.id ?? expenseAccounts[0]?.id ?? null;
+      await api.applyFpsPassThroughUpgrades([
+        {
+          targetEntryId,
+          merchantName: draft.merchantName,
+          expenseAccountId: draft.suggestedExpenseAccountId || defaultExp,
+          receiptKey: draft.receiptKey || null,
+          noteSuffix: '收據穿透配對',
+        },
+      ]);
+      triggerHaptic('success');
+      onSuccess();
+      setOcrDraft(null);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '升級原銀行 FPS 紀錄失敗');
     } finally {
       setSubmitting(false);
     }
@@ -2046,12 +2225,13 @@ export function QuickEntryModal({
                 }`}
               >
                 <Sparkles className="h-3 w-3" />
-                {parsingOcr ? '讀單中...' : 'AI 讀單'}
+                {parsingOcr ? '讀單中...' : '讀單'}
               </button>
               <input
                 ref={ocrFileInputRef}
                 type="file"
                 accept="image/*"
+                multiple
                 className="hidden"
                 onChange={(e) => void handleOcrFileSelected(e)}
               />
@@ -2259,6 +2439,12 @@ export function QuickEntryModal({
             </div>
           )}
 
+          {parsingOcr && ocrProgressText && (
+            <div className="rounded-xl bg-[#007AFF]/10 px-3 py-2 text-[11px] font-semibold text-[#007AFF] animate-pulse dark:bg-[#0A84FF]/18 dark:text-[#64D2FF]">
+              🔎 {ocrProgressText}
+            </div>
+          )}
+
           {ocrDraft && (
             <ReceiptOcrPreview
               draft={ocrDraft}
@@ -2274,6 +2460,10 @@ export function QuickEntryModal({
               onConfirmBatchPost={(items, accId, preserveBal) =>
                 void handleConfirmOcrBatchPost(items, accId, preserveBal)
               }
+              onUpgradeExistingFps={(entryId, d) =>
+                void handleUpgradeExistingFpsFromOcr(entryId, d)
+              }
+              onOpenAiKeySetup={() => setShowInlineByokSetup(true)}
               onDismiss={() => setOcrDraft(null)}
             />
           )}

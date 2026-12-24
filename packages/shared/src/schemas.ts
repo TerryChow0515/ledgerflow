@@ -521,6 +521,7 @@ export const csvImportCommitRowSchema = z
     amountCents: positiveIntCentsSchema,
     expenseAccountId: z.string().uuid().nullable().optional(),
     counterAccountId: z.string().uuid().nullable().optional(),
+    receiptKey: receiptKeySchema.nullable().optional(),
     excludeFromBudget: z.boolean().optional().default(false),
     note: z.string().trim().max(240).nullable().optional(),
   })

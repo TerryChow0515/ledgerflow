@@ -13,7 +13,98 @@ cleanupOutdatedCaches();
 // v3.0 零後端 Local-First：完整快取所有靜態資源與 index.html，地鐵斷網冷啟動亦可 0ms 秒開
 precacheAndRoute(self.__WB_MANIFEST);
 
+const SHARE_IDB_NAME = 'ledgerflow-share-inbox-v1';
+const SHARE_STORE = 'items';
+
+function saveSharedPayloadInSw(payload: {
+  id: string;
+  createdAtMs: number;
+  text: string;
+  files: Array<{ name: string; type: string; blob: Blob }>;
+}): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const req = self.indexedDB.open(SHARE_IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(SHARE_STORE)) {
+        db.createObjectStore(SHARE_STORE, { keyPath: 'id' });
+      }
+    };
+    req.onsuccess = () => {
+      const db = req.result;
+      const tx = db.transaction(SHARE_STORE, 'readwrite');
+      tx.objectStore(SHARE_STORE).put(payload);
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        reject(tx.error);
+      };
+    };
+    req.onerror = () => reject(req.error);
+  });
+}
+
 self.addEventListener('fetch', (event) => {
+  // v8.0 PWA Web Share Target：接收手機系統「分享 → 智帳通」傳入的 PDF 月結單／收據截圖／CSV，純本機寫入 IndexedDB 後導向主畫面
+  if (event.request.method === 'POST' && typeof event.request.url === 'string') {
+    let isShareTarget = false;
+    try {
+      const reqUrl = new URL(event.request.url, self.registration?.scope || 'https://localhost/');
+      isShareTarget = reqUrl.searchParams.get('share-target') === '1';
+    } catch {
+      isShareTarget = false;
+    }
+    if (isShareTarget) {
+      event.respondWith(
+        (async () => {
+          try {
+            const formData = await event.request.formData();
+            const rawFiles = formData.getAll('files');
+            const files: Array<{ name: string; type: string; blob: Blob }> = [];
+            for (const entry of rawFiles) {
+              if (entry instanceof Blob) {
+                const fileName =
+                  'name' in entry && typeof entry.name === 'string' ? entry.name : 'shared-file';
+                files.push({
+                  name: fileName,
+                  type: entry.type || 'application/octet-stream',
+                  blob: entry,
+                });
+              }
+            }
+            const title = String(formData.get('title') ?? '').trim();
+            const text = String(formData.get('text') ?? '').trim();
+            const sharedUrl = String(formData.get('url') ?? '').trim();
+            const combinedText = [title, text, sharedUrl].filter(Boolean).join(' ');
+
+            if (files.length > 0 || combinedText) {
+              await saveSharedPayloadInSw({
+                id: `share_${Date.now()}`,
+                createdAtMs: Date.now(),
+                text: combinedText,
+                files,
+              });
+              const clients = await self.clients.matchAll({
+                type: 'window',
+                includeUncontrolled: true,
+              });
+              for (const client of clients) {
+                client.postMessage({ type: 'LEDGERFLOW_SHARED_FILES_READY' });
+              }
+            }
+          } catch {
+            // ignore malformed share payload
+          }
+          return Response.redirect(new URL('?shared=1', self.registration.scope).href, 303);
+        })(),
+      );
+      return;
+    }
+  }
+
   if (event.request.mode === 'navigate') {
     event.respondWith(
       (async () => {

@@ -17,6 +17,7 @@ import {
   RefreshCw,
   Settings,
   Sparkles,
+  Upload,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -56,6 +57,10 @@ import {
   dismissPwaUpdateBanner,
   subscribePwaUpdate,
 } from './lib/pwa-update';
+import {
+  classifyIncomingFiles,
+  consumePendingSharedFiles,
+} from './lib/share-target-inbox';
 import { resolveShortcutAutoEntryUrl } from './lib/shortcut-auto-entry';
 import {
   applyAccentTheme,
@@ -149,6 +154,10 @@ export function App() {
   const [csvImportOpen, setCsvImportOpen] = useState(false);
   const [pdfImportOpen, setPdfImportOpen] = useState(false);
   const [gmailImportOpen, setGmailImportOpen] = useState(false);
+  const [sharedPdfFiles, setSharedPdfFiles] = useState<File[] | null>(null);
+  const [sharedCsvFile, setSharedCsvFile] = useState<File | null>(null);
+  const [sharedOcrFiles, setSharedOcrFiles] = useState<File[] | null>(null);
+  const [windowDragActive, setWindowDragActive] = useState(false);
   const [scanMenuOpen, setScanMenuOpen] = useState(false);
   const [reconcileTarget, setReconcileTarget] = useState<AccountDto | null>(null);
   const [editTarget, setEditTarget] = useState<JournalEntryDto | null>(null);
@@ -242,6 +251,57 @@ export function App() {
   const pullHapticFiredRef = useRef<boolean>(false);
 
   useEffect(() => subscribePwaUpdate(setPwaUpdateReady), []);
+
+  const routeIncomingFiles = useCallback((files: FileList | File[]) => {
+    const { pdfFiles, csvFile, imageFiles } = classifyIncomingFiles(files);
+    if (pdfFiles.length > 0) {
+      setSharedPdfFiles(pdfFiles);
+      setPdfImportOpen(true);
+      return true;
+    }
+    if (csvFile) {
+      setSharedCsvFile(csvFile);
+      setCsvImportOpen(true);
+      return true;
+    }
+    if (imageFiles.length > 0) {
+      setSharedOcrFiles(imageFiles);
+      setQuickAutoReceipt(false);
+      setQuickDraft(null);
+      setQuickModalOpen(true);
+      return true;
+    }
+    return false;
+  }, []);
+
+  // v8.0: 接收手機系統「分享 → 智帳通」（Web Share Target）傳入的檔案
+  useEffect(() => {
+    if (!bootReady || isAppLocked) return;
+
+    const drainShareInbox = async () => {
+      const shared = await consumePendingSharedFiles();
+      if (shared && shared.files.length > 0) {
+        routeIncomingFiles(shared.files);
+      }
+      if (typeof window !== 'undefined' && window.location.search.includes('shared=1')) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('shared');
+        window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      }
+    };
+
+    void drainShareInbox();
+
+    const onSwMessage = (ev: MessageEvent) => {
+      if (ev.data?.type === 'LEDGERFLOW_SHARED_FILES_READY') {
+        void drainShareInbox();
+      }
+    };
+    navigator.serviceWorker?.addEventListener?.('message', onSwMessage);
+    return () => {
+      navigator.serviceWorker?.removeEventListener?.('message', onSwMessage);
+    };
+  }, [bootReady, isAppLocked, routeIncomingFiles]);
 
   const backgroundedAtRef = useRef<number | null>(null);
   const settingsStaleRef = useRef(true);
@@ -868,7 +928,46 @@ export function App() {
   }
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col bg-[#F2F2F7] text-[#1D1D1F] dark:bg-black dark:text-white">
+    <div
+      className="mx-auto flex min-h-dvh w-full max-w-md flex-col bg-[#F2F2F7] text-[#1D1D1F] dark:bg-black dark:text-white"
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types?.includes('Files')) {
+          e.preventDefault();
+          if (!pdfImportOpen && !csvImportOpen && !quickModalOpen) {
+            setWindowDragActive(true);
+          }
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) {
+          setWindowDragActive(false);
+        }
+      }}
+      onDrop={(e) => {
+        setWindowDragActive(false);
+        if (pdfImportOpen || csvImportOpen || quickModalOpen) return;
+        if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+          e.preventDefault();
+          routeIncomingFiles(e.dataTransfer.files);
+        }
+      }}
+    >
+      {windowDragActive && (
+        <div
+          onDragLeave={() => setWindowDragActive(false)}
+          className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-6 backdrop-blur-xs animate-fade-in"
+        >
+          <div className="flex max-w-xs flex-col items-center gap-2 rounded-3xl border-2 border-dashed border-[#007AFF] bg-white/95 px-6 py-7 text-center shadow-2xl dark:border-[#0A84FF] dark:bg-[#1C1C1E]/95">
+            <Upload className="h-8 w-8 text-[#007AFF] dark:text-[#0A84FF]" />
+            <p className="text-[15px] font-bold text-[#1D1D1F] dark:text-white">
+              放開即自動匯入帳本
+            </p>
+            <p className="text-[11.5px] text-[#6E6E73] dark:text-[#AEAEB2]">
+              支援多份 PDF 月結單、CSV 帳單或多張收據／截圖相片
+            </p>
+          </div>
+        </div>
+      )}
       {/* iOS 毛玻璃頂部工具列 */}
       <header className="ios-vibrancy sticky top-0 z-30 px-4 pb-2 safe-top">
         <div className="flex items-center justify-between gap-2">
@@ -1506,10 +1605,13 @@ export function App() {
             open={quickModalOpen}
             initialDraft={quickDraft}
             autoTriggerReceipt={quickAutoReceipt}
+            initialOcrFiles={sharedOcrFiles}
+            onInitialOcrFilesConsumed={() => setSharedOcrFiles(null)}
             onClose={() => {
               setQuickModalOpen(false);
               setQuickAutoReceipt(false);
               setQuickDraft(null);
+              setSharedOcrFiles(null);
             }}
             onSuccess={() => void refreshCore('transactions')}
             onCreated={(entry) =>
@@ -1571,7 +1673,12 @@ export function App() {
         {csvImportOpen && (
           <CsvImportModal
             open={csvImportOpen}
-            onClose={() => setCsvImportOpen(false)}
+            initialFile={sharedCsvFile}
+            onInitialFileConsumed={() => setSharedCsvFile(null)}
+            onClose={() => {
+              setCsvImportOpen(false);
+              setSharedCsvFile(null);
+            }}
             onSuccess={() => void refreshCore('transactions')}
             assetAccounts={ledger?.assetAccounts ?? []}
             liabilityAccounts={ledger?.liabilityAccounts ?? []}
@@ -1582,7 +1689,12 @@ export function App() {
         {pdfImportOpen && (
           <PdfImportModal
             open={pdfImportOpen}
-            onClose={() => setPdfImportOpen(false)}
+            initialFiles={sharedPdfFiles}
+            onInitialFilesConsumed={() => setSharedPdfFiles(null)}
+            onClose={() => {
+              setPdfImportOpen(false);
+              setSharedPdfFiles(null);
+            }}
             onSuccess={() => void refreshCore('transactions')}
             assetAccounts={ledger?.assetAccounts ?? []}
             liabilityAccounts={ledger?.liabilityAccounts ?? []}

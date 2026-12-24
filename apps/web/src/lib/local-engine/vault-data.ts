@@ -521,6 +521,7 @@ export async function localCommitCsvImport(
           accountId: data.accountId,
           counterAccountId,
           expenseAccountId,
+          receiptKey: r.receiptKey ?? undefined,
           excludeFromBudget: r.excludeFromBudget ?? false,
           occurredAt: r.occurredAt,
           note: r.note ?? 'CSV 批次匯入',

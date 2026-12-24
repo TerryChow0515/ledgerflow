@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarDays, ChevronRight, CopyCheck, CreditCard, List, Scale, Users, Wallet } from 'lucide-react';
+import { CalendarDays, ChevronRight, CopyCheck, CreditCard, Image as ImageIcon, List, Scale, Users, Wallet } from 'lucide-react';
 import {
   formatHkd,
   getHkDateKey,
@@ -18,6 +18,7 @@ import { LedgerDialogs, type BatchActionDialog } from '../components/ledger/Ledg
 import { LedgerEntryList } from '../components/ledger/LedgerEntryList';
 import { LedgerFilterBar } from '../components/ledger/LedgerFilterBar';
 import { LedgerHeatmap } from '../components/ledger/LedgerHeatmap';
+import { ReceiptGalleryView } from '../components/ledger/ReceiptGalleryView';
 import { api, type FetchLedgerParams, type RefreshScope } from '../lib/api';
 import { computeMerchantInsight } from '../lib/cashflow-guard';
 import { findSamePaymentDuplicateGroups } from '../lib/duplicate-entries';
@@ -91,7 +92,7 @@ export function LedgerPage({
   onChanged,
 }: LedgerPageProps) {
   const [featureModules] = useFeatureModules();
-  const [viewMode, setViewMode] = useState<'list' | 'accounts' | 'heatmap'>('list');
+  const [viewMode, setViewMode] = useState<'list' | 'accounts' | 'heatmap' | 'gallery'>('list');
   const [batchReconcileOpen, setBatchReconcileOpen] = useState(false);
   const [mergingDupAccounts, setMergingDupAccounts] = useState(false);
   const [showAaHistory, setShowAaHistory] = useState(false);
@@ -584,15 +585,15 @@ export function LedgerPage({
         </div>
       )}
 
-      {/* iOS Segmented Control：流水 ｜ 帳戶 ｜ 日曆 */}
-      <div className="ios-segmented grid grid-cols-3">
+      {/* iOS Segmented Control：流水 ｜ 帳戶 ｜ 日曆 ｜ 相簿 */}
+      <div className="ios-segmented grid grid-cols-4">
         <button
           type="button"
           onClick={() => {
             setViewMode('list');
             setSelectedDateKey(null);
           }}
-          className={`inline-flex items-center justify-center gap-1.5 py-1.5 text-[12px] font-semibold transition ${
+          className={`inline-flex items-center justify-center gap-1 py-1.5 text-[11.5px] font-semibold transition ${
             viewMode === 'list'
               ? 'ios-segmented-item-active'
               : 'text-[#6E6E73] dark:text-[#98989D]'
@@ -609,7 +610,7 @@ export function LedgerPage({
             setBatchMode(false);
             setSelectedIds([]);
           }}
-          className={`inline-flex items-center justify-center gap-1.5 py-1.5 text-[12px] font-semibold transition ${
+          className={`inline-flex items-center justify-center gap-1 py-1.5 text-[11.5px] font-semibold transition ${
             viewMode === 'accounts'
               ? 'ios-segmented-item-active'
               : 'text-[#6E6E73] dark:text-[#98989D]'
@@ -628,7 +629,7 @@ export function LedgerPage({
             setBatchMode(false);
             setSelectedIds([]);
           }}
-          className={`inline-flex items-center justify-center gap-1.5 py-1.5 text-[12px] font-semibold transition ${
+          className={`inline-flex items-center justify-center gap-1 py-1.5 text-[11.5px] font-semibold transition ${
             viewMode === 'heatmap'
               ? 'ios-segmented-item-active'
               : 'text-[#6E6E73] dark:text-[#98989D]'
@@ -636,6 +637,23 @@ export function LedgerPage({
         >
           <CalendarDays className="h-3.5 w-3.5" />
           日曆
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setViewMode('gallery');
+            setSelectedDateKey(null);
+            setBatchMode(false);
+            setSelectedIds([]);
+          }}
+          className={`inline-flex items-center justify-center gap-1 py-1.5 text-[11.5px] font-semibold transition ${
+            viewMode === 'gallery'
+              ? 'ios-segmented-item-active'
+              : 'text-[#6E6E73] dark:text-[#98989D]'
+          }`}
+        >
+          <ImageIcon className="h-3.5 w-3.5" />
+          相簿
         </button>
       </div>
 
@@ -1006,7 +1024,11 @@ export function LedgerPage({
           );
         })()}
 
-      {viewMode !== 'accounts' && duplicateGroups.length > 0 && (
+      {viewMode === 'gallery' && (
+        <ReceiptGalleryView hideAmounts={hideAmounts} onEditEntry={onEditEntry} />
+      )}
+
+      {(viewMode === 'list' || viewMode === 'heatmap') && duplicateGroups.length > 0 && (
         <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-[#FF9500]/28 bg-[#FF9500]/10 px-3.5 py-2.5 dark:border-[#FF9F0A]/28 dark:bg-[#FF9F0A]/14">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FF9500]/18 text-[#C93400] dark:bg-[#FF9F0A]/22 dark:text-[#FF9F0A]">
@@ -1033,7 +1055,7 @@ export function LedgerPage({
         </div>
       )}
 
-      {viewMode !== 'accounts' && (
+      {(viewMode === 'list' || viewMode === 'heatmap') && (
         <LedgerEntryList
           viewMode={viewMode}
           selectedDateKey={selectedDateKey}

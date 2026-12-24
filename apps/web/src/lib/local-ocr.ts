@@ -1,0 +1,619 @@
+import {
+  cleanBankMerchantPrefix,
+  getDaysInMonth,
+  getHkDateParts,
+  normalizeMerchantName,
+  parseHkdStringToCents,
+  type AccountDto,
+  type LocalLearningMemoryDto,
+  type MerchantRuleDto,
+  type ReceiptOcrBatchItemDto,
+  type ReceiptOcrDraftDto,
+} from '@ledgerflow/shared';
+import { lookupLearningSuggestion } from './learning-memory';
+import { getLocalReceipt, loadVault, SYSTEM_UNCAT_NAME } from './local-engine/vault-store';
+import { parseHkBankStatementLines } from './pdf-statement';
+
+const HK_WALLET_ACCOUNT_HINTS: Array<{ re: RegExp; label: string }> = [
+  { re: /\bpayme\b/i, label: 'PayMe' },
+  { re: /\balipay(?:\s*hk)?\b|支付寶/i, label: 'AlipayHK' },
+  { re: /wechat\s*pay(?:\s*hk)?|微信支付/i, label: 'WeChat Pay HK' },
+  { re: /\boctopus\b|八達通/i, label: '八達通' },
+  { re: /\bkeeta\b/i, label: 'Keeta' },
+  { re: /\bbochk\b|\bboc\b|中銀|bank\s+of\s+china|chill\s+platinum/i, label: '中銀香港 BOC' },
+  { re: /\bhsbc\b|滙豐|匯豐|\bred\s+card\b/i, label: 'HSBC 滙豐' },
+  { re: /hang\s*seng|恒生|恆生|\bmmpower\b/i, label: '恒生銀行' },
+  { re: /\bmox\b/i, label: 'Mox Bank' },
+  { re: /\bza\s*bank\b|\bza\s*card\b|眾安/i, label: 'ZA Bank' },
+  { re: /\bciti(?:bank)?\b|花旗/i, label: 'Citi 花旗' },
+  { re: /standard\s*chartered|渣打/i, label: '渣打銀行' },
+  { re: /\bdbs\b|星展/i, label: 'DBS 星展' },
+  { re: /轉數快|\bfps\b/i, label: 'FPS 轉數快' },
+];
+
+const PAYMENT_NOTICE_RE =
+  /payment\s*[-–]?\s*thank\s*you|autopay\s+payment|online\s+bill\s+payment|pps\s+payment|繳付卡數|自動轉帳還款|多謝付款|繳款多謝/i;
+
+const RECEIPT_NOISE_HEADER_RE =
+  /^(?:交易紀錄|信用卡交易紀錄|最近交易紀錄|最新一期月結單|付款成功|支付成功|交易成功|交易詳情|訂單詳情|電子收據|收據|發票|tax\s*invoice|receipt|payment\s*successful|transaction\s*details|order\s*summary|back|返回|完成|done|\d{1,2}:\d{2})$/i;
+
+const TOTAL_KEYWORD_RE =
+  /(?:實付|實際支付|應付金額|應付|總計|合計|總額|結帳金額|付款金額|消費金額|total\s*amount|grand\s*total|amount\s*paid|net\s*total|\btotal\b|\bpaid\b)/i;
+
+const IGNORE_AMOUNT_LINE_RE =
+  /(?:找贖|找零|change|現金\s*cash|tendered|可用餘額|帳戶餘額|錢包餘額|available\s*balance|credit\s*limit|信用額度|最低還款|minimum\s*payment|優惠|折扣|discount|積分|points|單號|order\s*no|invoice\s*no|tel\b|電話)/i;
+
+const LOCAL_HK_CATEGORY_HINTS: Array<{ re: RegExp; tokens: string[]; receiptType?: ReceiptOcrDraftDto['receiptType'] }> = [
+  {
+    re: /tamjai|譚仔|mcdonald|麥當勞|starbucks|星巴克|pacific\s*coffee|fairwood|大快活|cafe\s*de\s*coral|大家樂|美心|deliveroo|foodpanda|keeta|sushiro|壽司郎|genki|元気|元氣|tsui\s*wah|翠華|kfc|pizza|吉野家|restaurant|cafe|bakery|茶餐廳|冰室|燒味|燒鵝|米線|拉麵|火鍋|點心|食/i,
+    tokens: ['餐飲', '飲食', '食'],
+    receiptType: 'restaurant',
+  },
+  {
+    re: /parknshop|百佳|wellcome|惠康|7-eleven|7-11|circle\s*k|donki|驚安|watsons|屈臣氏|mannings|萬寧|hktvmall|aeon|一田|yata|market\s*place|超市|超級市場/i,
+    tokens: ['日常', '雜費', '超市', '購物'],
+    receiptType: 'supermarket',
+  },
+  {
+    re: /\bmtr\b|港鐵|kmb|九巴|citybus|城巴|uber|taxi|的士|octopus|八達通|ferry|cathay|國泰|hk\s*express|airport|shell|esso|parking|停車場|隧道/i,
+    tokens: ['交通', '出行'],
+  },
+  {
+    re: /clp|中電|hkelectric|港燈|towngas|煤氣|hkbn|香港寬頻|netvigator|csl|smartone|3hk|china\s*mobile|netflix|spotify|disney|apple\.com\/bill|icloud|chatgpt|openai/i,
+    tokens: ['固定', '訂閱', '水電', '娛樂'],
+  },
+  {
+    re: /clinic|診所|hospital|醫院|dental|牙醫|pharmacy|藥房|medical|醫療/i,
+    tokens: ['醫療', '保健'],
+  },
+];
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+function buildValidHkIso(year: number, month: number, day: number, time = '12:00:00'): string | null {
+  if (year < 2000 || year > 2100 || month < 1 || month > 12 || day < 1) return null;
+  if (day > getDaysInMonth(year, month)) return null;
+  return `${year}-${pad2(month)}-${pad2(day)}T${time}+08:00`;
+}
+
+function parseDateFromTextLine(text: string, defaultYear: number): string | null {
+  const timeMatch = /\b([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?\b/.exec(text);
+  const timePart = timeMatch
+    ? `${pad2(Number(timeMatch[1]))}:${timeMatch[2]}:${timeMatch[3] ?? '00'}`
+    : '12:00:00';
+
+  // 1. YYYY/MM/DD or YYYY-MM-DD or YYYY.MM.DD or YYYY年M月D日
+  const ymd =
+    /(20\d{2})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})\s*日?/.exec(text);
+  if (ymd) {
+    return buildValidHkIso(Number(ymd[1]), Number(ymd[2]), Number(ymd[3]), timePart);
+  }
+
+  // 2. DD/MM/YYYY or DD-MM-YYYY (HK format)
+  const dmy = /\b(\d{1,2})[/-](\d{1,2})[/-](20\d{2})\b/.exec(text);
+  if (dmy) {
+    const a = Number(dmy[1]);
+    const b = Number(dmy[2]);
+    const y = Number(dmy[3]);
+    const day = a > 12 ? a : b > 12 ? b : a;
+    const month = a > 12 ? b : b > 12 ? a : b;
+    return buildValidHkIso(y, month, day, timePart);
+  }
+
+  // 3. DD MMM [YYYY]
+  const monthNames: Record<string, number> = {
+    JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6,
+    JUL: 7, AUG: 8, SEP: 9, SEPT: 9, OCT: 10, NOV: 11, DEC: 12,
+  };
+  const dMon = /\b(\d{1,2})\s+(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)[A-Z]*(?:\s+(20\d{2}))?\b/i.exec(text);
+  if (dMon) {
+    const m = monthNames[dMon[2]!.toUpperCase()];
+    if (m) {
+      return buildValidHkIso(dMon[3] ? Number(dMon[3]) : defaultYear, m, Number(dMon[1]), timePart);
+    }
+  }
+
+  // 4. M月D日 (current year)
+  const mdCn = /(\d{1,2})\s*月\s*(\d{1,2})\s*日/.exec(text);
+  if (mdCn) {
+    return buildValidHkIso(defaultYear, Number(mdCn[1]), Number(mdCn[2]), timePart);
+  }
+
+  return null;
+}
+
+function resolveCategoryForMerchant(
+  merchantName: string,
+  categories: Array<{ id: string; name: string }>,
+  merchantRules: MerchantRuleDto[],
+  learningMemory?: LocalLearningMemoryDto | null,
+): {
+  categoryId: string;
+  categoryName: string;
+  canonicalMerchant?: string;
+  receiptType: ReceiptOcrDraftDto['receiptType'];
+} {
+  const defaultCat =
+    categories.find((c) => c.name !== SYSTEM_UNCAT_NAME) ?? categories[0] ?? { id: '', name: SYSTEM_UNCAT_NAME };
+  const validCatIds = new Set(categories.map((c) => c.id));
+
+  let detectedType: ReceiptOcrDraftDto['receiptType'] = 'general';
+  for (const h of LOCAL_HK_CATEGORY_HINTS) {
+    if (h.re.test(merchantName) && h.receiptType) {
+      detectedType = h.receiptType;
+      break;
+    }
+  }
+
+  if (learningMemory) {
+    const learned = lookupLearningSuggestion(learningMemory, merchantName, 'expense', validCatIds);
+    if (learned?.expenseAccountId) {
+      const hit = categories.find((c) => c.id === learned.expenseAccountId);
+      if (hit) {
+        return {
+          categoryId: hit.id,
+          categoryName: hit.name,
+          canonicalMerchant: learned.canonicalMerchantName ?? undefined,
+          receiptType: detectedType,
+        };
+      }
+    }
+  }
+
+  const normMerch = normalizeMerchantName(merchantName);
+  const ruleHit = merchantRules
+    .filter((r) => r.isActive)
+    .sort((a, b) => a.priority - b.priority)
+    .find((r) => normMerch.includes(normalizeMerchantName(r.keyword)));
+  if (ruleHit) {
+    const hit = categories.find((c) => c.id === ruleHit.expenseAccountId);
+    if (hit) {
+      return {
+        categoryId: hit.id,
+        categoryName: hit.name,
+        receiptType: detectedType,
+      };
+    }
+  }
+
+  for (const hint of LOCAL_HK_CATEGORY_HINTS) {
+    if (!hint.re.test(merchantName)) continue;
+    for (const tok of hint.tokens) {
+      const hit = categories.find((c) => c.name.includes(tok));
+      if (hit) {
+        return {
+          categoryId: hit.id,
+          categoryName: hit.name,
+          receiptType: hint.receiptType ?? detectedType,
+        };
+      }
+    }
+  }
+
+  return {
+    categoryId: defaultCat.id,
+    categoryName: defaultCat.name,
+    receiptType: detectedType,
+  };
+}
+
+/**
+ * 解析香港銀行／信用卡手機 App 多行卡片式交易列表截圖（例如中銀 BOCHK `##商戶` + `記賬日期` + `交易日期` + `港元 126.65 [CR]`）。
+ */
+function parseMultiLineBankAppCards(
+  lines: string[],
+  defaultYear: number,
+  categories: Array<{ id: string; name: string }>,
+  merchantRules: MerchantRuleDto[],
+  learningMemory?: LocalLearningMemoryDto | null,
+  receiptKey?: string,
+): ReceiptOcrBatchItemDto[] {
+  const items: ReceiptOcrBatchItemDto[] = [];
+  const amountRe =
+    /(?:港元|HKD|HK\$|\$)\s*([+-]?\s*\d{1,3}(?:,\d{3})*\.\d{2}|[+-]?\s*\d+\.\d{2})\s*(CR)?/i;
+
+  let pendingMerchant: string | null = null;
+  let postingDateIso: string | null = null;
+  let txDateIso: string | null = null;
+  let pendingAmountCents: number | null = null;
+  let pendingIsCredit = false;
+
+  const flushCard = () => {
+    if (pendingMerchant && pendingAmountCents && pendingAmountCents > 0) {
+      const cleanName = cleanBankMerchantPrefix(pendingMerchant).trim();
+      if (cleanName) {
+        const isPaymentNotice = PAYMENT_NOTICE_RE.test(cleanName);
+        const txKind: 'expense' | 'income' | 'refund' =
+          isPaymentNotice || pendingIsCredit ? 'refund' : 'expense';
+        const cat = resolveCategoryForMerchant(cleanName, categories, merchantRules, learningMemory);
+        items.push({
+          merchantName: (cat.canonicalMerchant || cleanName).slice(0, 120),
+          occurredAt: txDateIso ?? postingDateIso ?? new Date().toISOString(),
+          amountCents: pendingAmountCents,
+          txKind,
+          suggestedExpenseAccountId: cat.categoryId,
+          suggestedExpenseAccountName: cat.categoryName,
+          isPaymentNotice,
+          receiptKey: receiptKey ?? null,
+          note: '本機離線截圖讀單',
+        });
+      }
+    }
+    pendingMerchant = null;
+    postingDateIso = null;
+    txDateIso = null;
+    pendingAmountCents = null;
+    pendingIsCredit = false;
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.replace(/\s+/g, ' ').trim();
+    if (!line) continue;
+
+    // 區段標題（如「最近交易紀錄(2)」、「最新一期月結單(17)」）先結算上一張卡
+    if (/^(?:最近交易紀錄|最新一期月結單|未入賬交易|已入賬交易)/.test(line)) {
+      flushCard();
+      continue;
+    }
+
+    const amtMatch = amountRe.exec(line);
+    const hasTxDateLabel = /交易日期|transaction\s*date/i.test(line);
+    const hasPostDateLabel = /記[賬帳]日期|posting\s*date/i.test(line);
+    const parsedDate = parseDateFromTextLine(line, defaultYear);
+
+    const isMerchantHeading =
+      /^##/.test(line) ||
+      PAYMENT_NOTICE_RE.test(line) ||
+      (!amtMatch &&
+        !hasTxDateLabel &&
+        !hasPostDateLabel &&
+        !parsedDate &&
+        !RECEIPT_NOISE_HEADER_RE.test(line) &&
+        !/^\(?\d{4}\*{3,}\d{3,4}\)?$/.test(line) &&
+        !/Mastercard|Visa|UnionPay|銀聯|信用卡/i.test(line) &&
+        /[A-Za-z\u4e00-\u9fff]{2,}/.test(line));
+
+    if (isMerchantHeading) {
+      if (pendingMerchant && (pendingAmountCents !== null || postingDateIso || txDateIso)) {
+        flushCard();
+      }
+      pendingMerchant = line;
+      continue;
+    }
+
+    if (hasTxDateLabel && parsedDate) {
+      txDateIso = parsedDate;
+    } else if (hasPostDateLabel && parsedDate) {
+      postingDateIso = parsedDate;
+    } else if (parsedDate && !txDateIso) {
+      txDateIso = parsedDate;
+    }
+
+    if (amtMatch) {
+      const rawNum = amtMatch[1]!.replace(/[\s,]/g, '');
+      const hasCr = Boolean(amtMatch[2]) || rawNum.startsWith('+');
+      try {
+        const cents = parseHkdStringToCents(rawNum.replace(/^[+-]/, ''));
+        if (cents > 0 && cents <= 100_000_000) {
+          // 若同行既有商戶又有金額（例如單行截圖）
+          if (!pendingMerchant) {
+            const prefixText = line.slice(0, amtMatch.index).replace(/\d{4}[/-]\d{1,2}[/-]\d{1,2}/g, '').trim();
+            if (prefixText.length >= 2) {
+              pendingMerchant = prefixText;
+            }
+          }
+          pendingAmountCents = cents;
+          pendingIsCredit = hasCr;
+        }
+      } catch {
+        // ignore invalid number
+      }
+    }
+  }
+  flushCard();
+  return items;
+}
+
+/**
+ * 100% 純本機解析 OCR 文字（支援香港餐廳／超市紙本收據、Keeta／AlipayHK／PayMe 付款畫面及中銀／滙豐等多筆交易截圖）。
+ */
+export function parseHkReceiptOrScreenshotOcrText(
+  rawText: string,
+  options: {
+    receiptKey: string;
+    categories: Array<{ id: string; name: string }>;
+    accounts?: AccountDto[];
+    merchantRules?: MerchantRuleDto[];
+    learningMemory?: LocalLearningMemoryDto | null;
+    now?: Date;
+  },
+): ReceiptOcrDraftDto {
+  const now = options.now ?? new Date();
+  const hk = getHkDateParts(now);
+  const fallbackIso = now.toISOString();
+  const merchantRules = options.merchantRules ?? [];
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .filter((l) => l.length > 0);
+
+  const joinedTop = lines.slice(0, 10).join(' ');
+  const accountHint =
+    HK_WALLET_ACCOUNT_HINTS.find((h) => h.re.test(joinedTop))?.label ??
+    HK_WALLET_ACCOUNT_HINTS.find((h) => h.re.test(rawText))?.label ??
+    null;
+
+  // 1) 嘗試單行月結單／列表解析 + 多行手機銀行卡片式截圖解析，取辨識筆數較多者
+  const statementParsedRows = parseHkBankStatementLines(lines, {
+    expenseAccounts: options.accounts ?? [],
+    merchantRules,
+    existingEntries: [],
+    learningMemory: options.learningMemory,
+  });
+
+  const singleLineBatch: ReceiptOcrBatchItemDto[] = statementParsedRows.map((r) => ({
+    merchantName: r.merchantName,
+    occurredAt: r.occurredAt,
+    amountCents: r.amountCents,
+    txKind: r.txKind === 'transfer' ? 'expense' : r.txKind,
+    suggestedExpenseAccountId: r.expenseAccountId ?? '',
+    suggestedExpenseAccountName: r.expenseAccountName ?? SYSTEM_UNCAT_NAME,
+    isPaymentNotice: r.isPaymentNotice,
+    receiptKey: options.receiptKey,
+    note: '本機離線讀單',
+  }));
+
+  const multiCardBatch = parseMultiLineBankAppCards(
+    lines,
+    hk.year,
+    options.categories,
+    merchantRules,
+    options.learningMemory,
+    options.receiptKey,
+  );
+
+  const bestBatch =
+    multiCardBatch.length >= singleLineBatch.length ? multiCardBatch : singleLineBatch;
+
+  if (bestBatch.length >= 2) {
+    const primary = bestBatch.find((b) => !b.isPaymentNotice) ?? bestBatch[0]!;
+    return {
+      receiptKey: options.receiptKey,
+      receiptType: 'general',
+      merchantName: primary.merchantName,
+      occurredAt: primary.occurredAt,
+      originalCurrency: 'HKD',
+      originalAmountCents: primary.amountCents,
+      fxRate: 1,
+      amountCents: primary.amountCents,
+      suggestedExpenseAccountId: primary.suggestedExpenseAccountId,
+      suggestedExpenseAccountName: primary.suggestedExpenseAccountName,
+      suggestedSplits: [],
+      batchItems: bestBatch,
+      accountHint,
+      ocrEngine: 'local_ocr',
+      note: `本機離線辨識共 ${bestBatch.length} 筆交易（圖片未離開裝置）`,
+      confidence: 'high',
+      warnings: [],
+    };
+  }
+
+  // 2) 單張收據／單筆電子錢包付款成功畫面解析
+  let detectedDateIso: string | null = null;
+  for (const line of lines) {
+    const d = parseDateFromTextLine(line, hk.year);
+    if (d) {
+      detectedDateIso = d;
+      break;
+    }
+  }
+
+  // 擷取金額候選：帶有「總計／實付／Total」關鍵字優先，其次帶 HK$ / 港元 / $ 符號，最後一般兩位小數
+  const candidates: Array<{ cents: number; score: number }> = [];
+  const moneyPattern =
+    /(?:(港元|HKD|HK\$|\$|¥|JPY)\s*)?(\d{1,3}(?:,\d{3})*\.\d{2}|\d+\.\d{2})/gi;
+
+  lines.forEach((line, idx) => {
+    if (IGNORE_AMOUNT_LINE_RE.test(line) && !TOTAL_KEYWORD_RE.test(line)) return;
+    // 避開日期字串如 2026.12.14
+    const cleanedForMoney = line.replace(/\b20\d{2}[./-]\d{1,2}[./-]\d{1,2}\b/g, ' ');
+    const hasTotalKw = TOTAL_KEYWORD_RE.test(line);
+    let m: RegExpExecArray | null;
+    moneyPattern.lastIndex = 0;
+    while ((m = moneyPattern.exec(cleanedForMoney)) !== null) {
+      const hasCurrency = Boolean(m[1]);
+      const numStr = m[2]!.replace(/,/g, '');
+      try {
+        const cents = parseHkdStringToCents(numStr);
+        if (cents <= 0 || cents > 50_000_000) continue;
+        let score = 10;
+        if (hasTotalKw) score += 100;
+        if (hasCurrency) score += 35;
+        // 收據底部總額通常靠後，錢包「付款成功」大字通常靠前
+        if (idx >= Math.floor(lines.length * 0.5)) score += 12;
+        candidates.push({ cents, score });
+      } catch {
+        // ignore
+      }
+    }
+  });
+
+  candidates.sort((a, b) => b.score - a.score || b.cents - a.cents);
+  const bestAmountCents =
+    candidates[0]?.cents ?? bestBatch[0]?.amountCents ?? 0;
+
+  // 擷取商戶名稱：優先找「商戶 / Merchant / 收款方 / To:」，否則取頂部首行有意義店名
+  let extractedMerchant = '';
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    const labeled =
+      /^(?:商戶名稱|商戶|店舖|收款人|收款方|merchant|paid\s*to|to)\s*[:：]?\s*(.*)$/i.exec(line);
+    if (labeled) {
+      const inlineVal = labeled[1]?.trim();
+      if (inlineVal && inlineVal.length >= 2) {
+        extractedMerchant = inlineVal;
+        break;
+      }
+      if (lines[i + 1] && !RECEIPT_NOISE_HEADER_RE.test(lines[i + 1]!)) {
+        extractedMerchant = lines[i + 1]!.trim();
+        break;
+      }
+    }
+  }
+
+  if (!extractedMerchant) {
+    for (const line of lines.slice(0, 12)) {
+      if (RECEIPT_NOISE_HEADER_RE.test(line)) continue;
+      if (TOTAL_KEYWORD_RE.test(line) || IGNORE_AMOUNT_LINE_RE.test(line)) continue;
+      if (/^(?:港元|HKD|HK\$|\$)?\s*[+-]?\d[\d,.]*$/i.test(line)) continue;
+      if (parseDateFromTextLine(line, hk.year) && line.length <= 22) continue;
+      if (accountHint && line.toLowerCase() === accountHint.toLowerCase()) continue;
+      if (/[A-Za-z\u4e00-\u9fff]{2,}/.test(line)) {
+        extractedMerchant = cleanBankMerchantPrefix(line)
+          .replace(/\s*(?:港元|HKD|HK\$|\$)\s*\d[\d,.]*.*$/i, '')
+          .trim();
+        if (extractedMerchant.length >= 2) break;
+      }
+    }
+  }
+
+  const finalMerchant = (
+    extractedMerchant ||
+    bestBatch[0]?.merchantName ||
+    accountHint ||
+    '收據消費'
+  ).slice(0, 120);
+
+  const catInfo = resolveCategoryForMerchant(
+    finalMerchant,
+    options.categories,
+    merchantRules,
+    options.learningMemory,
+  );
+
+  const warnings: string[] = [];
+  if (bestAmountCents <= 0) {
+    warnings.push('本機離線 OCR 未能清晰辨識總額，請套用至表單後手動確認金額。');
+  }
+
+  return {
+    receiptKey: options.receiptKey,
+    receiptType: catInfo.receiptType,
+    merchantName: catInfo.canonicalMerchant || finalMerchant,
+    occurredAt: detectedDateIso ?? bestBatch[0]?.occurredAt ?? fallbackIso,
+    originalCurrency: 'HKD',
+    originalAmountCents: Math.max(100, bestAmountCents),
+    fxRate: 1,
+    amountCents: Math.max(100, bestAmountCents),
+    suggestedExpenseAccountId: catInfo.categoryId,
+    suggestedExpenseAccountName: catInfo.categoryName,
+    suggestedSplits: [],
+    accountHint,
+    ocrEngine: 'local_ocr',
+    note: '本機離線 OCR 讀單（免 API Key · 圖片未離開裝置）',
+    confidence: bestAmountCents > 0 && extractedMerchant ? 'high' : 'medium',
+    warnings,
+  };
+}
+
+let sharedTesseractWorkerPromise: Promise<any> | null = null;
+
+async function getOrInitTesseractWorker(onProgress?: (msg: string) => void): Promise<any> {
+  if (!sharedTesseractWorkerPromise) {
+    sharedTesseractWorkerPromise = (async () => {
+      onProgress?.('正在啟動本機中英文 OCR 引擎...');
+      const [{ createWorker }, { default: workerUrl }, { default: coreUrl }] = await Promise.all([
+        import('tesseract.js'),
+        import('tesseract.js/dist/worker.min.js?url'),
+        import('tesseract.js-core/tesseract-core-lstm.wasm.js?url'),
+      ]);
+      const baseHref = typeof window !== 'undefined' ? window.location.href : 'http://localhost/';
+      const worker = await createWorker(['eng', 'chi_tra'], 1, {
+        workerPath: new URL(workerUrl, baseHref).href,
+        corePath: new URL(coreUrl, baseHref).href,
+        workerBlobURL: false,
+        logger: (m: { status?: string; progress?: number }) => {
+          if (m?.status === 'recognizing text' && typeof m.progress === 'number') {
+            onProgress?.(`本機離線識字中（${Math.round(m.progress * 100)}%）...`);
+          } else if (m?.status?.includes('loading language')) {
+            onProgress?.('首次載入繁體中文離線字庫（完成後永久本機快取）...');
+          }
+        },
+      });
+      return worker;
+    })().catch((err) => {
+      sharedTesseractWorkerPromise = null;
+      throw err;
+    });
+  }
+  return sharedTesseractWorkerPromise;
+}
+
+/**
+ * 100% 本機圖片文字擷取：優先嘗試系統硬體加速 TextDetector，否則使用同源 WebAssembly Tesseract（繁中 + 英文）。
+ */
+export async function extractImageTextLocally(
+  blob: Blob,
+  onProgress?: (msg: string) => void,
+): Promise<string> {
+  // 1) 若瀏覽器／系統提供原生 Shape Detection TextDetector 且能讀出有效文字，可極速回傳
+  if (typeof window !== 'undefined' && 'TextDetector' in window && typeof createImageBitmap === 'function') {
+    try {
+      const DetectorCtor = (window as any).TextDetector;
+      const detector = new DetectorCtor();
+      const bitmap = await createImageBitmap(blob);
+      const blocks: Array<{ rawValue?: string; boundingBox?: { top?: number } }> =
+        await detector.detect(bitmap);
+      bitmap.close?.();
+      if (Array.isArray(blocks) && blocks.length > 0) {
+        const sorted = blocks
+          .slice()
+          .sort((a, b) => (a.boundingBox?.top ?? 0) - (b.boundingBox?.top ?? 0))
+          .map((b) => (b.rawValue ?? '').trim())
+          .filter(Boolean);
+        const text = sorted.join('\n');
+        // 若包含中文字或足夠行數，直接採用；部分桌面系統 TextDetector 只支援拉丁字母則交由 Tesseract 補足繁中
+        if (/[\u4e00-\u9fff]/.test(text) || sorted.length >= 4) {
+          return text;
+        }
+      }
+    } catch {
+      // fallback to Tesseract WASM
+    }
+  }
+
+  // 2) 同源 WASM Tesseract（eng + chi_tra）
+  const worker = await getOrInitTesseractWorker(onProgress);
+  const result = await worker.recognize(blob);
+  return String(result?.data?.text ?? '').trim();
+}
+
+export async function parseReceiptWithLocalOcr(
+  receiptKey: string,
+  onProgress?: (msg: string) => void,
+): Promise<ReceiptOcrDraftDto> {
+  const record = await getLocalReceipt(receiptKey);
+  if (!record) {
+    throw new Error('本機找不到這張收據圖片，請重新拍攝或上傳');
+  }
+
+  const vault = await loadVault();
+  const categories = vault.accounts
+    .filter((a) => a.kind === 'expense' && a.isActive)
+    .map((a) => ({ id: a.id, name: a.name }));
+
+  const text = await extractImageTextLocally(record.blob, onProgress);
+  if (!text) {
+    throw new Error('未能從圖片辨識出文字，請確保收據清晰或直接輸入金額');
+  }
+
+  return parseHkReceiptOrScreenshotOcrText(text, {
+    receiptKey,
+    categories,
+    accounts: vault.accounts,
+    merchantRules: vault.merchantRules,
+    learningMemory: vault.learningMemory,
+  });
+}

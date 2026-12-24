@@ -23,6 +23,7 @@ import { nativePrefs, nativeSecrets } from './native';
 import { redactPiiText, redactStatementLinesForAi } from './pii-redact';
 import { computeLocalAnalytics, computeLocalDashboardSummary } from './local-engine/vault-analytics';
 import { computeFinancialFreedomMetrics } from './financial-freedom';
+import { parseReceiptWithLocalOcr } from './local-ocr';
 import { askOfflineLocalAssistant } from './offline-assistant';
 import { getLocalReceipt, loadVault, SYSTEM_UNCAT_NAME, toEpochMs } from './local-engine/vault-store';
 
@@ -994,18 +995,20 @@ export function parseReceiptOcrResponsePayload(
     suggestedSplits: [],
     batchItems: batchItems.length >= 2 ? batchItems : undefined,
     accountHint,
+    ocrEngine: 'byok_ai',
     note: cleanNote || null,
     confidence,
     warnings: cleanWarnings,
   };
 }
 
-export async function parseReceiptWithByokAi(receiptKey: string): Promise<ReceiptOcrDraftDto> {
+export async function parseReceiptWithByokAi(
+  receiptKey: string,
+  options?: { preferLocal?: boolean; onProgress?: (msg: string) => void },
+): Promise<ReceiptOcrDraftDto> {
   const settings = readByokAiSettingsSync();
-  if (!settings) {
-    throw new Error(
-      '尚未設定個人 AI API Key。請到「設定 → 外觀預算 → 個人 AI 金鑰 (BYOK)」填入免費 Gemini 或 OpenRouter Key 即可使用 AI 讀單！',
-    );
+  if (options?.preferLocal || !settings) {
+    return parseReceiptWithLocalOcr(receiptKey, options?.onProgress);
   }
 
   const record = await getLocalReceipt(receiptKey);
@@ -1019,19 +1022,34 @@ export async function parseReceiptWithByokAi(receiptKey: string): Promise<Receip
     .filter((a) => a.kind === 'expense' && a.isActive)
     .map((a) => ({ id: a.id, name: a.name }));
 
-  const base64 = await blobToBase64(record.blob);
-  const { systemPrompt, userPrompt } = buildReceiptOcrPrompt(
-    categories,
-    hk,
-    vault.learningMemory,
-  );
+  let raw: Record<string, unknown>;
+  try {
+    options?.onProgress?.('正在以個人 AI 精準辨識收據...');
+    const base64 = await blobToBase64(record.blob);
+    const { systemPrompt, userPrompt } = buildReceiptOcrPrompt(
+      categories,
+      hk,
+      vault.learningMemory,
+    );
 
-  const raw = await callByokJson<Record<string, unknown>>(
-    settings,
-    systemPrompt,
-    userPrompt,
-    { mimeType: record.contentType || 'image/jpeg', base64 },
-  );
+    raw = await callByokJson<Record<string, unknown>>(
+      settings,
+      systemPrompt,
+      userPrompt,
+      { mimeType: record.contentType || 'image/jpeg', base64 },
+    );
+  } catch (aiErr) {
+    // 若離線、香港地區連線受限或額度不足（API 傳輸層錯誤），自動無縫切換至純本機離線 OCR
+    const localDraft = await parseReceiptWithLocalOcr(receiptKey, options?.onProgress);
+    const reason = aiErr instanceof Error ? aiErr.message.slice(0, 60) : '連線異常';
+    return {
+      ...localDraft,
+      warnings: [
+        `雲端 AI 暫時無法連線（${reason}），已自動切換為本機離線 OCR 完成辨識。`,
+        ...localDraft.warnings,
+      ],
+    };
+  }
 
   return parseReceiptOcrResponsePayload(
     raw,

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ShieldCheck, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeftRight, CheckCircle2, ShieldCheck, Sparkles, X, Zap } from 'lucide-react';
 import {
   formatForeignAmount,
   formatHkDateTime,
@@ -11,6 +11,7 @@ import {
   type ReceiptOcrBatchItemDto,
   type ReceiptOcrDraftDto,
 } from '@ledgerflow/shared';
+import { findFpsPassThroughMatches } from '../lib/fps-passthrough';
 
 interface ReceiptOcrPreviewProps {
   draft: ReceiptOcrDraftDto;
@@ -30,6 +31,8 @@ interface ReceiptOcrPreviewProps {
     accountId: string,
     preserveCurrentBalance?: boolean,
   ) => void;
+  onUpgradeExistingFps?: (targetEntryId: string, draft: ReceiptOcrDraftDto) => void;
+  onOpenAiKeySetup?: () => void;
   onDismiss: () => void;
 }
 
@@ -68,6 +71,8 @@ export function ReceiptOcrPreview({
   onApplyToForm,
   onConfirmPost,
   onConfirmBatchPost,
+  onUpgradeExistingFps,
+  onOpenAiKeySetup,
   onDismiss,
 }: ReceiptOcrPreviewProps) {
   const existingFingerprints = useMemo(() => {
@@ -150,15 +155,45 @@ export function ReceiptOcrPreview({
   const isForeign = draft.originalCurrency !== 'HKD';
   const hasSplits = draft.suggestedSplits.length >= 2 && !isForeign;
   const badge = CONFIDENCE_BADGE[draft.confidence];
+  const isLocalOcr = draft.ocrEngine === 'local_ocr';
+
+  const singleFpsMatch = useMemo(() => {
+    if (isBatch || isForeign || draft.amountCents <= 0) return null;
+    const res = findFpsPassThroughMatches(existingEntries, [
+      {
+        id: 'single_ocr',
+        occurredAt: draft.occurredAt,
+        merchantName: draft.merchantName,
+        amountCents: draft.amountCents,
+        txKind: 'expense',
+        expenseAccountId: draft.suggestedExpenseAccountId,
+        receiptKey: draft.receiptKey,
+      },
+    ]);
+    return res.upgradeTargetsByIncomingId.get('single_ocr') ?? null;
+  }, [isBatch, isForeign, existingEntries, draft]);
 
   return (
     <div className="space-y-2.5 rounded-2xl border border-[#007AFF]/25 bg-white p-3 shadow-[0_2px_10px_rgba(0,122,255,0.08)] animate-fade-in dark:border-[#0A84FF]/35 dark:bg-[#2C2C2E]">
       <div className="flex items-start justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="inline-flex items-center gap-1 rounded-full bg-[#007AFF]/12 px-2 py-0.5 text-[11px] font-semibold text-[#007AFF] dark:bg-[#0A84FF]/22 dark:text-[#0A84FF]">
-            <Sparkles className="h-3 w-3" />
-            {isBatch ? `AI 讀到 ${batchRows.length} 筆交易（未入帳）` : 'AI 讀單草稿（未入帳）'}
+            {isLocalOcr ? <Zap className="h-3 w-3" /> : <Sparkles className="h-3 w-3" />}
+            {isBatch
+              ? `${isLocalOcr ? '本機讀到' : 'AI 讀到'} ${batchRows.length} 筆交易（未入帳）`
+              : isLocalOcr
+                ? '本機離線讀單（免 Key）'
+                : 'AI 讀單草稿（未入帳）'}
           </span>
+          {isLocalOcr && onOpenAiKeySetup && (
+            <button
+              type="button"
+              onClick={onOpenAiKeySetup}
+              className="rounded-full bg-[#5856D6]/12 px-2 py-0.5 text-[10px] font-semibold text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]"
+            >
+              選填免費 AI Key
+            </button>
+          )}
           <span className="rounded-full bg-[#767680]/12 px-2 py-0.5 text-[10px] font-semibold text-[#6E6E73] dark:bg-[#767680]/28 dark:text-[#AEAEB2]">
             {RECEIPT_TYPE_LABELS[draft.receiptType]}
           </span>
@@ -347,6 +382,23 @@ export function ReceiptOcrPreview({
           ))}
         </select>
       </div>
+
+      {singleFpsMatch && onUpgradeExistingFps && (
+        <div className="space-y-1.5 rounded-xl border border-[#007AFF]/30 bg-[#007AFF]/8 p-2.5 dark:border-[#0A84FF]/35 dark:bg-[#0A84FF]/14">
+          <p className="flex items-center gap-1.5 text-[11.5px] font-bold text-[#007AFF] dark:text-[#64D2FF]">
+            <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" />
+            偵測到同額銀行「{singleFpsMatch.merchantName}」({formatHkd(singleFpsMatch.amountCents)}) 待分類紀錄
+          </p>
+          <button
+            type="button"
+            disabled={posting}
+            onClick={() => onUpgradeExistingFps(singleFpsMatch.id, draft)}
+            className="w-full rounded-lg bg-[#007AFF] py-1.5 text-[11.5px] font-bold text-white transition active:scale-[0.99] disabled:opacity-50 dark:bg-[#0A84FF]"
+          >
+            🔗 一鍵升級原 FPS 為「{draft.merchantName}」並附上收據（免重計）
+          </button>
+        </div>
+      )}
 
       {(isBatch || isPastDraft) && (
         <div className="flex items-center justify-between gap-2 rounded-xl border border-[#34C759]/30 bg-[#34C759]/8 px-2.5 py-2 dark:border-[#30D158]/28 dark:bg-[#30D158]/12">

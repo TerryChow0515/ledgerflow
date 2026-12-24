@@ -105,9 +105,19 @@ export function LedgerEntryList({
   onDeleteEntry,
 }: LedgerEntryListProps) {
   const [swipedEntryId, setSwipedEntryId] = useState<string | null>(null);
+  const [showAdjustments, setShowAdjustments] = useState(false);
   const touchStartRef = useRef<{ x: number; y: number; id: string } | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
   const didLongPressRef = useRef(false);
+
+  const shouldCollapseAdjustments = viewMode === 'list' && !isFilterActive && !selectedDateKey;
+  const hiddenAdjustmentCount = shouldCollapseAdjustments
+    ? displayedEntries.filter((e) => e.txKind === 'adjustment').length
+    : 0;
+  const visibleEntries =
+    shouldCollapseAdjustments && !showAdjustments
+      ? displayedEntries.filter((e) => e.txKind !== 'adjustment')
+      : displayedEntries;
 
   const clearLongPress = () => {
     if (longPressTimerRef.current !== null) {
@@ -248,17 +258,37 @@ export function LedgerEntryList({
         </div>
       )}
 
-      {displayedEntries.length === 0 ? (
+      {hiddenAdjustmentCount > 0 && (
+        <div className="mb-2.5 flex items-center justify-between rounded-xl bg-[#F2F2F7]/85 px-3 py-1.5 text-[11px] dark:bg-[#2C2C2E]/85">
+          <span className="text-[#6E6E73] dark:text-[#AEAEB2]">
+            ⚖️{' '}
+            {showAdjustments
+              ? `已顯示 ${hiddenAdjustmentCount} 筆餘額基準／校準紀錄`
+              : `已自動收合 ${hiddenAdjustmentCount} 筆餘額基準／校準紀錄`}
+          </span>
+          <button
+            type="button"
+            onClick={() => setShowAdjustments((v) => !v)}
+            className="font-semibold text-[#007AFF] dark:text-[#64D2FF]"
+          >
+            {showAdjustments ? '收合' : '展開檢視'}
+          </button>
+        </div>
+      )}
+
+      {visibleEntries.length === 0 ? (
         <p className="py-6 text-center text-xs text-[#8E8E93]">
           {selectedDateKey
             ? '當日沒有交易紀錄。'
             : isFilterActive
               ? '沒有符合搜尋或篩選條件的交易紀錄。'
-              : '暫時未有交易紀錄，點擊底部中央「+」開始記帳。'}
+              : hiddenAdjustmentCount > 0
+                ? '目前僅有餘額基準校準紀錄（可點上方「展開檢視」），點擊底部「＋記帳」新增第一筆收支。'
+                : '暫時未有交易紀錄，點擊底部中央「+」開始記帳。'}
         </p>
       ) : (
         <div className="divide-y divide-black/[0.06] dark:divide-white/[0.08]">
-          {displayedEntries.map((entry) => {
+          {visibleEntries.map((entry) => {
             const badge = KIND_BADGE[entry.txKind];
             const isExpanded = expandedId === entry.id;
             const isSelected = selectedIds.includes(entry.id);

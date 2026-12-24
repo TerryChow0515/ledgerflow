@@ -15,6 +15,8 @@ import {
   type CsvImportPreviewRowDto,
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
+import { findFpsPassThroughMatches } from '../lib/fps-passthrough';
+import { loadVault } from '../lib/local-engine/vault-store';
 import { ModalSheet } from './ModalSheet';
 
 interface CsvImportModalProps {
@@ -24,10 +26,14 @@ interface CsvImportModalProps {
   assetAccounts: AccountDto[];
   liabilityAccounts: AccountDto[];
   expenseAccounts: AccountDto[];
+  initialFile?: File | null;
+  onInitialFileConsumed?: () => void;
 }
 
 interface EditableImportRow extends CsvImportPreviewRowDto {
   selected: boolean;
+  matchedFpsUpgradeEntryId?: string | null;
+  coveredByRealMerchant?: string | null;
 }
 
 export function CsvImportModal({
@@ -37,6 +43,8 @@ export function CsvImportModal({
   assetAccounts,
   liabilityAccounts,
   expenseAccounts,
+  initialFile = null,
+  onInitialFileConsumed,
 }: CsvImportModalProps) {
   const paymentAccounts = useMemo(
     () => [...assetAccounts, ...liabilityAccounts],
@@ -55,6 +63,7 @@ export function CsvImportModal({
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [preserveCurrentBalance, setPreserveCurrentBalance] = useState(true);
+  const [autoPairFpsUpgrades, setAutoPairFpsUpgrades] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
@@ -66,7 +75,21 @@ export function CsvImportModal({
     setCsvText('');
     setFileName(null);
     setPreserveCurrentBalance(true);
+    setAutoPairFpsUpgrades(true);
   }, [open]);
+
+  useEffect(() => {
+    if (!open || !initialFile) return;
+    const f = initialFile;
+    onInitialFileConsumed?.();
+    void f
+      .text()
+      .then((text) => {
+        setCsvText(text);
+        setFileName(f.name);
+      })
+      .catch(() => setError('讀取分享的 CSV 檔案失敗'));
+  }, [open, initialFile]);
 
   useEffect(() => {
     if (!open) return;
@@ -105,13 +128,34 @@ export function CsvImportModal({
     setError(null);
     setLoadingPreview(true);
     try {
-      const res = await api.previewCsvImport({ accountId, csvText });
+      const [res, vault] = await Promise.all([
+        api.previewCsvImport({ accountId, csvText }),
+        loadVault(),
+      ]);
+      const fpsMatches = findFpsPassThroughMatches(
+        vault.entries,
+        res.rows.map((r) => ({
+          id: String(r.rowIndex),
+          occurredAt: r.occurredAt,
+          merchantName: r.merchantName,
+          amountCents: r.amountCents,
+          txKind: r.txKind,
+          expenseAccountId: r.expenseAccountId,
+        })),
+      );
       setPreview(res);
       setRows(
-        res.rows.map((r) => ({
-          ...r,
-          selected: !r.isDuplicate,
-        })),
+        res.rows.map((r) => {
+          const key = String(r.rowIndex);
+          const upgradeTarget = fpsMatches.upgradeTargetsByIncomingId.get(key);
+          const coveredReal = fpsMatches.alreadyCoveredByRealEntryId.get(key);
+          return {
+            ...r,
+            matchedFpsUpgradeEntryId: upgradeTarget?.id ?? null,
+            coveredByRealMerchant: coveredReal?.merchantName ?? null,
+            selected: !r.isDuplicate && !coveredReal,
+          };
+        }),
       );
       if (res.rows.length === 0) {
         setError('找不到可辨識的交易列，請檢查 CSV 是否包含日期、商戶與金額欄');
@@ -131,21 +175,41 @@ export function CsvImportModal({
     setError(null);
     setCommitting(true);
     try {
-      await api.commitCsvImport(
-        {
-          accountId,
-          rows: selectedRows.map((r) => ({
-            occurredAt: r.occurredAt,
+      const upgradeCandidates =
+        autoPairFpsUpgrades
+          ? selectedRows.filter((r) => Boolean(r.matchedFpsUpgradeEntryId) && r.txKind === 'expense')
+          : [];
+      const upgradeSet = new Set(upgradeCandidates.map((r) => r.rowIndex));
+      const insertRows = selectedRows.filter((r) => !upgradeSet.has(r.rowIndex));
+
+      if (upgradeCandidates.length > 0) {
+        await api.applyFpsPassThroughUpgrades(
+          upgradeCandidates.map((r) => ({
+            targetEntryId: r.matchedFpsUpgradeEntryId!,
             merchantName: r.merchantName,
-            txKind: r.txKind,
-            amountCents: r.amountCents,
             expenseAccountId: r.expenseAccountId,
-            excludeFromBudget: false,
-            note: r.note,
+            noteSuffix: 'CSV 穿透配對',
           })),
-        },
-        { preserveCurrentBalance },
-      );
+        );
+      }
+
+      if (insertRows.length > 0) {
+        await api.commitCsvImport(
+          {
+            accountId,
+            rows: insertRows.map((r) => ({
+              occurredAt: r.occurredAt,
+              merchantName: r.merchantName,
+              txKind: r.txKind,
+              amountCents: r.amountCents,
+              expenseAccountId: r.expenseAccountId,
+              excludeFromBudget: false,
+              note: r.note,
+            })),
+          },
+          { preserveCurrentBalance },
+        );
+      }
       for (const r of selectedRows) {
         try {
           await api.recordLearningFeedback({
@@ -302,6 +366,30 @@ export function CsvImportModal({
                     </span>
                   )}
                 </div>
+                {selectedRows.some((r) => r.matchedFpsUpgradeEntryId) && (
+                  <div className="flex items-center justify-between gap-2 rounded-xl bg-[#007AFF]/10 px-3 py-2 text-[11px] dark:bg-[#0A84FF]/16">
+                    <span className="font-semibold text-[#007AFF] dark:text-[#64D2FF]">
+                      🔗 自動將 {selectedRows.filter((r) => r.matchedFpsUpgradeEntryId).length} 筆銀行「FPS」升級為真實商戶（免重複扣數）
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={autoPairFpsUpgrades}
+                      onClick={() => setAutoPairFpsUpgrades((v) => !v)}
+                      className={`relative inline-flex h-[22px] w-[38px] shrink-0 items-center rounded-full transition-colors ${
+                        autoPairFpsUpgrades
+                          ? 'bg-[#007AFF] dark:bg-[#0A84FF]'
+                          : 'bg-[#767680]/30 dark:bg-[#39393D]'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-[18px] w-[18px] transform rounded-full bg-white shadow-xs transition-transform ${
+                          autoPairFpsUpgrades ? 'translate-x-[18px]' : 'translate-x-[2px]'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="ios-card max-h-[45dvh] divide-y divide-black/[0.06] overflow-y-auto dark:divide-white/[0.08]">
@@ -347,6 +435,16 @@ export function CsvImportModal({
                           {row.isDuplicate && (
                             <span className="ml-1.5 rounded bg-[#FF9500]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#FF9500]">
                               疑似重複
+                            </span>
+                          )}
+                          {row.coveredByRealMerchant && (
+                            <span className="ml-1.5 rounded bg-[#007AFF]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[#007AFF] dark:text-[#64D2FF]">
+                              🔗 已配對：{row.coveredByRealMerchant}
+                            </span>
+                          )}
+                          {row.matchedFpsUpgradeEntryId && autoPairFpsUpgrades && (
+                            <span className="ml-1.5 rounded bg-[#34C759]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[#248A3D] dark:text-[#30D158]">
+                              🔗 升級原 FPS
                             </span>
                           )}
                         </span>

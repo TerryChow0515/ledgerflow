@@ -19,6 +19,7 @@ import {
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
 import { parseBankStatementWithByokAi, readByokAiSettingsSync } from '../lib/byok-ai';
+import { findFpsPassThroughMatches } from '../lib/fps-passthrough';
 import { loadVault } from '../lib/local-engine/vault-store';
 import { triggerHaptic } from '../lib/native';
 import {
@@ -70,7 +71,16 @@ interface PdfImportModalProps {
   liabilityAccounts: AccountDto[];
   expenseAccounts: AccountDto[];
   revenueAccounts: AccountDto[];
+  initialFiles?: File[] | null;
+  onInitialFilesConsumed?: () => void;
 }
+
+type EnrichedStatementRow = ParsedStatementRow & {
+  sourceFileName?: string;
+  matchedFpsUpgradeEntryId?: string | null;
+  matchedFpsUpgradeMerchant?: string | null;
+  coveredByRealMerchant?: string | null;
+};
 
 export function PdfImportModal({
   open,
@@ -80,6 +90,8 @@ export function PdfImportModal({
   liabilityAccounts,
   expenseAccounts,
   revenueAccounts: _revenueAccounts,
+  initialFiles = null,
+  onInitialFilesConsumed,
 }: PdfImportModalProps) {
   const paymentAccounts = useMemo(
     () => [...liabilityAccounts, ...assetAccounts],
@@ -92,9 +104,13 @@ export function PdfImportModal({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedFilesCount, setSelectedFilesCount] = useState<number>(0);
+  const [pendingLockedFiles, setPendingLockedFiles] = useState<File[]>([]);
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [needsPassword, setNeedsPassword] = useState(false);
   const [pdfPassword, setPdfPassword] = useState('');
   const [parsing, setParsing] = useState(false);
+  const [parsingProgressText, setParsingProgressText] = useState<string | null>(null);
   const [aiParsing, setAiParsing] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -104,8 +120,8 @@ export function PdfImportModal({
   const [bankHint, setBankHint] = useState<string | null>(null);
   const [rawLines, setRawLines] = useState<string[]>([]);
   const [targetAccountId, setTargetAccountId] = useState<string>('');
-  const [rows, setRows] = useState<ParsedStatementRow[]>([]);
-  const initialRowsRef = useRef<Map<string, ParsedStatementRow>>(new Map());
+  const [rows, setRows] = useState<EnrichedStatementRow[]>([]);
+  const initialRowsRef = useRef<Map<string, EnrichedStatementRow>>(new Map());
   const [rowFilter, setRowFilter] = useState<'all' | 'uncat' | 'fps'>('all');
   const [fpsTargetWalletId, setFpsTargetWalletId] = useState<string>('');
   const [bulkCategoryId, setBulkCategoryId] = useState<string>('');
@@ -113,6 +129,7 @@ export function PdfImportModal({
   const [redactionTab, setRedactionTab] = useState<'removed' | 'outbound'>('removed');
   const [manualExcludedLines, setManualExcludedLines] = useState<Set<number>>(() => new Set());
   const [preserveCurrentBalance, setPreserveCurrentBalance] = useState(true);
+  const [autoPairFpsUpgrades, setAutoPairFpsUpgrades] = useState(true);
   const hasByokAi = Boolean(readByokAiSettingsSync());
 
   const redactionPreview = useMemo(
@@ -132,8 +149,12 @@ export function PdfImportModal({
   useEffect(() => {
     if (!open) return;
     setSelectedFile(null);
+    setSelectedFilesCount(0);
+    setPendingLockedFiles([]);
+    setIsDraggingOver(false);
     setNeedsPassword(false);
     setPdfPassword('');
+    setParsingProgressText(null);
     setPageCount(0);
     setTruncated(false);
     setBankHint(null);
@@ -142,6 +163,7 @@ export function PdfImportModal({
     setRedactionTab('removed');
     setManualExcludedLines(new Set());
     setPreserveCurrentBalance(true);
+    setAutoPairFpsUpgrades(true);
     setRows([]);
     setRowFilter('all');
     setError(null);
@@ -165,81 +187,195 @@ export function PdfImportModal({
     });
   }, [targetAccountId, assetAccounts, paymentAccounts]);
 
-  async function decodeAndParse(file: File, password?: string) {
+  async function decodeAndParseFiles(
+    files: File[],
+    password?: string,
+    appendExisting = false,
+  ) {
+    if (files.length === 0) return;
     setError(null);
     setParsing(true);
+    setSelectedFile(files[0]!);
+    if (!appendExisting) {
+      setSelectedFilesCount(files.length);
+    }
+
     try {
-      const extracted = await extractTextLinesFromPdfFile(file, password);
-      setNeedsPassword(false);
-      setPdfPassword('');
-      setPageCount(extracted.pageCount);
-      setTruncated(extracted.truncated);
-      setBankHint(extracted.detectedBankHint);
-      setRawLines(extracted.lines);
-
       const vault = await loadVault();
-      const suggestedAccId = matchAccountForBankHint(
-        extracted.detectedBankHint,
-        paymentAccounts,
-        vault.learningMemory,
+      let totalPages = appendExisting ? pageCount : 0;
+      let anyTruncated = appendExisting ? truncated : false;
+      let detectedHint = appendExisting ? bankHint : null;
+      const combinedRawLines: string[] = appendExisting ? [...rawLines] : [];
+      const combinedRows: EnrichedStatementRow[] = appendExisting ? [...rows] : [];
+      const seenBatchFp = new Set<string>(
+        combinedRows.map(
+          (r) => `${r.dateKey}|${r.amountCents}|${normalizeMerchantName(r.merchantName)}`,
+        ),
       );
-      if (suggestedAccId) setTargetAccountId(suggestedAccId);
+      const lockedRemainder: File[] = [];
 
-      const parsed = parseHkBankStatementLines(extracted.lines, {
-        existingEntries: vault.entries,
-        merchantRules: vault.merchantRules,
-        expenseAccounts: vault.accounts,
-        learningMemory: vault.learningMemory,
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i]!;
+        setParsingProgressText(
+          files.length > 1
+            ? `正在本機解碼第 ${i + 1} / ${files.length} 份月結單（${file.name}）...`
+            : `正在本機解碼 ${file.name}...`,
+        );
+        try {
+          const extracted = await extractTextLinesFromPdfFile(file, password);
+          totalPages += extracted.pageCount;
+          anyTruncated = anyTruncated || extracted.truncated;
+          if (!detectedHint && extracted.detectedBankHint) {
+            detectedHint = extracted.detectedBankHint;
+          }
+          combinedRawLines.push(...extracted.lines);
+
+          const parsed = parseHkBankStatementLines(extracted.lines, {
+            existingEntries: vault.entries,
+            merchantRules: vault.merchantRules,
+            expenseAccounts: vault.accounts,
+            learningMemory: vault.learningMemory,
+          });
+
+          for (const row of parsed) {
+            const fp = `${row.dateKey}|${row.amountCents}|${normalizeMerchantName(row.merchantName)}`;
+            const isCrossFileDup = seenBatchFp.has(fp);
+            seenBatchFp.add(fp);
+            combinedRows.push({
+              ...row,
+              id: `${file.name}_${i}_${row.id}`,
+              sourceFileName: files.length > 1 || appendExisting ? file.name : undefined,
+              isDuplicate: row.isDuplicate || isCrossFileDup,
+              selected: row.selected && !isCrossFileDup,
+            });
+          }
+        } catch (fileErr) {
+          if (fileErr instanceof PdfPasswordRequiredError) {
+            lockedRemainder.push(file, ...files.slice(i + 1));
+            setSelectedFile(file);
+            setPendingLockedFiles(lockedRemainder);
+            setNeedsPassword(true);
+            setError(
+              files.length > 1
+                ? `「${file.name}」受密碼保護：輸入密碼後將一併自動解鎖其餘同密碼月結單`
+                : fileErr.message,
+            );
+            break;
+          }
+          throw fileErr;
+        }
+      }
+
+      if (lockedRemainder.length === 0) {
+        setNeedsPassword(false);
+        setPendingLockedFiles([]);
+        setPdfPassword('');
+      }
+
+      // v8.0: 雙向偵測「銀行籠統 FPS ⇄ 真實商戶消費」穿透配對
+      const fpsMatches = findFpsPassThroughMatches(
+        vault.entries,
+        combinedRows.map((r) => ({
+          id: r.id,
+          occurredAt: r.occurredAt,
+          merchantName: r.merchantName,
+          amountCents: r.amountCents,
+          txKind: r.txKind,
+          expenseAccountId: r.expenseAccountId,
+        })),
+      );
+
+      const enrichedRows: EnrichedStatementRow[] = combinedRows.map((r) => {
+        const upgradeTarget = fpsMatches.upgradeTargetsByIncomingId.get(r.id);
+        const coveredByReal = fpsMatches.alreadyCoveredByRealEntryId.get(r.id);
+        return {
+          ...r,
+          matchedFpsUpgradeEntryId: upgradeTarget?.id ?? null,
+          matchedFpsUpgradeMerchant: upgradeTarget?.merchantName ?? null,
+          coveredByRealMerchant: coveredByReal?.merchantName ?? null,
+          selected: coveredByReal ? false : r.selected,
+        };
       });
 
-      initialRowsRef.current = new Map(parsed.map((r) => [r.id, { ...r }]));
-      setRows(parsed);
+      setPageCount(totalPages);
+      setTruncated(anyTruncated);
+      setBankHint(detectedHint);
+      setRawLines(combinedRawLines);
+
+      if (detectedHint) {
+        const suggestedAccId = matchAccountForBankHint(
+          detectedHint,
+          paymentAccounts,
+          vault.learningMemory,
+        );
+        if (suggestedAccId) setTargetAccountId(suggestedAccId);
+      }
+
+      initialRowsRef.current = new Map(enrichedRows.map((r) => [r.id, { ...r }]));
+      setRows(enrichedRows);
       setRowFilter('all');
-      if (parsed.length === 0) {
-        if (extracted.lines.length === 0) {
-          setError('此 PDF 似乎為純掃描圖片（沒有可選取文字層），建議直接拍攝單張收據或改匯出銀行 CSV。');
+
+      if (enrichedRows.length === 0 && lockedRemainder.length === 0) {
+        if (combinedRawLines.length === 0) {
+          setError('此 PDF 似乎為純掃描圖片（沒有可選取文字層），建議直接於快速記帳使用「讀單」OCR 或匯出銀行 CSV。');
         } else {
           setError(
             hasByokAi
-              ? '本機規則未能自動識別交易明細，請點下方「使用個人 AI 精準解析」再試！'
-              : '本機規則未能自動識別此月結單版面；可先於「設定 → 個人 AI 金鑰」填入免費 OpenRouter Key 以啟用 AI 智能解析。',
+              ? '本機規則未能自動識別交易明細，請點下方「預覽去敏文字並以 AI 精準解析」再試！'
+              : '本機規則未能自動識別此月結單版面；可選填免費 Gemini / OpenRouter Key 啟用 AI 智能解析。',
           );
         }
-      } else {
+      } else if (enrichedRows.length > 0) {
         triggerHaptic('success');
       }
     } catch (err) {
-      if (err instanceof PdfPasswordRequiredError) {
-        setNeedsPassword(true);
-        setError(err.message);
-      } else {
-        setError(err instanceof Error ? err.message : '無法解析此 PDF 月結單');
-      }
+      setError(err instanceof Error ? err.message : '無法解析此 PDF 月結單');
     } finally {
       setParsing(false);
+      setParsingProgressText(null);
     }
   }
 
-  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
-      setError('請選擇 .pdf 格式的銀行或信用卡月結單');
+  useEffect(() => {
+    if (!open || !initialFiles || initialFiles.length === 0) return;
+    const pdfs = initialFiles.filter(
+      (f) => f.name.toLowerCase().endsWith('.pdf') || f.type === 'application/pdf',
+    );
+    onInitialFilesConsumed?.();
+    if (pdfs.length > 0) {
+      void decodeAndParseFiles(pdfs);
+    }
+  }, [open, initialFiles]);
+
+  async function acceptIncomingFiles(fileList: FileList | File[]) {
+    const arr = Array.from(fileList);
+    if (arr.length === 0) return;
+    const pdfs = arr.filter(
+      (f) => f.name.toLowerCase().endsWith('.pdf') || f.type === 'application/pdf',
+    );
+    if (pdfs.length === 0) {
+      setError('請選擇或拖入 .pdf 格式的銀行／信用卡月結單');
       return;
     }
-    setSelectedFile(file);
-    await decodeAndParse(file);
+    await decodeAndParseFiles(pdfs);
+  }
+
+  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = e.target.files ? Array.from(e.target.files) : [];
+    e.target.value = '';
+    if (files.length === 0) return;
+    await acceptIncomingFiles(files);
   }
 
   async function handleUnlockSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedFile) return;
+    const queue = pendingLockedFiles.length > 0 ? pendingLockedFiles : selectedFile ? [selectedFile] : [];
+    if (queue.length === 0) return;
     if (!pdfPassword.trim()) {
       setError('請輸入 PDF 月結單密碼');
       return;
     }
-    await decodeAndParse(selectedFile, pdfPassword.trim());
+    await decodeAndParseFiles(queue, pdfPassword.trim(), rows.length > 0);
   }
 
   async function handleByokAiParse() {
@@ -335,6 +471,14 @@ export function PdfImportModal({
     [selectedRows],
   );
 
+  const fpsUpgradeCandidateRows = useMemo(
+    () => selectedRows.filter((r) => Boolean(r.matchedFpsUpgradeEntryId) && r.txKind === 'expense'),
+    [selectedRows],
+  );
+  const coveredFpsSkippedCount = useMemo(
+    () => rows.filter((r) => Boolean(r.coveredByRealMerchant)).length,
+    [rows],
+  );
   const fpsRowsCount = useMemo(
     () => rows.filter((r) => r.isGenericFpsTransfer).length,
     [rows],
@@ -429,26 +573,43 @@ export function PdfImportModal({
     setCommitting(true);
     try {
       const defaultExp = visibleExpenseAccounts[0]?.id ?? expenseAccounts[0]?.id ?? null;
+      const rowsToUpgrade =
+        autoPairFpsUpgrades && fpsUpgradeCandidateRows.length > 0 ? fpsUpgradeCandidateRows : [];
+      const upgradeIds = new Set(rowsToUpgrade.map((r) => r.id));
+      const rowsToInsert = selectedRows.filter((r) => !upgradeIds.has(r.id));
 
-      await api.commitCsvImport(
-        {
-          accountId: targetAccountId,
-          rows: selectedRows.map((r) => ({
-            occurredAt: r.occurredAt,
+      if (rowsToUpgrade.length > 0) {
+        await api.applyFpsPassThroughUpgrades(
+          rowsToUpgrade.map((r) => ({
+            targetEntryId: r.matchedFpsUpgradeEntryId!,
             merchantName: r.merchantName.trim() || '月結單消費',
-            txKind: r.txKind,
-            amountCents: r.amountCents,
-            expenseAccountId:
-              r.txKind === 'expense' || r.txKind === 'refund'
-                ? (r.expenseAccountId ?? defaultExp)
-                : null,
-            counterAccountId: r.txKind === 'transfer' ? (r.counterAccountId ?? null) : null,
-            excludeFromBudget: false,
-            note: `PDF 月結單匯入${bankHint ? `（${bankHint}）` : ''}`,
+            expenseAccountId: r.expenseAccountId ?? defaultExp,
+            noteSuffix: `PDF 月結單配對${bankHint ? `（${bankHint}）` : ''}`,
           })),
-        },
-        { preserveCurrentBalance },
-      );
+        );
+      }
+
+      if (rowsToInsert.length > 0) {
+        await api.commitCsvImport(
+          {
+            accountId: targetAccountId,
+            rows: rowsToInsert.map((r) => ({
+              occurredAt: r.occurredAt,
+              merchantName: r.merchantName.trim() || '月結單消費',
+              txKind: r.txKind,
+              amountCents: r.amountCents,
+              expenseAccountId:
+                r.txKind === 'expense' || r.txKind === 'refund'
+                  ? (r.expenseAccountId ?? defaultExp)
+                  : null,
+              counterAccountId: r.txKind === 'transfer' ? (r.counterAccountId ?? null) : null,
+              excludeFromBudget: false,
+              note: `PDF 月結單匯入${bankHint ? `（${bankHint}）` : ''}`,
+            })),
+          },
+          { preserveCurrentBalance },
+        );
+      }
       for (const r of selectedRows) {
         const orig = initialRowsRef.current.get(r.id);
         const rawMerchant = orig?.merchantName ?? r.merchantName;
@@ -533,18 +694,35 @@ export function PdfImportModal({
           ref={fileInputRef}
           type="file"
           accept=".pdf,application/pdf"
+          multiple
           className="hidden"
           onChange={(e) => void handleFileChange(e)}
         />
 
-        {/* Upload Dropzone */}
+        {/* Upload Dropzone（支援多份 PDF 一次選取或直接拖放） */}
         {!selectedFile || (rows.length === 0 && !needsPassword) ? (
           <div className="space-y-3">
             <button
               type="button"
               disabled={parsing}
               onClick={() => fileInputRef.current?.click()}
-              className="flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-black/[0.12] bg-white px-4 py-7 text-center transition active:scale-[0.99] dark:border-white/[0.16] dark:bg-[#2C2C2E]"
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDraggingOver(true);
+              }}
+              onDragLeave={() => setIsDraggingOver(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setIsDraggingOver(false);
+                if (e.dataTransfer.files?.length) {
+                  void acceptIncomingFiles(e.dataTransfer.files);
+                }
+              }}
+              className={`flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed px-4 py-7 text-center transition active:scale-[0.99] ${
+                isDraggingOver
+                  ? 'border-[#007AFF] bg-[#007AFF]/8 dark:border-[#0A84FF] dark:bg-[#0A84FF]/14'
+                  : 'border-black/[0.12] bg-white dark:border-white/[0.16] dark:bg-[#2C2C2E]'
+              }`}
             >
               <span className="lf-accent-soft flex h-12 w-12 items-center justify-center rounded-2xl">
                 {parsing ? (
@@ -554,10 +732,12 @@ export function PdfImportModal({
                 )}
               </span>
               <p className="text-[14px] font-bold text-[#1D1D1F] dark:text-white">
-                {parsing ? '正在本機解碼 PDF 月結單...' : '點擊選擇香港銀行／信用卡 PDF 月結單'}
+                {parsing
+                  ? (parsingProgressText ?? '正在本機解碼 PDF 月結單...')
+                  : '點擊或拖入 1 至多份香港銀行／信用卡 PDF 月結單'}
               </p>
-              <p className="max-w-[280px] text-[11px] leading-relaxed text-[#8E8E93]">
-                支援 HSBC、恒生、中銀、Mox、Citi、渣打、DBS 等電子結單（含密碼保護 PDF 及自動去重）
+              <p className="max-w-[290px] text-[11px] leading-relaxed text-[#8E8E93]">
+                支援一次過選取半年／全年多份 HSBC、恒生、中銀、Mox、Citi、渣打、DBS 電子結單（跨檔自動去重＋密碼一次解鎖）
               </p>
             </button>
 
@@ -836,7 +1016,11 @@ export function PdfImportModal({
             <div className="space-y-2 rounded-2xl bg-[#F2F2F7]/85 p-3 dark:bg-[#2C2C2E]">
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                 <span className="font-semibold text-[#1D1D1F] dark:text-white">
-                  📄 {selectedFile?.name}（{pageCount} 頁 · 偵測 {rows.length} 筆）
+                  📄{' '}
+                  {selectedFilesCount > 1
+                    ? `已合併 ${selectedFilesCount} 份月結單`
+                    : selectedFile?.name}
+                  （共 {pageCount} 頁 · 偵測 {rows.length} 筆）
                 </span>
                 <div className="flex items-center gap-1.5">
                   {bankHint && (
@@ -849,7 +1033,7 @@ export function PdfImportModal({
                     onClick={() => fileInputRef.current?.click()}
                     className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-semibold text-[#6E6E73] dark:bg-[#1C1C1E] dark:text-[#AEAEB2]"
                   >
-                    換一份
+                    重選／批量選檔
                   </button>
                 </div>
               </div>
@@ -871,6 +1055,42 @@ export function PdfImportModal({
                 </select>
               </div>
             </div>
+
+            {coveredFpsSkippedCount > 0 && (
+              <div className="rounded-2xl border border-[#007AFF]/25 bg-[#007AFF]/8 px-3.5 py-2.5 text-[11px] text-[#007AFF] dark:border-[#0A84FF]/30 dark:bg-[#0A84FF]/14 dark:text-[#64D2FF]">
+                🔗 已自動識別並取消勾選 <strong>{coveredFpsSkippedCount} 筆銀行 FPS 扣款</strong>（帳本內已有同額真實商戶收據／記錄，避免重複計算）。
+              </div>
+            )}
+
+            {fpsUpgradeCandidateRows.length > 0 && (
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#007AFF]/30 bg-[#007AFF]/8 px-3.5 py-2.5 dark:border-[#0A84FF]/30 dark:bg-[#0A84FF]/14">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[12px] font-bold text-[#1D1D1F] dark:text-white">
+                    🔗 穿透配對 {fpsUpgradeCandidateRows.length} 筆銀行「FPS」待分類紀錄
+                  </p>
+                  <p className="mt-0.5 text-[10.5px] leading-snug text-[#6E6E73] dark:text-[#AEAEB2]">
+                    自動把帳本原有的籠統 FPS 升級為真實商戶名稱與分類，不重複扣數
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={autoPairFpsUpgrades}
+                  onClick={() => setAutoPairFpsUpgrades((v) => !v)}
+                  className={`relative inline-flex h-[24px] w-[42px] shrink-0 items-center rounded-full transition-colors ${
+                    autoPairFpsUpgrades
+                      ? 'bg-[#007AFF] dark:bg-[#0A84FF]'
+                      : 'bg-[#767680]/30 dark:bg-[#39393D]'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-[20px] w-[20px] transform rounded-full bg-white shadow-xs transition-transform ${
+                      autoPairFpsUpgrades ? 'translate-x-[20px]' : 'translate-x-[2px]'
+                    }`}
+                  />
+                </button>
+              </div>
+            )}
 
             {/* Contextual FPS / AlipayHK Auto-Debit Helper (only when generic FPS rows exist) */}
             {fpsRowsCount > 0 && (
@@ -1140,6 +1360,21 @@ export function PdfImportModal({
                               : '收入'}
                       </button>
 
+                      {row.sourceFileName && (
+                        <span className="max-w-[110px] truncate rounded-md bg-black/[0.05] px-1.5 py-0.5 text-[10px] font-medium text-[#6E6E73] dark:bg-white/[0.08] dark:text-[#AEAEB2]">
+                          {row.sourceFileName}
+                        </span>
+                      )}
+                      {row.coveredByRealMerchant && (
+                        <span className="rounded-md bg-[#007AFF]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#007AFF] dark:bg-[#0A84FF]/22 dark:text-[#64D2FF]">
+                          🔗 已配對：{row.coveredByRealMerchant}
+                        </span>
+                      )}
+                      {row.matchedFpsUpgradeEntryId && autoPairFpsUpgrades && (
+                        <span className="rounded-md bg-[#34C759]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#248A3D] dark:bg-[#30D158]/22 dark:text-[#30D158]">
+                          🔗 升級原銀行 FPS
+                        </span>
+                      )}
                       {row.learningMatched && (
                         <span className="rounded-md bg-[#5856D6]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]">
                           已套用學習記憶

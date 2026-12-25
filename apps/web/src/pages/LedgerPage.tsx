@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarDays, ChevronRight, CopyCheck, CreditCard, Image as ImageIcon, List, Scale, Users, Wallet } from 'lucide-react';
+import { CalendarDays, ChevronRight, CopyCheck, CreditCard, Image as ImageIcon, List, Puzzle, Scale, Users, Wallet } from 'lucide-react';
 import {
   formatHkd,
   getHkDateKey,
@@ -25,6 +25,7 @@ import { findSamePaymentDuplicateGroups } from '../lib/duplicate-entries';
 import { useFeatureModules } from '../lib/feature-modules';
 import { localRestoreTrashedEntry } from '../lib/local-engine/vault-core';
 import { displayHkd } from '../lib/privacy';
+import { isEntryUncategorized } from '../lib/uncategorized-puzzle';
 import { useToast } from '../lib/useToast';
 import {
   findDuplicateAccountGroups,
@@ -34,6 +35,11 @@ import {
 const BatchReconcileModal = lazy(() =>
   import('../components/ledger/BatchReconcileModal').then((m) => ({
     default: m.BatchReconcileModal,
+  })),
+);
+const UncategorizedPuzzleModal = lazy(() =>
+  import('../components/ledger/UncategorizedPuzzleModal').then((m) => ({
+    default: m.UncategorizedPuzzleModal,
   })),
 );
 
@@ -94,6 +100,7 @@ export function LedgerPage({
   const [featureModules] = useFeatureModules();
   const [viewMode, setViewMode] = useState<'list' | 'accounts' | 'heatmap' | 'gallery'>('list');
   const [batchReconcileOpen, setBatchReconcileOpen] = useState(false);
+  const [puzzleModalOpen, setPuzzleModalOpen] = useState(false);
   const [mergingDupAccounts, setMergingDupAccounts] = useState(false);
   const [showAaHistory, setShowAaHistory] = useState(false);
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
@@ -1028,6 +1035,36 @@ export function LedgerPage({
         <ReceiptGalleryView hideAmounts={hideAmounts} onEditEntry={onEditEntry} />
       )}
 
+      {(() => {
+        if (viewMode !== 'list' && viewMode !== 'heatmap') return null;
+        const uncatCount = ledger.entries.filter(isEntryUncategorized).length;
+        if (uncatCount === 0) return null;
+        return (
+          <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-[#5856D6]/28 bg-[#5856D6]/10 px-3.5 py-2.5 dark:border-[#5E5CE6]/32 dark:bg-[#5E5CE6]/16">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#5856D6]/18 text-[#5856D6] dark:bg-[#5E5CE6]/28 dark:text-[#A5A4FF]">
+                <Puzzle className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[12px] font-bold text-[#1D1D1F] dark:text-white">
+                  尚有 {uncatCount} 筆「待分類」（如 FPS／神秘商戶）
+                </p>
+                <p className="truncate text-[11px] text-[#6E6E73] dark:text-[#AEAEB2]">
+                  查閱同金額歷史線索，或丟入 AlipayHK／PayMe／Keeta 截圖拼圖合併
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPuzzleModalOpen(true)}
+              className="shrink-0 rounded-full bg-[#5856D6] px-3 py-1.5 text-[11px] font-bold text-white transition active:scale-[0.97] dark:bg-[#5E5CE6]"
+            >
+              拼圖拆解
+            </button>
+          </div>
+        );
+      })()}
+
       {(viewMode === 'list' || viewMode === 'heatmap') && duplicateGroups.length > 0 && (
         <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-[#FF9500]/28 bg-[#FF9500]/10 px-3.5 py-2.5 dark:border-[#FF9F0A]/28 dark:bg-[#FF9F0A]/14">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -1141,6 +1178,16 @@ export function LedgerPage({
             onSuccess={(count) => {
               onChanged('transactions');
               showToast(`已完成 ${count} 個戶口快速對數校準`);
+            }}
+          />
+        )}
+        {puzzleModalOpen && (
+          <UncategorizedPuzzleModal
+            open={puzzleModalOpen}
+            onClose={() => setPuzzleModalOpen(false)}
+            onResolved={(count) => {
+              onChanged('transactions');
+              showToast(`已成功拆解 ${count} 筆待分類紀錄（現時戶口餘額保持不變）`);
             }}
           />
         )}

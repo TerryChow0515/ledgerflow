@@ -164,12 +164,12 @@ export function detectGenericFpsTransfer(merchantName: string): boolean {
 const ENGLISH_CATEGORY_HINTS: Array<{ keywords: RegExp; categoryTokens: string[] }> = [
   {
     keywords:
-      /tamjai|譚仔|mcdonald|麥當勞|starbucks|星巴克|pacific\s*coffee|fairwood|大快活|cafe\s*de\s*coral|大家樂|mx\b|美心|deliveroo|foodpanda|keeta|sushi|sushiro|壽司郎|genki|元気|元氣|tsui\s*wah|翠華|kfc|pizza|yoshinoya|吉野家|restaurant|cafe|bakery|茶餐廳|冰室|燒味|燒鵝|米線|麵|拉麵|火鍋|點心|dim\s*sum/i,
+      /tamjai|譚仔|mcdonald|麥當勞|starbucks|星巴克|pacific\s*coffee|fairwood|大快活|cafe\s*de\s*coral|大家樂|mx\b|maxim|美心|saizeriya|薩莉亞|bakehouse|heytea|喜茶|luckin|瑞幸|tenren|天仁|chicha|吃茶三千|pret\s*a\s*manger|shake\s*shack|five\s*guys|mos\s*burger|outback|nam\s*kee|南記|kee\s*wah|奇華|arome|東海堂|saint\s*honore|聖安娜|chateraise|deliveroo|foodpanda|keeta|uber\s*eats|sushi|sushiro|壽司郎|genki|元気|元氣|tsui\s*wah|翠華|kfc|pizza|phd|yoshinoya|吉野家|catering|restaurant|cafe|bakery|茶餐廳|冰室|燒味|燒鵝|米線|麵|拉麵|火鍋|點心|dim\s*sum/i,
     categoryTokens: ['餐飲', '飲食', '食'],
   },
   {
     keywords:
-      /mtr|港鐵|kmb|九巴|citybus|城巴|uber|taxi|的士|octopus|八達通|star\s*ferry|天星小輪|cathay\s*pacific|國泰|hk\s*express|airport\s*express|機場快線|tram|電車|shell|esso|caltex|sinopec|parking|停車場|隧道/i,
+      /mtr|港鐵|kmb|九巴|citybus|城巴|\buber\b|taxi|的士|octopus|八達通|hketoll|易通行|autotoll|快易通|wilson\s*parking|威信|star\s*ferry|天星小輪|cathay\s*pacific|國泰|hk\s*express|airport\s*express|機場快線|tram|電車|shell|esso|caltex|sinopec|parking|停車場|隧道/i,
     categoryTokens: ['交通', '出行'],
   },
   {
@@ -179,17 +179,17 @@ const ENGLISH_CATEGORY_HINTS: Array<{ keywords: RegExp; categoryTokens: string[]
   },
   {
     keywords:
-      /parknshop|百佳|wellcome|惠康|market\s*place|7-eleven|7\s*eleven|7-11|circle\s*k|ok便利|watsons|屈臣氏|don\s*don\s*donki|donki|aeon|yata|一田|sogo|崇光|ikea|宜家|hktvmall|uniqlo|muji|無印|decathlon|apple\s*store|fortress|豐澤|broadway|百老匯|sasa|莎莎/i,
+      /parknshop|百佳|wellcome|惠康|fusion|taste|city\s*'?super|jasons|3hree6ixty|market\s*place|7-eleven|7\s*eleven|7-11|circle\s*k|ok便利|watsons|屈臣氏|don\s*don\s*donki|donki|daiso|living\s*plaza|log-on|aeon|yata|一田|sogo|崇光|ikea|宜家|hktvmall|uniqlo|gu\s*hong\s*kong|muji|無印|decathlon|taobao|淘寶|pinduoduo|拼多多|jd\.com|京東|cainiao|菜鳥|sf\s*express|順豐|amazon|apple\s*store|fortress|豐澤|broadway|百老匯|sasa|莎莎/i,
     categoryTokens: ['日常', '雜費', '日用', '超市', '購物'],
   },
   {
     keywords:
-      /netflix|spotify|disney\+|youtube|icloud|apple\.com\/bill|steam|playstation|nintendo|cinema|戲院|emperor\s*cinemas|mcl|movie|kkbox|chatgpt|openai|claude|don\s*quijote/i,
+      /netflix|spotify|disney\+|youtube|google\s*one|icloud|apple\.com\/bill|itunes\.com\/bill|steam|playstation|nintendo|cinema|戲院|emperor\s*cinemas|mcl|movie|kkbox|adobe|microsoft|github|chatgpt|openai|claude|anthropic|don\s*quijote/i,
     categoryTokens: ['娛樂', '消遣', '訂閱', '購物'],
   },
   {
     keywords:
-      /clp|中電|hkelectric|港燈|towngas|煤氣|water\s*supplies|水務|cmhk|csl|3hk|smartone|hkt|netvigator|hkbn|香港寬頻|insurance|保險|aia|prudential|manulife|fwd|bupa|bowtie|management\s*fee|管理費|rates|差餉/i,
+      /clp|中電|hkelectric|港燈|towngas|煤氣|wsd|water\s*supplies|水務|ird|稅務|rvd|差餉|cmhk|china\s*mobile|csl|1010|3hk|smartone|birdie|自由鳥|sosim|club\s*sim|now\s*tv|mytv|hkt|netvigator|hkbn|香港寬頻|insurance|保險|aia|prudential|manulife|fwd|axa|bupa|bowtie|blue\s*cross|management\s*fee|管理費|rates/i,
     categoryTokens: ['固定', '訂閱', '帳單', '水電'],
   },
   {

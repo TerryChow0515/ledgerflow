@@ -57,6 +57,10 @@ import {
   type FpsPassThroughUpgradeInput,
 } from './fps-passthrough';
 import {
+  localApplyPuzzleResolutions,
+  type ApplyPuzzleResolutionItem,
+} from './uncategorized-puzzle';
+import {
   deleteReceiptFromGoogleDrive,
   downloadReceiptFromGoogleDrive,
   syncWithGoogleDrive,
@@ -440,6 +444,12 @@ export const api = {
     upgrades: FpsPassThroughUpgradeInput[],
   ): Promise<{ upgradedCount: number; entries: JournalEntryDto[] }> {
     return runLocal(() => localApplyFpsPassThroughUpgrades(upgrades));
+  },
+
+  applyPuzzleResolutions(
+    items: ApplyPuzzleResolutionItem[],
+  ): Promise<{ resolvedCount: number; entries: JournalEntryDto[] }> {
+    return runLocal(() => localApplyPuzzleResolutions(items));
   },
 
   askAiAssistant(payload: AiAssistantRequestInput): Promise<AiAssistantResponseDto> {

@@ -45,25 +45,25 @@ const IGNORE_AMOUNT_LINE_RE =
 
 const LOCAL_HK_CATEGORY_HINTS: Array<{ re: RegExp; tokens: string[]; receiptType?: ReceiptOcrDraftDto['receiptType'] }> = [
   {
-    re: /tamjai|譚仔|mcdonald|麥當勞|starbucks|星巴克|pacific\s*coffee|fairwood|大快活|cafe\s*de\s*coral|大家樂|美心|deliveroo|foodpanda|keeta|sushiro|壽司郎|genki|元気|元氣|tsui\s*wah|翠華|kfc|pizza|吉野家|restaurant|cafe|bakery|茶餐廳|冰室|燒味|燒鵝|米線|拉麵|火鍋|點心|食/i,
+    re: /tamjai|譚仔|mcdonald|麥當勞|starbucks|星巴克|pacific\s*coffee|fairwood|大快活|cafe\s*de\s*coral|大家樂|maxim|美心|saizeriya|薩莉亞|bakehouse|heytea|喜茶|luckin|瑞幸|tenren|天仁|pret\s*a\s*manger|shake\s*shack|five\s*guys|mos\s*burger|outback|nam\s*kee|南記|kee\s*wah|奇華|arome|東海堂|saint\s*honore|聖安娜|chateraise|deliveroo|foodpanda|keeta|uber\s*eats|sushiro|壽司郎|genki|元気|元氣|tsui\s*wah|翠華|kfc|pizza|phd|吉野家|restaurant|cafe|bakery|catering|茶餐廳|冰室|燒味|燒鵝|米線|拉麵|火鍋|點心|食/i,
     tokens: ['餐飲', '飲食', '食'],
     receiptType: 'restaurant',
   },
   {
-    re: /parknshop|百佳|wellcome|惠康|7-eleven|7-11|circle\s*k|donki|驚安|watsons|屈臣氏|mannings|萬寧|hktvmall|aeon|一田|yata|market\s*place|超市|超級市場/i,
+    re: /parknshop|百佳|wellcome|惠康|fusion|taste|city\s*'?super|jasons|3hree6ixty|7-eleven|7-11|circle\s*k|donki|驚安|daiso|living\s*plaza|log-on|watsons|屈臣氏|mannings|萬寧|hktvmall|aeon|一田|yata|sogo|崇光|uniqlo|gu\s*hong\s*kong|muji|無印|decathlon|ikea|宜家|taobao|淘寶|pinduoduo|拼多多|jd\.com|京東|cainiao|菜鳥|sf\s*express|順豐|amazon|fortress|豐澤|broadway|百老匯|market\s*place|超市|超級市場/i,
     tokens: ['日常', '雜費', '超市', '購物'],
     receiptType: 'supermarket',
   },
   {
-    re: /\bmtr\b|港鐵|kmb|九巴|citybus|城巴|uber|taxi|的士|octopus|八達通|ferry|cathay|國泰|hk\s*express|airport|shell|esso|parking|停車場|隧道/i,
+    re: /\bmtr\b|港鐵|kmb|九巴|citybus|城巴|\buber\b|taxi|的士|octopus|八達通|hketoll|易通行|autotoll|快易通|wilson\s*parking|威信|ferry|cathay|國泰|hk\s*express|airport|shell|esso|caltex|parking|停車場|隧道/i,
     tokens: ['交通', '出行'],
   },
   {
-    re: /clp|中電|hkelectric|港燈|towngas|煤氣|hkbn|香港寬頻|netvigator|csl|smartone|3hk|china\s*mobile|netflix|spotify|disney|apple\.com\/bill|icloud|chatgpt|openai/i,
+    re: /clp|中電|hkelectric|港燈|towngas|煤氣|wsd|water\s*supplies|水務|ird|稅務|rvd|差餉|hkbn|香港寬頻|netvigator|csl|1010|smartone|3hk|cmhk|china\s*mobile|birdie|自由鳥|sosim|club\s*sim|now\s*tv|mytv|netflix|spotify|disney|youtube|google\s*one|apple\.com\/bill|itunes\.com\/bill|icloud|adobe|microsoft|github|chatgpt|openai|claude|anthropic/i,
     tokens: ['固定', '訂閱', '水電', '娛樂'],
   },
   {
-    re: /clinic|診所|hospital|醫院|dental|牙醫|pharmacy|藥房|medical|醫療/i,
+    re: /clinic|診所|hospital|醫院|dental|牙醫|pharmacy|藥房|medical|醫療|bupa|bowtie/i,
     tokens: ['醫療', '保健'],
   },
 ];
@@ -135,8 +135,9 @@ function resolveCategoryForMerchant(
   canonicalMerchant?: string;
   receiptType: ReceiptOcrDraftDto['receiptType'];
 } {
-  const defaultCat =
-    categories.find((c) => c.name !== SYSTEM_UNCAT_NAME) ?? categories[0] ?? { id: '', name: SYSTEM_UNCAT_NAME };
+  const uncatCat =
+    categories.find((c) => c.name === SYSTEM_UNCAT_NAME) ??
+    categories[0] ?? { id: '', name: SYSTEM_UNCAT_NAME };
   const validCatIds = new Set(categories.map((c) => c.id));
 
   let detectedType: ReceiptOcrDraftDto['receiptType'] = 'general';
@@ -193,8 +194,8 @@ function resolveCategoryForMerchant(
   }
 
   return {
-    categoryId: defaultCat.id,
-    categoryName: defaultCat.name,
+    categoryId: uncatCat.id,
+    categoryName: uncatCat.name,
     receiptType: detectedType,
   };
 }

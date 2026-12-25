@@ -167,7 +167,8 @@ export function PdfImportModal({
     setRows([]);
     setRowFilter('all');
     setError(null);
-    const defaultTarget = paymentAccounts[0]?.id ?? '';
+    // 預設銀行／資產帳戶（避免含收入的月結單被誤預設為信用卡而入唔到數）
+    const defaultTarget = assetAccounts[0]?.id ?? paymentAccounts[0]?.id ?? '';
     setTargetAccountId(defaultTarget);
     setFpsTargetWalletId(matchWalletAccountForFps(assetAccounts, defaultTarget));
     setBulkCategoryId(visibleExpenseAccounts[0]?.id ?? expenseAccounts[0]?.id ?? '');

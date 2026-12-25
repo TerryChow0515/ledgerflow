@@ -1534,6 +1534,21 @@ export function QuickEntryModal({
     }
 
     const frozenOccurredAt = occurredAtIso ?? new Date().toISOString();
+
+    // v8.2 保護：大額二次確認＋未來日期提示
+    if (amountCents >= 10_000_000) {
+      if (!window.confirm(`此筆金額高達 ${formatHkd(amountCents)}，請確認金額無誤？`)) return;
+    }
+    if (getHkDateKey(frozenOccurredAt) > getHkDateKey(new Date().toISOString())) {
+      if (
+        !window.confirm(
+          `日期 ${getHkDateKey(frozenOccurredAt)} 係未來日期，入帳後會即時影響現時餘額。確定要入帳？`,
+        )
+      ) {
+        return;
+      }
+    }
+
     const clientDedupeKey = `qm_${nextUuid()}`;
     const normalizedTags = normalizeTags(tags);
 

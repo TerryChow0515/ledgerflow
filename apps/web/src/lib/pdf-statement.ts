@@ -662,7 +662,7 @@ function mergeWrappedStatementLines(
   return merged;
 }
 
-function guessCategoryForStatementMerchant(
+export function guessCategoryForStatementMerchant(
   merchant: string,
   merchantRules: MerchantRuleDto[],
   expenseAccounts: AccountDto[],
@@ -816,6 +816,52 @@ function extractTrailingAmountFields(rest: string): { descPart: string; amtToken
   return null;
 }
 
+const STMT_NUM_TOKEN_RE = /[+-]?\(?(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}\)?(?:\s*(?:CR|DR))?/gi;
+const STMT_TAIL_RE =
+  /((?:\s+(?:HKD|HK\$|\$)?\s*[+-]?\(?(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}\)?(?:\s*(?:CR|DR))?)+)\s*$/i;
+const OPENING_BALANCE_LINE_RE =
+  /balance\s*b\/f|opening\s+balance|brought\s+forward|承前結餘|承上結餘|期初結餘|上期結餘/i;
+
+function tokenToCents(tok: string): number | null {
+  try {
+    const n = parseHkdStringToCents(tok.replace(/[^0-9.]/g, ''));
+    return Number.isSafeInteger(n) ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 標題列同時含日期＋結餘欄＋說明／收支欄，視為「帶 Balance 結餘欄」的銀行戶口月結單 */
+export function hasStatementBalanceColumn(lines: string[]): boolean {
+  return lines.some(
+    (l) =>
+      /date|日期/i.test(l) &&
+      /balance|結餘|餘額/i.test(l) &&
+      /description|details|particulars|transaction|withdraw|debit|deposit|credit|amount|摘要|交易|詳情|支出|存入|提款|金額/i.test(
+        l,
+      ),
+  );
+}
+
+/**
+ * 帶結餘欄的月結單：把行尾「[支出] [存入] 結餘」拆開，只保留單一非零交易金額，並回傳結餘供推算收支方向。
+ * 結餘欄永遠不會被當成交易金額。
+ */
+function splitBalanceColumn(rest: string): { rest: string; balanceCents: number } | null {
+  const tail = STMT_TAIL_RE.exec(rest);
+  if (!tail) return null;
+  const tokens = tail[1]!.match(STMT_NUM_TOKEN_RE);
+  if (!tokens || tokens.length < 2) return null;
+  const balanceCents = tokenToCents(tokens[tokens.length - 1]!);
+  if (balanceCents === null) return null;
+  const nonZero = tokens
+    .slice(0, -1)
+    .filter((t) => (tokenToCents(t) ?? 0) > 0);
+  if (nonZero.length === 0) return null;
+  const desc = rest.slice(0, rest.length - tail[0].length).trim();
+  return { rest: `${desc} ${nonZero[0]!.trim()}`, balanceCents };
+}
+
 /**
  * 純本機規則解析香港銀行／信用卡 PDF 文字行，產出可預覽編輯與去重的交易清單。
  */
@@ -849,17 +895,37 @@ export function parseHkBankStatementLines(
 
   const normalizedLines = mergeWrappedStatementLines(lines, ctx);
   const results: ParsedStatementRow[] = [];
+  const hasBalanceColumn = hasStatementBalanceColumn(lines);
+  let prevBalanceCents: number | null = null;
 
   for (let i = 0; i < normalizedLines.length; i++) {
     const rawLine = normalizedLines[i]!.trim();
     if (!rawLine) continue;
+    if (hasBalanceColumn && OPENING_BALANCE_LINE_RE.test(rawLine)) {
+      const nums = rawLine.match(STMT_NUM_TOKEN_RE);
+      if (nums && nums.length > 0) {
+        const seeded = tokenToCents(nums[nums.length - 1]!);
+        if (seeded !== null) prevBalanceCents = seeded;
+      }
+      continue;
+    }
     if (NOISE_PATTERNS.some((re) => re.test(rawLine))) continue;
 
     const dateMatch = extractLeadingDate(rawLine, ctx);
     if (!dateMatch || !dateMatch.rest) continue;
     if (dateMatch.month === 12) ctx.sawDecember = true;
 
-    const extracted = extractTrailingAmountFields(dateMatch.rest);
+    let rowBalanceCents: number | null = null;
+    let restForAmount = dateMatch.rest;
+    if (hasBalanceColumn) {
+      const split = splitBalanceColumn(dateMatch.rest);
+      if (split) {
+        restForAmount = split.rest;
+        rowBalanceCents = split.balanceCents;
+      }
+    }
+
+    const extracted = extractTrailingAmountFields(restForAmount);
     if (!extracted) continue;
 
     const { descPart, amtToken } = extracted;
@@ -876,6 +942,16 @@ export function parseHkBankStatementLines(
       continue;
     }
     if (!Number.isSafeInteger(amountCents) || amountCents <= 0) continue;
+
+    // 以結餘變動推算收支方向（結餘 = 上一行結餘 ± 交易金額）
+    let dirFromBalance: 'in' | 'out' | null = null;
+    if (rowBalanceCents !== null) {
+      if (prevBalanceCents !== null) {
+        if (prevBalanceCents + amountCents === rowBalanceCents) dirFromBalance = 'in';
+        else if (prevBalanceCents - amountCents === rowBalanceCents) dirFromBalance = 'out';
+      }
+      prevBalanceCents = rowBalanceCents;
+    }
 
     // 清理 ## / 卡種前綴、尾巴幣種與冗餘 HKG / HONG KONG 顯示雜訊
     let merchantName = cleanBankMerchantPrefix(
@@ -896,8 +972,12 @@ export function parseHkBankStatementLines(
     const looksLikeRefundWord = /\b(?:refund|cashback|rebate)\b|退款|退回|回贈/i.test(merchantName);
 
     let txKind: 'expense' | 'income' | 'refund' | 'transfer';
-    if (ctx.isSavingsContext) {
-      if (isDr || isMinus) {
+    if (ctx.isSavingsContext || hasBalanceColumn) {
+      if (dirFromBalance === 'out') {
+        txKind = 'expense';
+      } else if (dirFromBalance === 'in') {
+        txKind = looksLikeRefundWord && !looksLikeIncome ? 'refund' : 'income';
+      } else if (isDr || isMinus) {
         txKind = 'expense';
       } else if (looksLikeIncome || isCr) {
         txKind = 'income';

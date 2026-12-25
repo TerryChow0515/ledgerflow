@@ -21,7 +21,9 @@ import { deleteReceiptFromGoogleDrive } from '../google-drive';
 import {
   createEmptyLearningMemory,
   normalizeLearningMemory,
+  recordLearningFeedbackInMemory,
 } from '../learning-memory';
+import { guessCategoryForStatementMerchant } from '../pdf-statement';
 import { insertManualIntoVault, LocalEngineError } from './vault-core';
 import {
   canonicalizeIsoTimestamp,
@@ -433,7 +435,19 @@ export async function localPreviewCsvImport(
     const matchedRule = activeRules.find((r) =>
       normMerch.includes(normalizeMerchantName(r.keyword)),
     );
-    const matchedCatId = matchedRule?.expenseAccountId ?? uncat?.id ?? null;
+    const matchedCatId =
+      txKind === 'income'
+        ? null
+        : (guessCategoryForStatementMerchant(
+            merchantName,
+            vault.merchantRules,
+            vault.accounts,
+            txKind,
+            vault.learningMemory,
+          ).id ??
+          matchedRule?.expenseAccountId ??
+          uncat?.id ??
+          null);
 
     const dayKey = getHkDateKey(occurredAt);
     const isDuplicate = vault.entries.some(
@@ -529,6 +543,27 @@ export async function localCommitCsvImport(
         { source: 'csv_import', skipRecompute: true },
       );
       imported.push(entry);
+      if (
+        (r.txKind === 'expense' || r.txKind === 'refund') &&
+        expenseAccountId &&
+        expenseAccountId !== uncat?.id
+      ) {
+        // 用戶在預覽確認的分類，寫入本機學習記憶，下次匯入同商戶自動命中
+        vault.learningMemory = recordLearningFeedbackInMemory(
+          vault.learningMemory,
+          {
+            rawMerchantName: r.merchantName,
+            correctedMerchantName: null,
+            txKind: r.txKind,
+            accountId: data.accountId,
+            counterAccountId: null,
+            expenseAccountId,
+            wasCorrected: true,
+            source: 'csv_import',
+          },
+          vault.accounts,
+        );
+      }
     }
 
     if (preserve && imported.length > 0 && preBalances.size > 0) {

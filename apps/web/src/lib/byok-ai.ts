@@ -501,14 +501,12 @@ export async function testByokAiConnection(settings: ByokAiSettings): Promise<st
   return res.reply || '連線正常 ✓';
 }
 
-export async function askByokAiAssistant(
-  payload: AiAssistantRequestInput,
-): Promise<AiAssistantResponseDto> {
-  const settings = readByokAiSettingsSync();
-  const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
-  if (!settings || isOffline) {
-    return askOfflineLocalAssistant(payload.message);
-  }
+export async function buildAiAssistantContextObject(options?: {
+  includeMerchants?: boolean;
+  includeNotes?: boolean;
+}): Promise<Record<string, unknown>> {
+  const includeMerchants = options?.includeMerchants !== false;
+  const includeNotes = Boolean(options?.includeNotes);
 
   const [vault, summary, analytics] = await Promise.all([
     loadVault(),
@@ -528,15 +526,16 @@ export async function askByokAiAssistant(
     .slice()
     .sort((a, b) => toEpochMs(b.occurredAt) - toEpochMs(a.occurredAt))
     .slice(0, 20)
-    .map((e) => ({
+    .map((e, idx) => ({
       date: e.occurredAt.slice(0, 10),
       kind: e.txKind,
-      merchant: redactPiiText(e.merchantName).text,
+      merchant: includeMerchants ? redactPiiText(e.merchantName).text : `[已隱藏商戶 #${idx + 1}]`,
       amountHkd: (e.amountCents / 100).toFixed(2),
       category: e.lines.find((l) => l.accountKind === 'expense')?.accountName ?? null,
       account:
         e.lines.find((l) => l.accountKind === 'asset' || l.accountKind === 'liability')
           ?.accountName ?? null,
+      ...(includeNotes && e.note ? { note: redactPiiText(e.note).text } : {}),
     }));
 
   const freedom = computeFinancialFreedomMetrics(vault);
@@ -545,7 +544,7 @@ export async function askByokAiAssistant(
     freedom.freeLiquidCents - freedom.monthlyExpenseBaselineCents * 3,
   );
 
-  const contextJson = JSON.stringify({
+  return {
     todayHk: hk.dateKey,
     cycleLabel: summary.cycleLabel,
     dailyAllowanceHkd: formatHkd(summary.safeToSpend.dailyAllowanceCents),
@@ -568,7 +567,28 @@ export async function askByokAiAssistant(
     paymentAccounts,
     expenseCategories,
     recentEntries: recent20,
-  });
+  };
+}
+
+export async function askByokAiAssistant(
+  payload: AiAssistantRequestInput,
+): Promise<AiAssistantResponseDto> {
+  const settings = readByokAiSettingsSync();
+  const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  if (!settings || isOffline) {
+    return askOfflineLocalAssistant(payload.message);
+  }
+
+  const hk = getHkDateParts();
+  const [vault, summary, ctxObj] = await Promise.all([
+    loadVault(),
+    computeLocalDashboardSummary(),
+    buildAiAssistantContextObject({
+      includeMerchants: payload.includeMerchants,
+      includeNotes: payload.includeNotes,
+    }),
+  ]);
+  const contextJson = JSON.stringify(ctxObj);
 
   const systemPrompt = `你是香港個人複式記帳 App「智帳通 LedgerFlow」的粵語 AI 財務助手。請以自然親切的香港繁體中文回答。
 你必須只輸出一個合法 JSON 物件，結構如下：

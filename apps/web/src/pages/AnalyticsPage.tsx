@@ -522,7 +522,7 @@ export function AnalyticsPage({
                   <TrendingDown className="h-3 w-3" />
                 ) : null}
                 {deltaUp ? '+' : ''}
-                {analytics.expenseDeltaPercent}%
+                {hideAmounts ? '••%' : `${analytics.expenseDeltaPercent}%`}
               </span>
             ) : (
               <span className="text-[#8E8E93]">上期無紀錄</span>
@@ -603,7 +603,8 @@ export function AnalyticsPage({
                     strokeWidth="20"
                     className="text-[#767680]/12 dark:text-[#767680]/25"
                   />
-                  {donutGeometry.segments.map((seg) => {
+                  {!hideAmounts &&
+                    donutGeometry.segments.map((seg) => {
                     const isSelected = selectedCategoryId === seg.slice.expenseAccountId;
                     const dimmed = selectedCategoryId !== null && !isSelected;
                     return (
@@ -653,7 +654,7 @@ export function AnalyticsPage({
                         })}
                       </span>
                       <span className="text-[11px] font-semibold text-[#007AFF] dark:text-[#0A84FF]">
-                        {activeSlice.percentage}% · {activeSlice.txCount} 筆
+                        {hideAmounts ? '••%' : `${activeSlice.percentage}%`} · {activeSlice.txCount} 筆
                       </span>
                     </>
                   ) : (
@@ -718,12 +719,12 @@ export function AnalyticsPage({
                             {displayHkd(slice.spentCents, hideAmounts)}
                           </span>
                           <span className="ml-1.5 text-[11px] font-medium tabular-nums text-[#8E8E93]">
-                            {slice.percentage}%
+                            {hideAmounts ? '••%' : `${slice.percentage}%`}
                           </span>
                         </div>
                       </div>
 
-                      {budgetPct !== null && (
+                      {budgetPct !== null && !hideAmounts && (
                         <div className="mt-1.5 flex items-center gap-2 pl-4">
                           <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#767680]/15 dark:bg-[#767680]/30">
                             <div

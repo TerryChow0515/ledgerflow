@@ -56,6 +56,7 @@ export function CsvImportModal({
   );
 
   const [accountId, setAccountId] = useState('');
+  const [revenueAccounts, setRevenueAccounts] = useState<AccountDto[]>([]);
   const [csvText, setCsvText] = useState('');
   const [fileName, setFileName] = useState<string | null>(null);
   const [preview, setPreview] = useState<CsvImportPreviewResponseDto | null>(null);
@@ -93,10 +94,11 @@ export function CsvImportModal({
 
   useEffect(() => {
     if (!open) return;
-    if (!accountId && paymentAccounts[0]) {
-      setAccountId(paymentAccounts[0].id);
+    const preferred = assetAccounts[0]?.id ?? paymentAccounts[0]?.id ?? '';
+    if ((!accountId || !paymentAccounts.some((a) => a.id === accountId)) && preferred) {
+      setAccountId(preferred);
     }
-  }, [open, accountId, paymentAccounts]);
+  }, [open, accountId, assetAccounts, paymentAccounts]);
 
   if (!open) return null;
 
@@ -132,6 +134,7 @@ export function CsvImportModal({
         api.previewCsvImport({ accountId, csvText }),
         loadVault(),
       ]);
+      setRevenueAccounts(vault.accounts.filter((a) => a.kind === 'revenue' && a.isActive));
       const fpsMatches = findFpsPassThroughMatches(
         vault.entries,
         res.rows.map((r) => ({
@@ -149,11 +152,11 @@ export function CsvImportModal({
           const key = String(r.rowIndex);
           const upgradeTarget = fpsMatches.upgradeTargetsByIncomingId.get(key);
           const coveredReal = fpsMatches.alreadyCoveredByRealEntryId.get(key);
-          return {
+            return {
             ...r,
             matchedFpsUpgradeEntryId: upgradeTarget?.id ?? null,
             coveredByRealMerchant: coveredReal?.merchantName ?? null,
-            selected: !r.isDuplicate && !coveredReal,
+            selected: !r.isDuplicate && !r.isPaymentNotice && !coveredReal,
           };
         }),
       );
@@ -194,6 +197,7 @@ export function CsvImportModal({
       }
 
       if (insertRows.length > 0) {
+        const fallbackCounter = paymentAccounts.find((a) => a.id !== accountId)?.id ?? null;
         await api.commitCsvImport(
           {
             accountId,
@@ -202,7 +206,14 @@ export function CsvImportModal({
               merchantName: r.merchantName,
               txKind: r.txKind,
               amountCents: r.amountCents,
-              expenseAccountId: r.expenseAccountId,
+              expenseAccountId:
+                r.txKind === 'expense' || r.txKind === 'refund'
+                  ? (r.expenseAccountId ?? null)
+                  : null,
+              counterAccountId:
+                r.txKind === 'transfer' ? (r.counterAccountId ?? fallbackCounter) : null,
+              revenueAccountId: r.txKind === 'income' ? (r.revenueAccountId ?? null) : null,
+              transferDirection: r.txKind === 'transfer' ? r.transferDirection : undefined,
               excludeFromBudget: false,
               note: r.note,
             })),
@@ -419,12 +430,20 @@ export function CsvImportModal({
                         </span>
                         <span
                           className={`shrink-0 text-[13px] font-semibold tabular-nums ${
-                            row.txKind === 'income' || row.txKind === 'refund'
-                              ? 'text-[#34C759] dark:text-[#30D158]'
-                              : 'text-[#1D1D1F] dark:text-white'
+                            row.txKind === 'transfer'
+                              ? 'text-[#007AFF] dark:text-[#64D2FF]'
+                              : row.txKind === 'income' || row.txKind === 'refund'
+                                ? 'text-[#34C759] dark:text-[#30D158]'
+                                : 'text-[#1D1D1F] dark:text-white'
                           }`}
                         >
-                          {row.txKind === 'expense' ? '-' : '+'}
+                          {row.txKind === 'transfer'
+                            ? row.transferDirection === 'in'
+                              ? '⇄ +'
+                              : '⇄ -'
+                            : row.txKind === 'expense'
+                              ? '-'
+                              : '+'}
                           {formatHkd(row.amountCents)}
                         </span>
                       </div>
@@ -435,6 +454,36 @@ export function CsvImportModal({
                           {row.isDuplicate && (
                             <span className="ml-1.5 rounded bg-[#FF9500]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#FF9500]">
                               疑似重複
+                            </span>
+                          )}
+                          {row.semanticTag === 'paired_self_transfer' && (
+                            <span className="ml-1.5 rounded bg-[#007AFF]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[#007AFF] dark:text-[#64D2FF]">
+                              🔄 同額互轉淨額化
+                            </span>
+                          )}
+                          {row.semanticTag === 'topup' && (
+                            <span className="ml-1.5 rounded bg-[#007AFF]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[#007AFF] dark:text-[#64D2FF]">
+                              🚇 錢包增值
+                            </span>
+                          )}
+                          {row.semanticTag === 'atm' && (
+                            <span className="ml-1.5 rounded bg-[#007AFF]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[#007AFF] dark:text-[#64D2FF]">
+                              💵 ATM 提款
+                            </span>
+                          )}
+                          {row.semanticTag === 'card_payment' && (
+                            <span className="ml-1.5 rounded bg-[#5856D6]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[#5856D6] dark:text-[#A5A4FF]">
+                              💳 繳付卡數
+                            </span>
+                          )}
+                          {row.semanticTag === 'refund' && (
+                            <span className="ml-1.5 rounded bg-[#34C759]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[#248A3D] dark:text-[#30D158]">
+                              ↩️ 退款沖銷
+                            </span>
+                          )}
+                          {row.semanticTag === 'fps' && (
+                            <span className="ml-1.5 rounded bg-[#FF9500]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[#C93400] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]">
+                              ⚡ FPS／錢包
                             </span>
                           )}
                           {row.coveredByRealMerchant && (
@@ -449,33 +498,113 @@ export function CsvImportModal({
                           )}
                         </span>
 
-                        {row.txKind !== 'income' ? (
+                        <div className="flex flex-wrap items-center gap-1">
                           <select
-                            value={row.expenseAccountId ?? ''}
-                            onChange={(e) =>
+                            value={row.txKind}
+                            onChange={(e) => {
+                              const nextKind = e.target.value as EditableImportRow['txKind'];
+                              const fallbackPeer =
+                                paymentAccounts.find((a) => a.id !== accountId)?.id ?? null;
                               setRows((prev) =>
                                 prev.map((r, i) =>
                                   i === idx
-                                    ? { ...r, expenseAccountId: e.target.value || null }
+                                    ? {
+                                        ...r,
+                                        txKind: nextKind,
+                                        counterAccountId:
+                                          nextKind === 'transfer'
+                                            ? (r.counterAccountId ?? fallbackPeer)
+                                            : null,
+                                      }
                                     : r,
                                 ),
-                              )
-                            }
-                            className="rounded-lg bg-[#F2F2F7] px-2 py-0.5 text-[11px] font-medium text-[#1D1D1F] outline-none dark:bg-[#2C2C2E] dark:text-white"
+                              );
+                            }}
+                            className="rounded-lg bg-[#F2F2F7] px-1.5 py-0.5 text-[11px] font-semibold text-[#1D1D1F] outline-none dark:bg-[#2C2C2E] dark:text-white"
                           >
-                            <option value="">待分類</option>
-                            {visibleCategories.map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.icon ? `${c.icon} ` : ''}
-                                {c.name}
-                              </option>
-                            ))}
+                            <option value="expense">支出</option>
+                            <option value="transfer">內部轉帳</option>
+                            <option value="refund">退款沖銷</option>
+                            <option value="income">收入</option>
                           </select>
-                        ) : (
-                          <span className="rounded bg-[#34C759]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[#34C759]">
-                            收入
-                          </span>
-                        )}
+
+                          {row.txKind === 'transfer' ? (
+                            <select
+                              value={
+                                row.counterAccountId ??
+                                paymentAccounts.find((a) => a.id !== accountId)?.id ??
+                                ''
+                              }
+                              onChange={(e) =>
+                                setRows((prev) =>
+                                  prev.map((r, i) =>
+                                    i === idx
+                                      ? { ...r, counterAccountId: e.target.value || null }
+                                      : r,
+                                  ),
+                                )
+                              }
+                              className="rounded-lg bg-[#007AFF]/12 px-2 py-0.5 text-[11px] font-semibold text-[#007AFF] outline-none dark:bg-[#0A84FF]/22 dark:text-[#64D2FF]"
+                            >
+                              {paymentAccounts
+                                .filter((a) => a.id !== accountId)
+                                .map((acc) => (
+                                  <option key={acc.id} value={acc.id}>
+                                    {row.transferDirection === 'in' ? '← ' : '→ '}
+                                    {acc.icon ? `${acc.icon} ` : ''}
+                                    {acc.name}
+                                  </option>
+                                ))}
+                            </select>
+                          ) : row.txKind === 'income' ? (
+                            <select
+                              value={row.revenueAccountId ?? revenueAccounts[0]?.id ?? ''}
+                              onChange={(e) =>
+                                setRows((prev) =>
+                                  prev.map((r, i) =>
+                                    i === idx
+                                      ? { ...r, revenueAccountId: e.target.value || null }
+                                      : r,
+                                  ),
+                                )
+                              }
+                              className="rounded-lg bg-[#34C759]/14 px-2 py-0.5 text-[11px] font-semibold text-[#248A3D] outline-none dark:bg-[#30D158]/20 dark:text-[#30D158]"
+                            >
+                              {revenueAccounts.length > 0 ? (
+                                revenueAccounts.map((rev) => (
+                                  <option key={rev.id} value={rev.id}>
+                                    {rev.icon ? `${rev.icon} ` : ''}
+                                    {rev.name}
+                                  </option>
+                                ))
+                              ) : (
+                                <option value="">💰 薪金／一般收入</option>
+                              )}
+                            </select>
+                          ) : (
+                            <select
+                              value={row.expenseAccountId ?? ''}
+                              onChange={(e) =>
+                                setRows((prev) =>
+                                  prev.map((r, i) =>
+                                    i === idx
+                                      ? { ...r, expenseAccountId: e.target.value || null }
+                                      : r,
+                                  ),
+                                )
+                              }
+                              className="rounded-lg bg-[#F2F2F7] px-2 py-0.5 text-[11px] font-medium text-[#1D1D1F] outline-none dark:bg-[#2C2C2E] dark:text-white"
+                            >
+                              <option value="">待分類</option>
+                              {visibleCategories.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.icon ? `${c.icon} ` : ''}
+                                  {c.name}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                        </div>
                       </div>
                     </div>
                   </div>

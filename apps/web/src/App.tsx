@@ -48,7 +48,11 @@ import {
   type DriveSyncSnapshot,
 } from './lib/google-drive';
 import { localRestoreTrashedEntry } from './lib/local-engine/vault-core';
-import { getActiveLedgerMeta, type LedgerBookMeta } from './lib/local-engine/vault-store';
+import {
+  getActiveLedgerMeta,
+  onActiveLedgerChanged,
+  type LedgerBookMeta,
+} from './lib/local-engine/vault-store';
 import { subscribeNativeAppUrlOpen, subscribeNativeLifecycle, triggerHaptic } from './lib/native';
 import { notifyPendingSummaryOnce, syncAppBadgeCount } from './lib/notifications';
 import { displayHkd, getSavedPrivacyMode, savePrivacyMode } from './lib/privacy';
@@ -421,7 +425,7 @@ export function App() {
           );
         }
 
-        if (scope === 'all' || scope === 'transactions' || scope === 'accounts') {
+        if (scope === 'all' || scope === 'transactions' || scope === 'accounts' || scope === 'settings') {
           tasks.push(
             api.getLedger().then((ledRes) => {
               setLedger(ledRes);
@@ -429,16 +433,19 @@ export function App() {
           );
         }
 
-        if (scope === 'settings') {
-          tasks.push(loadSettings());
-        } else if (
-          (scope === 'all' || scope === 'accounts' || scope === 'sinking_funds') &&
-          activeTabRef.current === 'settings'
+        if (
+          scope === 'settings' ||
+          scope === 'all' ||
+          ((scope === 'accounts' || scope === 'sinking_funds') &&
+            (activeTabRef.current === 'settings' || settingsRef.current !== null))
         ) {
           tasks.push(loadSettings());
         }
 
-        if ((scope === 'all' || scope === 'transactions') && activeTabRef.current === 'analytics') {
+        if (
+          (scope === 'all' || scope === 'transactions' || scope === 'settings') &&
+          activeTabRef.current === 'analytics'
+        ) {
           tasks.push(loadAnalytics(analyticsOffsetRef.current));
         }
 
@@ -484,6 +491,11 @@ export function App() {
       setActiveLedgerMeta(getActiveLedgerMeta());
       void refreshCore('all');
     });
+    const unsubLedger = onActiveLedgerChanged(() => {
+      materializeDoneRef.current = false;
+      setActiveLedgerMeta(getActiveLedgerMeta());
+      void refreshCore('all');
+    });
 
     void hydrateLocalCryptConfig()
       .then(() =>
@@ -509,6 +521,7 @@ export function App() {
       active = false;
       unsubDrive();
       unsubPull();
+      unsubLedger();
     };
   }, [refreshCore]);
 
@@ -1358,6 +1371,7 @@ export function App() {
 
             {activeTab === 'settings' && (
               <SettingsPage
+                key={activeLedgerMeta.id}
                 settings={settings}
                 templates={templates}
                 loading={settingsLoading}
@@ -1664,6 +1678,7 @@ export function App() {
         {aiAssistantOpen && (
           <AiAssistantModal
             open={aiAssistantOpen}
+            hideAmounts={hideAmounts}
             onClose={() => setAiAssistantOpen(false)}
             onPosted={() => void refreshCore('transactions')}
             onEditDraft={handleEditAiDraft}
@@ -1726,6 +1741,7 @@ export function App() {
         {editTarget && (
           <EditEntryModal
             entry={editTarget}
+            hideAmounts={hideAmounts}
             assetAccounts={ledger?.assetAccounts ?? []}
             liabilityAccounts={ledger?.liabilityAccounts ?? []}
             archivedAccounts={ledger?.archivedAccounts ?? []}

@@ -54,6 +54,7 @@ import {
   saveByokAiSettings,
 } from '../lib/byok-ai';
 import {
+  getActiveLedgerId,
   loadVault,
   nextUuid,
   toEpochMs,
@@ -120,7 +121,10 @@ const KEYPAD_ROWS: string[][] = [
 
 function readSavedLastAccountId(): string | null {
   try {
-    return window.localStorage.getItem(LAST_ACCOUNT_STORAGE_KEY);
+    return (
+      window.localStorage.getItem(`${LAST_ACCOUNT_STORAGE_KEY}:${getActiveLedgerId()}`) ??
+      window.localStorage.getItem(LAST_ACCOUNT_STORAGE_KEY)
+    );
   } catch {
     return null;
   }
@@ -129,7 +133,7 @@ function readSavedLastAccountId(): string | null {
 function saveLastAccountId(id: string): void {
   if (!id) return;
   try {
-    window.localStorage.setItem(LAST_ACCOUNT_STORAGE_KEY, id);
+    window.localStorage.setItem(`${LAST_ACCOUNT_STORAGE_KEY}:${getActiveLedgerId()}`, id);
   } catch {
     // 忽略隱私瀏覽模式儲存失敗
   }
@@ -231,6 +235,13 @@ export function QuickEntryModal({
   }, [autoTriggerReceipt, open]);
 
   const [submitting, setSubmitting] = useState(false);
+  const [pendingGuardConfirm, setPendingGuardConfirm] = useState<{
+    keepOpen: boolean;
+    amountCents: number;
+    dateKey: string;
+    isLarge: boolean;
+    isFuture: boolean;
+  } | null>(null);
   const [vaultSnapshot, setVaultSnapshot] = useState<LedgerVaultData | null>(null);
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [listening, setListening] = useState(false);
@@ -281,6 +292,7 @@ export function QuickEntryModal({
     }
 
     setError(null);
+    setPendingGuardConfirm(null);
     clearToast();
     setOcrDraft(null);
     setParsingOcr(false);
@@ -376,6 +388,7 @@ export function QuickEntryModal({
     manualCategoryOverrideRef.current = false;
     setTxKind(nextKind);
     setError(null);
+    setPendingGuardConfirm(null);
     clearToast();
     setOcrDraft(null);
     setPreserveCurrentBalance(false);
@@ -398,7 +411,7 @@ export function QuickEntryModal({
     setExpenseAccountId('');
   }
 
-  // (b) 當帳戶／分類資料非同步載入後，僅針對仍為空字串 '' 的預設欄位進行回填，避免覆寫使用者在連續記帳模式下的輸入
+  // (b) 當帳戶／分類資料載入或切換帳本後，嚴格校驗所選 ID 是否存在於當前帳本有效清單，避免 HTML <select> 視覺顯示首項但提交失效舊 ID
   useEffect(() => {
     if (!open) return;
 
@@ -411,32 +424,45 @@ export function QuickEntryModal({
     const firstLiability = liabilityAccounts[0]?.id ?? '';
     const firstExpense = nonPendingExpenses[0]?.id ?? expenseAccounts[0]?.id ?? '';
 
-    const hasSavedInPayment = Boolean(savedId && allPayment.some((a) => a.id === savedId));
-    const hasSavedInAsset = Boolean(savedId && assetAccounts.some((a) => a.id === savedId));
+    const isValidPayment = (id: string) => Boolean(id && allPayment.some((a) => a.id === id));
+    const isValidAsset = (id: string) => Boolean(id && assetAccounts.some((a) => a.id === id));
+    const isValidExpense = (id: string) => Boolean(id && expenseAccounts.some((a) => a.id === id));
+
+    const hasSavedInPayment = Boolean(savedId && isValidPayment(savedId));
+    const hasSavedInAsset = Boolean(savedId && isValidAsset(savedId));
 
     if (txKind === 'expense') {
       const defaultAcc = hasSavedInPayment ? savedId! : firstAsset || firstLiability;
-      if (defaultAcc) setAccountId((prev) => (prev === '' ? defaultAcc : prev));
-      if (firstExpense) setExpenseAccountId((prev) => (prev === '' ? firstExpense : prev));
+      if (defaultAcc) setAccountId((prev) => (isValidPayment(prev) ? prev : defaultAcc));
+      if (firstExpense) setExpenseAccountId((prev) => (isValidExpense(prev) ? prev : firstExpense));
     } else if (txKind === 'transfer') {
-      const nextFrom = hasSavedInAsset ? savedId! : firstAsset;
-      if (nextFrom) setAccountId((prev) => (prev === '' ? nextFrom : prev));
+      const nextFrom = hasSavedInAsset ? savedId! : firstAsset || firstLiability;
+      const resolvedFrom = isValidPayment(accountId) ? accountId : nextFrom;
+      if (nextFrom && !isValidPayment(accountId)) {
+        setAccountId(nextFrom);
+      }
       const nextTo =
-        allPayment.find((a) => a.id !== nextFrom && a.kind === 'liability')?.id ??
-        allPayment.find((a) => a.id !== nextFrom)?.id ??
+        allPayment.find((a) => a.id !== resolvedFrom && a.kind === 'liability')?.id ??
+        allPayment.find((a) => a.id !== resolvedFrom)?.id ??
         '';
-      if (nextTo) setCounterAccountId((prev) => (prev === '' ? nextTo : prev));
+      if (nextTo) {
+        setCounterAccountId((prev) =>
+          isValidPayment(prev) && prev !== resolvedFrom ? prev : nextTo,
+        );
+      }
     } else if (txKind === 'refund') {
       const defaultRefundAcc =
         assetAccounts.find((a) => a.name.toLowerCase().includes('payme'))?.id ??
-        (hasSavedInPayment ? savedId! : firstAsset);
-      if (defaultRefundAcc) setAccountId((prev) => (prev === '' ? defaultRefundAcc : prev));
-      if (firstExpense) setExpenseAccountId((prev) => (prev === '' ? firstExpense : prev));
+        (hasSavedInPayment ? savedId! : firstAsset || firstLiability);
+      if (defaultRefundAcc) {
+        setAccountId((prev) => (isValidPayment(prev) ? prev : defaultRefundAcc));
+      }
+      if (firstExpense) setExpenseAccountId((prev) => (isValidExpense(prev) ? prev : firstExpense));
     } else {
       const defaultIncomeAcc = hasSavedInAsset ? savedId! : firstAsset;
-      if (defaultIncomeAcc) setAccountId((prev) => (prev === '' ? defaultIncomeAcc : prev));
+      if (defaultIncomeAcc) setAccountId((prev) => (isValidAsset(prev) ? prev : defaultIncomeAcc));
     }
-  }, [open, txKind, assetAccounts, liabilityAccounts, expenseAccounts]);
+  }, [open, txKind, accountId, assetAccounts, liabilityAccounts, expenseAccounts]);
 
   // 切換至外幣時才惰性拉取最新參考匯率（避免平時多打請求）
   async function handleCurrencyChange(nextCode: string) {
@@ -1346,7 +1372,7 @@ export function QuickEntryModal({
     }
   }
 
-  async function submitEntry(keepOpen: boolean) {
+  async function submitEntry(keepOpen: boolean, bypassGuard = false) {
     setError(null);
 
     let occurredAtIso: string | undefined;
@@ -1534,20 +1560,23 @@ export function QuickEntryModal({
     }
 
     const frozenOccurredAt = occurredAtIso ?? new Date().toISOString();
+    const entryHkDateKey = getHkDateKey(frozenOccurredAt);
+    const todayHkDateKey = getHkDateKey(new Date().toISOString());
+    const isLargeAmount = amountCents >= 10_000_000;
+    const isFutureDate = entryHkDateKey > todayHkDateKey;
 
-    // v8.2 保護：大額二次確認＋未來日期提示
-    if (amountCents >= 10_000_000) {
-      if (!window.confirm(`此筆金額高達 ${formatHkd(amountCents)}，請確認金額無誤？`)) return;
+    // v8.3 保護：彈窗內建視覺二次確認（支援 iOS PWA / WebView / 自動測試，清晰顯示千分位金額與未來預定待扣說明）
+    if (!bypassGuard && (isLargeAmount || isFutureDate)) {
+      setPendingGuardConfirm({
+        keepOpen,
+        amountCents,
+        dateKey: entryHkDateKey,
+        isLarge: isLargeAmount,
+        isFuture: isFutureDate,
+      });
+      return;
     }
-    if (getHkDateKey(frozenOccurredAt) > getHkDateKey(new Date().toISOString())) {
-      if (
-        !window.confirm(
-          `日期 ${getHkDateKey(frozenOccurredAt)} 係未來日期，入帳後會即時影響現時餘額。確定要入帳？`,
-        )
-      ) {
-        return;
-      }
-    }
+    setPendingGuardConfirm(null);
 
     const clientDedupeKey = `qm_${nextUuid()}`;
     const normalizedTags = normalizeTags(tags);
@@ -2105,10 +2134,17 @@ export function QuickEntryModal({
           <div className="grid grid-cols-2 gap-2">
             <select
               value={accountId}
-              onChange={(e) => handleSelectAccount(e.target.value)}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                handleSelectAccount(nextId);
+                if (txKind === 'transfer' && counterAccountId === nextId) {
+                  const fallbackTo = paymentAccounts.find((a) => a.id !== nextId)?.id ?? '';
+                  setCounterAccountId(fallbackTo);
+                }
+              }}
               className="rounded-xl bg-white px-2.5 py-2 text-xs font-medium text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none dark:bg-[#2C2C2E] dark:text-white"
             >
-              {(txKind === 'transfer' || txKind === 'income' ? assetAccounts : paymentAccounts).map(
+              {(txKind === 'income' ? assetAccounts : paymentAccounts).map(
                 (acc) => (
                   <option key={acc.id} value={acc.id}>
                     {acc.name} {acc.kind === 'liability' ? '(卡)' : ''}
@@ -2287,9 +2323,19 @@ export function QuickEntryModal({
                 return null;
               }
             }
-            const isPastDay =
-              datePreset === 'yesterday' ||
-              getHkDateKey(draftIso) < getHkDateKey(new Date().toISOString());
+            const todayKey = getHkDateKey(new Date().toISOString());
+            const draftKey = getHkDateKey(draftIso);
+            if (draftKey > todayKey) {
+              return (
+                <div className="flex items-center gap-1.5 rounded-xl border border-[#5856D6]/30 bg-[#5856D6]/10 px-3 py-1.5 text-[11px] font-semibold text-[#5856D6] dark:border-[#5E5CE6]/35 dark:bg-[#5E5CE6]/16 dark:text-[#A5A4FF]">
+                  <Calendar className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    ⏳ 未來預定日期（{draftKey}）：到期前唔會扣減現時帳戶餘額與安全餘額
+                  </span>
+                </div>
+              );
+            }
+            const isPastDay = datePreset === 'yesterday' || draftKey < todayKey;
             if (!isPastDay) return null;
 
             const trashedIds = new Set(
@@ -2564,6 +2610,41 @@ export function QuickEntryModal({
               >
                 合併至原記錄
               </button>
+            </div>
+          )}
+          {pendingGuardConfirm && (
+            <div className="space-y-2 rounded-2xl border border-[#FF9500]/45 bg-[#FF9500]/12 p-3 text-[12px] dark:border-[#FF9F0A]/45 dark:bg-[#FF9F0A]/18">
+              {pendingGuardConfirm.isLarge && (
+                <p className="font-bold text-[#C93400] dark:text-[#FF9F0A]">
+                  ⚠️ 大額入帳二次確認：即將儲存 {formatHkd(pendingGuardConfirm.amountCents)}，請確認千分位與小數點無誤。
+                </p>
+              )}
+              {pendingGuardConfirm.isFuture && (
+                <p className="font-semibold text-[#1D1D1F] dark:text-white">
+                  ⏳ 未來預定日期（{pendingGuardConfirm.dateKey}）：將標記為「預定未到期」，到期前唔會污染或扣減現時帳戶總額。
+                </p>
+              )}
+              <div className="grid grid-cols-2 gap-2 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => setPendingGuardConfirm(null)}
+                  className="rounded-xl bg-white py-1.5 text-[12px] font-semibold text-[#1D1D1F] shadow-xs dark:bg-[#2C2C2E] dark:text-white"
+                >
+                  返回修改
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => {
+                    const keep = pendingGuardConfirm.keepOpen;
+                    setPendingGuardConfirm(null);
+                    void submitEntry(keep, true);
+                  }}
+                  className="rounded-xl bg-[#FF9500] py-1.5 text-[12px] font-bold text-white shadow-xs dark:bg-[#FF9F0A] dark:text-[#1D1D1F]"
+                >
+                  確認無誤，儲存
+                </button>
+              </div>
             </div>
           )}
           {error && (

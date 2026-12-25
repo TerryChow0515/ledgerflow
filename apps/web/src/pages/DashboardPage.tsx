@@ -232,7 +232,7 @@ export function DashboardPage({
 
   const groupedRecent = useMemo(() => {
     const todayKey = summary?.asOfHkDate;
-    const sliced = recentEntries.slice(0, 5);
+    const sliced = recentEntries.filter((e) => e.txKind !== 'adjustment').slice(0, 5);
     const groups = new Map<string, { items: JournalEntryDto[]; netSpendCents: number }>();
     for (const entry of sliced) {
       const key = getHkDateKey(entry.occurredAt);

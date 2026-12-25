@@ -27,6 +27,7 @@ import {
 } from '@ledgerflow/shared';
 import {
   buildEnvelopeDtos,
+  isEntryEffectiveForBalance,
   loadVault,
   mapAaReceivableDto,
   mapSinkingFundDto,
@@ -50,6 +51,7 @@ export interface LocalLedgerQuery {
   tag?: string;
   dateFrom?: string;
   dateTo?: string;
+  maskAmountSearch?: boolean;
   limit?: number;
   offset?: number;
 }
@@ -324,8 +326,10 @@ export async function computeLocalDashboardSummary(now = new Date()): Promise<Da
   const netLiquidAssetsCents = liquidAssetsCents - signedLiabilityCents;
   const totalNetWorthCents = liquidAssetsCents + nonLiquidAssetsCents - signedLiabilityCents;
 
-  const cycleEntries = vault.entries.filter((e) =>
-    inRange(e.occurredAt, cycle.startIso, cycle.endExclusiveIso),
+  const cycleEntries = vault.entries.filter(
+    (e) =>
+      inRange(e.occurredAt, cycle.startIso, cycle.endExclusiveIso) &&
+      isEntryEffectiveForBalance(e, hk.dateKey),
   );
 
   // 判斷固定帳單是否已於本週期扣款
@@ -364,7 +368,13 @@ export async function computeLocalDashboardSummary(now = new Date()): Promise<Da
   const daysUntilNextPayday = Math.max(1, cycle.daysUntilNextPayday);
   const dailyAllowanceCents = Math.trunc(safeToSpendCents / daysUntilNextPayday);
 
-  const envelopes = buildEnvelopeDtos(vault, cycle.cycleKey, cycle.startIso, cycle.endExclusiveIso);
+  const envelopes = buildEnvelopeDtos(
+    vault,
+    cycle.cycleKey,
+    cycle.startIso,
+    cycle.endExclusiveIso,
+    getHkDateParts(now).dateKey,
+  );
   const variableBudgetTotalCents = envelopes.reduce((s, e) => s + e.allocatedCents, 0);
   const netVariableSpendCents = cycleEntries.reduce((sum, e) => {
     if (e.excludeFromBudget) return sum;
@@ -530,10 +540,17 @@ export async function fetchLocalLedger(params?: LocalLedgerQuery): Promise<Ledge
                 : e.txKind === 'refund'
                   ? '退款 aa'
                   : '校準';
-        const amountStr = (e.amountCents / 100).toFixed(2);
-        const amountCompact = amountStr.endsWith('.00') ? amountStr.slice(0, -3) : amountStr;
+        const amountStr = params?.maskAmountSearch ? '' : (e.amountCents / 100).toFixed(2);
+        const amountCompact =
+          params?.maskAmountSearch
+            ? ''
+            : amountStr.endsWith('.00')
+              ? amountStr.slice(0, -3)
+              : amountStr;
         const origAmtStr =
-          e.originalAmountCents !== null ? (e.originalAmountCents / 100).toFixed(2) : '';
+          params?.maskAmountSearch || e.originalAmountCents === null
+            ? ''
+            : (e.originalAmountCents / 100).toFixed(2);
         const hay = [
           e.merchantName,
           e.note ?? '',
@@ -626,7 +643,13 @@ export async function computeLocalAnalytics(
       ? Math.round((expenseDeltaCents / prevTotals.expenseCents) * 100)
       : null;
 
-  const envelopes = buildEnvelopeDtos(vault, cycle.cycleKey, cycle.startIso, cycle.endExclusiveIso);
+  const envelopes = buildEnvelopeDtos(
+    vault,
+    cycle.cycleKey,
+    cycle.startIso,
+    cycle.endExclusiveIso,
+    getHkDateParts(now).dateKey,
+  );
   const envMap = new Map(envelopes.map((e) => [e.expenseAccountId, e]));
 
   const catTotals = new Map<string, { spentCents: number; txCount: number }>();

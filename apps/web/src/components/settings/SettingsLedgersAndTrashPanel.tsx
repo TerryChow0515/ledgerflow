@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BookMarked, Check, Plus, RotateCcw, Shield, Trash2 } from 'lucide-react';
-import { formatHkd, getHkDateKey, getHkDateParts } from '@ledgerflow/shared';
+import { getHkDateKey, getHkDateParts } from '@ledgerflow/shared';
 import {
   localEmptyTrash,
   localListActiveWarranties,
@@ -21,6 +21,7 @@ import {
   type WarrantyRecord,
 } from '../../lib/local-engine/vault-store';
 import { triggerHaptic } from '../../lib/native';
+import { displayHkd } from '../../lib/privacy';
 
 const BOOK_ICONS = ['📘', '✈️', '🏠', '💼', '🎉', '🐱', '🎓', '💳'];
 const BOOK_COLORS = ['#007AFF', '#269A6B', '#6E56CF', '#D45B41', '#FF9500'];
@@ -298,10 +299,12 @@ export function SettingsLedgersPanel({
 }
 
 export function SettingsTrashPanel({
+  hideAmounts = false,
   showToast,
   setError,
   onChanged,
 }: {
+  hideAmounts?: boolean;
   showToast: (msg: string) => void;
   setError: (msg: string | null) => void;
   onChanged: () => void;
@@ -409,7 +412,7 @@ export function SettingsTrashPanel({
                   <p className="truncate text-[13px] font-semibold text-[#1D1D1F] dark:text-white">
                     {rec.entry.merchantName}
                     <span className="ml-1.5 font-bold tabular-nums text-[#6E6E73] dark:text-[#AEAEB2]">
-                      {formatHkd(rec.entry.amountCents)}
+                      {displayHkd(rec.entry.amountCents, hideAmounts)}
                     </span>
                   </p>
                   <p className="text-[11px] text-[#8E8E93]">
@@ -464,9 +467,11 @@ export function SettingsTrashPanel({
 }
 
 export function SettingsWarrantyPanel({
+  hideAmounts = false,
   showToast,
   onChanged,
 }: {
+  hideAmounts?: boolean;
   showToast: (msg: string) => void;
   onChanged: () => void;
 }) {
@@ -534,7 +539,7 @@ export function SettingsWarrantyPanel({
                   <p className="truncate text-[13px] font-semibold text-[#1D1D1F] dark:text-white">
                     {item.merchantName}{' '}
                     <span className="font-bold tabular-nums text-[#6E6E73] dark:text-[#AEAEB2]">
-                      {formatHkd(item.amountCents)}
+                      {displayHkd(item.amountCents, hideAmounts)}
                     </span>
                   </p>
                   <p className="text-[11px] text-[#8E8E93]">

@@ -163,6 +163,7 @@ export function UncategorizedPuzzleModal({
           try {
             const csvRes = await api.previewCsvImport({ accountId: targetAccId, csvText: text });
             csvRes.rows.forEach((r, idx) => {
+              if (r.txKind === 'transfer' || r.isPaymentNotice) return;
               collected.push({
                 id: `csv_piece_${Date.now()}_${i}_${idx}`,
                 sourceLabel: file.name,

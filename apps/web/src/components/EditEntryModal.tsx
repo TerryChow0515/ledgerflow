@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Trash2, X } from 'lucide-react';
+import { Eye, EyeOff, Trash2, X } from 'lucide-react';
 import {
   centsToDecimalString,
   floorDivInt,
@@ -16,6 +16,7 @@ import {
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
 import { localGetEntryWarranty } from '../lib/local-engine/vault-core';
+import { displayHkd } from '../lib/privacy';
 import { ModalSheet } from './ModalSheet';
 import { TagInput } from './TagInput';
 import { AdjustmentReadonlySheet } from './edit-entry/AdjustmentReadonlySheet';
@@ -24,6 +25,7 @@ import { EntrySplitEditor, type SplitRowDraft } from './edit-entry/EntrySplitEdi
 
 interface EditEntryModalProps {
   entry: JournalEntryDto | null;
+  hideAmounts?: boolean;
   assetAccounts: AccountDto[];
   liabilityAccounts: AccountDto[];
   archivedAccounts?: AccountDto[];
@@ -51,6 +53,7 @@ function nextSplitKey(): string {
 
 export function EditEntryModal({
   entry,
+  hideAmounts = false,
   assetAccounts,
   liabilityAccounts,
   archivedAccounts = [],
@@ -88,6 +91,8 @@ export function EditEntryModal({
   const [warrantyExpiresAt, setWarrantyExpiresAt] = useState<string | null>(null);
 
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [revealAmountField, setRevealAmountField] = useState(false);
+  const [confirmingLargeCents, setConfirmingLargeCents] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -119,6 +124,8 @@ export function EditEntryModal({
     let cancelled = false;
     setError(null);
     setConfirmingDelete(false);
+    setRevealAmountField(false);
+    setConfirmingLargeCents(null);
     setOccurredAtLocal(toHkDateTimeLocalValue(entry.occurredAt));
     setMerchantName(entry.merchantName);
     setNote(entry.note ?? '');
@@ -536,6 +543,11 @@ export function EditEntryModal({
       }
     }
 
+    if (amountCents >= 10_000_000 && confirmingLargeCents !== amountCents) {
+      setConfirmingLargeCents(amountCents);
+      return;
+    }
+
     const payload: UpdateTransactionInput = {
       txKind,
       occurredAt: occurredAtIso,
@@ -724,14 +736,29 @@ export function EditEntryModal({
             />
           </div>
           <div className="col-span-2">
-            <label className="mb-1 block text-xs font-medium text-[#6E6E73] dark:text-[#98989D]">
-              金額 (HKD)
-            </label>
+            <div className="mb-1 flex items-center justify-between">
+              <label className="block text-xs font-medium text-[#6E6E73] dark:text-[#98989D]">
+                金額 (HKD)
+              </label>
+              {hideAmounts && (
+                <button
+                  type="button"
+                  onClick={() => setRevealAmountField((v) => !v)}
+                  className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-[#007AFF] dark:text-[#64D2FF]"
+                >
+                  {revealAmountField ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                  {revealAmountField ? '遮蔽' : '顯示'}
+                </button>
+              )}
+            </div>
             <input
-              type="text"
+              type={hideAmounts && !revealAmountField ? 'password' : 'text'}
               inputMode="decimal"
               value={amountText}
-              onChange={(e) => setAmountText(e.target.value)}
+              onChange={(e) => {
+                setAmountText(e.target.value);
+                setConfirmingLargeCents(null);
+              }}
               className="w-full rounded-xl border border-black/[0.08] bg-white px-3 py-2 text-right text-base font-bold tabular-nums text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF]"
             />
           </div>
@@ -965,6 +992,14 @@ export function EditEntryModal({
           onError={setError}
         />
 
+        {confirmingLargeCents !== null && (
+          <div className="space-y-2 rounded-2xl border border-[#FF9500]/45 bg-[#FF9500]/12 p-3 text-xs dark:border-[#FF9F0A]/45 dark:bg-[#FF9F0A]/18">
+            <p className="font-bold text-[#C93400] dark:text-[#FF9F0A]">
+              ⚠️ 大額修改確認：金額高達 {displayHkd(confirmingLargeCents, hideAmounts && !revealAmountField)}，請再次按下方「儲存修改」確認無誤。
+            </p>
+          </div>
+        )}
+
         {error && (
           <p className="rounded-xl bg-[#FF3B30]/12 px-3 py-2 text-xs font-medium text-[#FF3B30] dark:bg-[#FF453A]/18 dark:text-[#FF453A]">
             {error}
@@ -994,7 +1029,7 @@ export function EditEntryModal({
           ) : (
             <div className="rounded-2xl border border-[#FF3B30]/25 bg-[#FF3B30]/10 p-3 dark:border-[#FF453A]/30 dark:bg-[#FF453A]/15">
               <p className="mb-2 text-xs font-semibold text-[#FF3B30] dark:text-[#FF453A]">
-                確定刪除「{entry.merchantName}」({formatHkd(entry.amountCents)})？系統將自動原子回滾相關帳戶餘額。
+                確定刪除「{entry.merchantName}」({displayHkd(entry.amountCents, hideAmounts)})？系統將自動原子回滾相關帳戶餘額。
               </p>
               <div className="grid grid-cols-2 gap-2">
                 <button

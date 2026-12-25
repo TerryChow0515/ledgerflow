@@ -456,9 +456,16 @@ export function LedgerEntryList({
                         )}
                         {entry.status === 'pending_review' && (
                           <span className="rounded-md bg-[#FF9500]/14 px-1.5 py-0.5 text-[9px] font-bold text-[#C93400] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]">
-                            待確認
+                            待確認（未扣餘額）
                           </span>
                         )}
+                        {entry.txKind !== 'adjustment' &&
+                          entry.occurredAt.slice(0, 10) >
+                            new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10) && (
+                            <span className="rounded-md bg-[#5856D6]/14 px-1.5 py-0.5 text-[9px] font-bold text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]">
+                              ⏳ 預定未到期
+                            </span>
+                          )}
                         {entry.tags &&
                           entry.tags.length > 0 &&
                           entry.tags.map((tag) => (

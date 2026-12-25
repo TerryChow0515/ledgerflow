@@ -841,6 +841,24 @@ export async function localBatchTransactions(payload: BatchTransactionsInput): P
             ? { ...l, accountId: targetCat.id, accountName: targetCat.name }
             : l,
         );
+        if (targetCat.name !== SYSTEM_UNCAT_NAME) {
+          vault.learningMemory = recordLearningFeedbackInMemory(
+            vault.learningMemory,
+            {
+              rawMerchantName: cur.merchantName,
+              correctedMerchantName: null,
+              txKind: cur.txKind,
+              accountId:
+                cur.lines.find((l) => l.accountKind === 'asset' || l.accountKind === 'liability')
+                  ?.accountId ?? null,
+              counterAccountId: null,
+              expenseAccountId: targetCat.id,
+              wasCorrected: true,
+              source: 'edit_entry',
+            },
+            vault.accounts,
+          );
+        }
       }
 
       if (targetAcc) {
@@ -1570,25 +1588,29 @@ export async function localUpdateSettings(
   }
 
   if (d.envelopes) {
+    const activeCycleKey = getHkBillingCycle(vault.budgetSettings.paydayOfMonth).cycleKey;
     for (const env of d.envelopes) {
-      ensureEnvelopesForMonth(vault, env.monthKey);
-      const existing = vault.envelopes.find(
-        (e) => e.expenseAccountId === env.expenseAccountId && e.monthKey === env.monthKey,
-      );
-      if (existing) {
-        existing.allocatedCents = env.allocatedCents;
-        if (env.icon) existing.icon = env.icon;
-        if (env.isEssential !== undefined) existing.isEssential = env.isEssential;
-      } else {
-        const cat = vault.accounts.find((a) => a.id === env.expenseAccountId);
-        vault.envelopes.push({
-          id: nextUuid(),
-          expenseAccountId: env.expenseAccountId,
-          monthKey: env.monthKey,
-          icon: env.icon ?? cat?.icon ?? '📌',
-          allocatedCents: env.allocatedCents,
-          isEssential: env.isEssential ?? true,
-        });
+      const targetKeys = Array.from(new Set([env.monthKey, activeCycleKey]));
+      for (const mk of targetKeys) {
+        ensureEnvelopesForMonth(vault, mk);
+        const existing = vault.envelopes.find(
+          (e) => e.expenseAccountId === env.expenseAccountId && e.monthKey === mk,
+        );
+        if (existing) {
+          existing.allocatedCents = env.allocatedCents;
+          if (env.icon) existing.icon = env.icon;
+          if (env.isEssential !== undefined) existing.isEssential = env.isEssential;
+        } else {
+          const cat = vault.accounts.find((a) => a.id === env.expenseAccountId);
+          vault.envelopes.push({
+            id: nextUuid(),
+            expenseAccountId: env.expenseAccountId,
+            monthKey: mk,
+            icon: env.icon ?? cat?.icon ?? '📌',
+            allocatedCents: env.allocatedCents,
+            isEssential: env.isEssential ?? true,
+          });
+        }
       }
     }
   }

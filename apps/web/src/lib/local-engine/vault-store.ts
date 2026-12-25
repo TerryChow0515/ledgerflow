@@ -1,5 +1,7 @@
 import {
   getHkBillingCycle,
+  getHkDateKey,
+  getHkDateParts,
   type AaReceivableDto,
   type AccountDto,
   type BudgetSettingsDto,
@@ -218,6 +220,7 @@ let activeLedgerIdMemory: string = DEFAULT_LEDGER_ID;
 let ledgersMemory: LedgerBookMeta[] | null = null;
 const memoryVaultByLedger = new Map<string, LedgerVaultData>();
 let cachedVault: LedgerVaultData | null = null;
+let cachedVaultLedgerId: string | null = null;
 let sharedIdbPromise: Promise<IDBDatabase> | null = null;
 let vaultWriteQueue: Promise<unknown> = Promise.resolve();
 const vaultMutatedListeners = new Set<(vault: LedgerVaultData) => void>();
@@ -348,6 +351,7 @@ export function switchActiveLedger(ledgerId: string): LedgerBookMeta {
   }
   activeLedgerIdMemory = target.id;
   cachedVault = null;
+  cachedVaultLedgerId = null;
   if (typeof window !== 'undefined') {
     try {
       window.localStorage.setItem(ACTIVE_LEDGER_KEY, target.id);
@@ -772,6 +776,7 @@ if (typeof window !== 'undefined') {
       (ev.key && ev.key.startsWith(FALLBACK_LS_PREFIX))
     ) {
       cachedVault = null;
+      cachedVaultLedgerId = null;
       ledgersMemory = null;
     }
   });
@@ -794,20 +799,38 @@ function emitVaultMutated(vault: LedgerVaultData): void {
   }
 }
 
+export function isEntryEffectiveForBalance(
+  entry: JournalEntryDto,
+  todayHkKey = getHkDateParts().dateKey,
+): boolean {
+  if (entry.status === 'pending_review') return false;
+  if (entry.txKind !== 'adjustment' && getHkDateKey(entry.occurredAt) > todayHkKey) {
+    return false;
+  }
+  return true;
+}
+
 export async function loadVault(): Promise<LedgerVaultData> {
-  if (cachedVault) return cachedVault;
   const ledgerId = getActiveLedgerId();
+  if (cachedVault && cachedVaultLedgerId === ledgerId) return cachedVault;
   const stored = await readVaultFromStorage(ledgerId);
   if (stored) {
     if (!Array.isArray(stored.trashedEntries)) stored.trashedEntries = [];
     if (!stored.warranties || typeof stored.warranties !== 'object') stored.warranties = {};
     if (!Array.isArray(stored.tripBudgets)) stored.tripBudgets = [];
     stored.learningMemory = normalizeLearningMemory(stored.learningMemory);
-    cachedVault = stored;
+    recomputeAllAccountBalances(stored);
+    if (getActiveLedgerId() === ledgerId) {
+      cachedVault = stored;
+      cachedVaultLedgerId = ledgerId;
+    }
     return stored;
   }
   const starter = createStarterVault();
-  cachedVault = starter;
+  if (getActiveLedgerId() === ledgerId) {
+    cachedVault = starter;
+    cachedVaultLedgerId = ledgerId;
+  }
   await writeVaultToStorage(ledgerId, starter);
   return starter;
 }
@@ -831,6 +854,7 @@ export async function saveVault(
       : createEmptyLearningMemory(),
   };
   cachedVault = next;
+  cachedVaultLedgerId = ledgerId;
   await writeVaultToStorage(ledgerId, next);
   if (!options?.silentSync) {
     emitVaultMutated(next);
@@ -840,6 +864,7 @@ export async function saveVault(
 
 export function resetVaultCacheForTesting(): void {
   cachedVault = null;
+  cachedVaultLedgerId = null;
   activeLedgerIdMemory = DEFAULT_LEDGER_ID;
   ledgersMemory = [{ ...DEFAULT_LEDGER_META }];
   memoryVaultByLedger.clear();
@@ -906,9 +931,11 @@ export function lockAccountBalanceAnchorInMemory(
     (canReuseExistingEntryId ? existingAnchor.anchorEntryId : nextUuid());
   const anchorMs = toEpochMs(anchorAtIso);
 
+  const todayHkKey = getHkDateParts().dateKey;
   let postAnchorDelta = 0;
   for (const e of vault.entries) {
     if (e.id === anchorEntryId) continue;
+    if (!isEntryEffectiveForBalance(e, todayHkKey)) continue;
     if (toEpochMs(e.occurredAt) >= anchorMs) {
       for (const line of e.lines) {
         if (line.accountId === accountId) {
@@ -928,7 +955,8 @@ export function lockAccountBalanceAnchorInMemory(
   return record;
 }
 
-export function recomputeAllAccountBalances(vault: LedgerVaultData): void {
+export function recomputeAllAccountBalances(vault: LedgerVaultData, asOfNow?: Date): void {
+  const todayHkKey = getHkDateParts(asOfNow).dateKey;
   // v7.8: 若帳戶設有「現時餘額基準錨點」，自動同步基準對沖分錄以吸收早於 anchorAt 的補錄舊帳
   const anchors = vault.balanceAnchors ? Object.values(vault.balanceAnchors) : [];
   if (anchors.length > 0) {
@@ -944,6 +972,7 @@ export function recomputeAllAccountBalances(vault: LedgerVaultData): void {
       let preAnchorNonAnchorDelta = 0;
       for (const entry of vault.entries) {
         if (entry.id === anchor.anchorEntryId) continue;
+        if (!isEntryEffectiveForBalance(entry, todayHkKey)) continue;
         if (toEpochMs(entry.occurredAt) < anchorMs) {
           for (const line of entry.lines) {
             if (line.accountId === acc.id) {
@@ -1062,6 +1091,7 @@ export function recomputeAllAccountBalances(vault: LedgerVaultData): void {
     balanceMap.set(acc.id, 0);
   }
   for (const entry of vault.entries) {
+    if (!isEntryEffectiveForBalance(entry, todayHkKey)) continue;
     for (const line of entry.lines) {
       balanceMap.set(line.accountId, (balanceMap.get(line.accountId) ?? 0) + line.deltaCents);
     }
@@ -1270,8 +1300,8 @@ export function buildEnvelopeDtos(
   monthKey: string,
   cycleStartIso: string,
   cycleEndIso: string,
+  todayHkKey = getHkDateParts().dateKey,
 ): EnvelopeDto[] {
-  const accountsById = new Map(vault.accounts.map((a) => [a.id, a]));
   const stored = ensureEnvelopesForMonth(vault, monthKey);
   const envMap = new Map(stored.map((e) => [e.expenseAccountId, e]));
   const startMs = toEpochMs(cycleStartIso);
@@ -1280,6 +1310,7 @@ export function buildEnvelopeDtos(
   const spentByCat = new Map<string, number>();
   for (const entry of vault.entries) {
     if (entry.excludeFromBudget) continue;
+    if (!isEntryEffectiveForBalance(entry, todayHkKey)) continue;
     if (entry.txKind !== 'expense' && entry.txKind !== 'refund') continue;
     const occMs = toEpochMs(entry.occurredAt);
     if (occMs < startMs || occMs >= endMs) continue;

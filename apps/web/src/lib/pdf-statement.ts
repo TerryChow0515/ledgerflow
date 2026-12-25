@@ -9,6 +9,7 @@ import {
   type JournalEntryDto,
   type LocalLearningMemoryDto,
   type MerchantRuleDto,
+  type StatementSemanticTag,
 } from '@ledgerflow/shared';
 import { lookupBankHintLearning, lookupLearningSuggestion } from './learning-memory';
 import { isOctopusAavsMerchant } from './payday-split';
@@ -45,6 +46,9 @@ export interface ParsedStatementRow {
   expenseAccountId: string | null;
   expenseAccountName: string | null;
   counterAccountId?: string | null;
+  transferDirection?: 'out' | 'in';
+  semanticTag?: StatementSemanticTag | null;
+  confidence?: 'high' | 'medium' | 'low';
   learningMatched?: boolean;
   isDuplicate: boolean;
   isPaymentNotice: boolean;
@@ -189,7 +193,7 @@ const ENGLISH_CATEGORY_HINTS: Array<{ keywords: RegExp; categoryTokens: string[]
   },
   {
     keywords:
-      /clp|中電|hkelectric|港燈|towngas|煤氣|wsd|water\s*supplies|水務|ird|稅務|rvd|差餉|cmhk|china\s*mobile|csl|1010|3hk|smartone|birdie|自由鳥|sosim|club\s*sim|now\s*tv|mytv|hkt|netvigator|hkbn|香港寬頻|insurance|保險|aia|prudential|manulife|fwd|axa|bupa|bowtie|blue\s*cross|management\s*fee|管理費|rates/i,
+      /clp|中電|hk\s*electric|hong\s*kong\s*electric|港燈|towngas|hong\s*kong\s*and\s*china\s*gas|煤氣|wsd|water\s*supplies|水務|ird|稅務|rvd|差餉|cmhk|china\s*mobile|csl|1010|sun\s*mobile|3hk|smartone|birdie|自由鳥|sosim|club\s*sim|now\s*tv|mytv|pccw|hkt|netvigator|hkbn|香港寬頻|insurance|保險|aia|prudential|manulife|fwd|axa|bupa|bowtie|blue\s*cross|management\s*fee|管理費|rates/i,
     categoryTokens: ['固定', '訂閱', '帳單', '水電'],
   },
   {
@@ -342,16 +346,18 @@ export async function extractTextLinesFromPdfFile(
     const page = await pdfDoc.getPage(p);
     const content = await page.getTextContent();
 
-    // PERF-04: 先收集並按 Y 軸降序排列，單次線性掃描分組為行（O(N log N)），避免大型月結單 O(N²) 卡頓
-    const positioned: Array<{ x: number; y: number; text: string }> = [];
+    // PERF-04: 先收集並按 Y 軸降序排列，單次線性掃描分組為行（O(N log N)），並保留 X 座標以精準識別 Debit / Credit / Balance 欄位
+    const positioned: Array<{ x: number; y: number; width: number; text: string }> = [];
     for (const rawItem of content.items) {
       if (!('str' in rawItem) || typeof rawItem.str !== 'string') continue;
       const text = rawItem.str.trim();
       if (!text) continue;
       const transform = rawItem.transform as number[] | undefined;
+      const rawW = typeof (rawItem as any).width === 'number' ? (rawItem as any).width : text.length * 5;
       positioned.push({
         x: transform?.[4] ?? 0,
         y: transform?.[5] ?? 0,
+        width: Math.max(0, rawW),
         text,
       });
     }
@@ -359,18 +365,65 @@ export async function extractTextLinesFromPdfFile(
     // PDF Y 軸由下往上，故 Y 越大代表越靠頁頂
     positioned.sort((a, b) => b.y - a.y);
 
-    const rows: Array<{ y: number; items: Array<{ x: number; text: string }> }> = [];
+    const rows: Array<{ y: number; items: Array<{ x: number; width: number; text: string }> }> = [];
     for (const item of positioned) {
       const lastRow = rows[rows.length - 1];
-      if (lastRow && Math.abs(lastRow.y - item.y) <= 3.5) {
-        lastRow.items.push({ x: item.x, text: item.text });
+      if (lastRow && Math.abs(lastRow.y - item.y) <= 4.2) {
+        lastRow.items.push({ x: item.x, width: item.width, text: item.text });
       } else {
-        rows.push({ y: item.y, items: [{ x: item.x, text: item.text }] });
+        rows.push({ y: item.y, items: [{ x: item.x, width: item.width, text: item.text }] });
       }
     }
 
+    let colAnchors: {
+      debitX: number | null;
+      creditX: number | null;
+      balanceX: number;
+    } | null = null;
+    const pureUnsignedAmtRe = /^(?:HKD|HK\$|\$)?\s*(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}$/i;
+
     for (const row of rows) {
       row.items.sort((a, b) => a.x - b.x);
+      const rowPreview = row.items.map((i) => i.text).join(' ');
+
+      if (
+        /date|日期/i.test(rowPreview) &&
+        /balance|結餘|餘額/i.test(rowPreview)
+      ) {
+        let debitX: number | null = null;
+        let creditX: number | null = null;
+        let balanceX: number | null = null;
+        for (const cell of row.items) {
+          const cx = cell.x + cell.width / 2;
+          if (/balance|結餘|餘額/i.test(cell.text)) balanceX = cx;
+          else if (/withdraw|debit|支出|提款|扣款/i.test(cell.text)) debitX = cx;
+          else if (/deposit|credit|存入|收入|入帳/i.test(cell.text)) creditX = cx;
+        }
+        if (balanceX !== null) {
+          colAnchors = { debitX, creditX, balanceX };
+        }
+      } else if (
+        colAnchors &&
+        colAnchors.debitX !== null &&
+        colAnchors.creditX !== null
+      ) {
+        const dX = colAnchors.debitX;
+        const cX = colAnchors.creditX;
+        const bX = colAnchors.balanceX;
+        for (const cell of row.items) {
+          if (!pureUnsignedAmtRe.test(cell.text)) continue;
+          const cx = cell.x + cell.width / 2;
+          const distD = Math.abs(cx - dX);
+          const distC = Math.abs(cx - cX);
+          const distB = Math.abs(cx - bX);
+          if (distD < distC && distD < distB && distD <= 75) {
+            cell.text = `-${cell.text.replace(/\s+/g, '')}`;
+          } else if (distC < distD && distC < distB && distC <= 75) {
+            cell.text = `+${cell.text.replace(/\s+/g, '')}`;
+          }
+        }
+      }
+
       const joined = row.items
         .map((i) => i.text)
         .join(' ')
@@ -611,7 +664,7 @@ function extractLeadingDate(
 }
 
 const TRAILING_AMOUNT_CHECK_RE =
-  /(?:[+-]?\(?(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}\)?\s*(?:CR|DR)?)$/i;
+  /(?:[+-]?(?:HKD|HK\$|\$)?\s*[+-]?\(?(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}\)?\s*(?:CR|DR)?)$/i;
 
 /**
  * 預處理折行 PDF 交易：若某行以合法日期開頭但行尾無金額，且緊接下一行（非噪音、非新日期）補上金額，將其安全合併為單行。
@@ -756,12 +809,12 @@ const FX_PREFIX_RE =
   /(?:\b(?:USD|JPY|EUR|GBP|CNY|RMB|TWD|SGD|AUD|CAD|KRW|THB|CHF|NZD|MYR)|@)\s*$/i;
 
 function extractTrailingAmountFields(rest: string): { descPart: string; amtToken: string } | null {
-  // 標準金額 token（逗號千分位或純數字，避免把 MANNINGS STORE 104 的分店號誤併為 104,168.00）
+  // 標準金額 token（支援 +HK$15,500.00 / -HK$500.00 / HK$-500.00 / -$250.00 / (500.00) / 1,500.00 CR）
   const STD_NUM = '(?:\\d{1,3}(?:,\\d{3})+|\\d+)\\.\\d{2}';
-  const STD_TOKEN = `([+-]?\\(?${STD_NUM}\\)?(?:\\s*(?:CR|DR))?)`;
+  const FLEX_CELL = `([+-]?(?:(?:HKD|HK\\$|\\$)\\s*)?[+-]?\\(?${STD_NUM}\\)?(?:\\s*(?:CR|DR))?)`;
 
   const twoStdRe = new RegExp(
-    `^(.*?)\\s+(?:HKD|HK\\$|\\$)?\\s*${STD_TOKEN}\\s+(?:HKD|HK\\$|\\$)?\\s*${STD_TOKEN}$`,
+    `^(.*?)\\s+${FLEX_CELL}\\s+${FLEX_CELL}$`,
     'i',
   );
   const twoMatch = twoStdRe.exec(rest);
@@ -784,11 +837,8 @@ function extractTrailingAmountFields(rest: string): { descPart: string; amtToken
 
   // 支援空白千分位（如 05 JAN SHOPPING 1 234.50），但若前綴為 STORE/BRANCH/NO 等分店編號則排除
   const SPACE_NUM = '\\d{1,3}(?: \\d{3})+\\.\\d{2}';
-  const SPACE_TOKEN = `([+-]?\\(?${SPACE_NUM}\\)?(?:\\s*(?:CR|DR))?)`;
-  const oneSpaceRe = new RegExp(
-    `^(.*?)\\s+(?:HKD|HK\\$|\\$)?\\s*${SPACE_TOKEN}$`,
-    'i',
-  );
+  const SPACE_TOKEN = `([+-]?(?:(?:HKD|HK\\$|\\$)\\s*)?[+-]?\\(?${SPACE_NUM}\\)?(?:\\s*(?:CR|DR))?)`;
+  const oneSpaceRe = new RegExp(`^(.*?)\\s+${SPACE_TOKEN}$`, 'i');
   const spaceMatch = oneSpaceRe.exec(rest);
   if (
     spaceMatch &&
@@ -801,10 +851,7 @@ function extractTrailingAmountFields(rest: string): { descPart: string; amtToken
     };
   }
 
-  const oneStdRe = new RegExp(
-    `^(.*?)\\s+(?:HKD|HK\\$|\\$)?\\s*${STD_TOKEN}$`,
-    'i',
-  );
+  const oneStdRe = new RegExp(`^(.*?)\\s+${FLEX_CELL}$`, 'i');
   const oneMatch = oneStdRe.exec(rest);
   if (oneMatch && oneMatch[1]!.trim().length >= 2) {
     return {
@@ -816,9 +863,11 @@ function extractTrailingAmountFields(rest: string): { descPart: string; amtToken
   return null;
 }
 
-const STMT_NUM_TOKEN_RE = /[+-]?\(?(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}\)?(?:\s*(?:CR|DR))?/gi;
-const STMT_TAIL_RE =
-  /((?:\s+(?:HKD|HK\$|\$)?\s*[+-]?\(?(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}\)?(?:\s*(?:CR|DR))?)+)\s*$/i;
+const STMT_NUM_TOKEN_RE =
+  /[+-]?(?:(?:HKD|HK\$|\$)\s*)?[+-]?\(?(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}\)?(?:\s*(?:CR|DR))?/gi;
+const RIGHTMOST_AMT_CELL_RE =
+  /^(.*?)\s+([+-]?(?:(?:HKD|HK\$|\$)\s*)?[+-]?\(?(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}\)?(?:\s*(?:CR|DR))?)$/i;
+const RIGHTMOST_PLACEHOLDER_CELL_RE = /^(.*?)\s+(--|—|–|-|N\/A)$/i;
 const OPENING_BALANCE_LINE_RE =
   /balance\s*b\/f|opening\s+balance|brought\s+forward|承前結餘|承上結餘|期初結餘|上期結餘/i;
 
@@ -831,35 +880,375 @@ function tokenToCents(tok: string): number | null {
   }
 }
 
-/** 標題列同時含日期＋結餘欄＋說明／收支欄，視為「帶 Balance 結餘欄」的銀行戶口月結單 */
+/** 標題列（支援單行或跨 3 行折行表頭）同時含日期＋結餘欄＋說明／收支欄，視為「帶 Balance 結餘欄」的銀行戶口月結單 */
 export function hasStatementBalanceColumn(lines: string[]): boolean {
-  return lines.some(
-    (l) =>
-      /date|日期/i.test(l) &&
-      /balance|結餘|餘額/i.test(l) &&
-      /description|details|particulars|transaction|withdraw|debit|deposit|credit|amount|摘要|交易|詳情|支出|存入|提款|金額/i.test(
-        l,
-      ),
-  );
+  const isHeaderWindow = (text: string) =>
+    /date|日期/i.test(text) &&
+    /balance|結餘|餘額/i.test(text) &&
+    /description|details|particulars|transaction|withdraw|debit|deposit|credit|amount|摘要|交易|詳情|支出|存入|提款|金額/i.test(
+      text,
+    );
+  if (lines.some(isHeaderWindow)) return true;
+  const cap = Math.min(lines.length, 45);
+  for (let i = 0; i < cap; i++) {
+    const windowText = lines.slice(i, Math.min(cap, i + 3)).join(' ');
+    if (isHeaderWindow(windowText)) return true;
+  }
+  return false;
 }
 
 /**
- * 帶結餘欄的月結單：把行尾「[支出] [存入] 結餘」拆開，只保留單一非零交易金額，並回傳結餘供推算收支方向。
- * 結餘欄永遠不會被當成交易金額。
+ * 帶結餘欄的月結單：由右至左掃描行尾「[支出|占位符] [存入|占位符] 結餘」，
+ * 排除最右側結餘欄，保留真實交易金額，並根據占位符位置或結餘差額回傳收支方向。
  */
-function splitBalanceColumn(rest: string): { rest: string; balanceCents: number } | null {
-  const tail = STMT_TAIL_RE.exec(rest);
-  if (!tail) return null;
-  const tokens = tail[1]!.match(STMT_NUM_TOKEN_RE);
-  if (!tokens || tokens.length < 2) return null;
-  const balanceCents = tokenToCents(tokens[tokens.length - 1]!);
+function splitBalanceColumn(rest: string): {
+  rest: string;
+  txAmountCents: number;
+  balanceCents: number;
+  colDir: 'in' | 'out' | null;
+} | null {
+  const balMatch = RIGHTMOST_AMT_CELL_RE.exec(rest.trim());
+  if (!balMatch) return null;
+  const balanceCents = tokenToCents(balMatch[2]!);
   if (balanceCents === null) return null;
-  const nonZero = tokens
-    .slice(0, -1)
-    .filter((t) => (tokenToCents(t) ?? 0) > 0);
-  if (nonZero.length === 0) return null;
-  const desc = rest.slice(0, rest.length - tail[0].length).trim();
-  return { rest: `${desc} ${nonZero[0]!.trim()}`, balanceCents };
+
+  let cursor = balMatch[1]!.trim();
+  const middleCells: Array<{ kind: 'amt' | 'placeholder'; raw: string; cents: number }> = [];
+
+  // 最多向左吸收 3 個數值或空白欄占位符（如 Debit / Credit / FX）
+  for (let step = 0; step < 3; step++) {
+    const amtM = RIGHTMOST_AMT_CELL_RE.exec(cursor);
+    if (amtM && amtM[1]!.trim().length >= 1) {
+      const c = tokenToCents(amtM[2]!) ?? 0;
+      middleCells.unshift({ kind: 'amt', raw: amtM[2]!.trim(), cents: c });
+      cursor = amtM[1]!.trim();
+      continue;
+    }
+    const phM = RIGHTMOST_PLACEHOLDER_CELL_RE.exec(cursor);
+    if (phM && phM[1]!.trim().length >= 1) {
+      middleCells.unshift({ kind: 'placeholder', raw: phM[2]!, cents: 0 });
+      cursor = phM[1]!.trim();
+      continue;
+    }
+    break;
+  }
+
+  if (middleCells.length === 0 || cursor.length < 2) return null;
+
+  // 若僅有 1 個金額且前面緊接外幣代碼（如 OPENAI LLC USD 20.00 156.40），此處 156.40 是港幣金額而非結餘
+  if (
+    middleCells.length === 1 &&
+    middleCells[0]!.kind === 'amt' &&
+    FX_PREFIX_RE.test(cursor)
+  ) {
+    return null;
+  }
+
+  // 若有 2 個金額且最左金額前緊接外幣代碼（如 OPENAI LLC USD 20.00 156.40 19,093.60），保留外幣於描述並取第 2 個港幣金額
+  if (
+    middleCells.length >= 2 &&
+    middleCells[0]!.kind === 'amt' &&
+    FX_PREFIX_RE.test(cursor)
+  ) {
+    const fxCell = middleCells.shift()!;
+    cursor = `${cursor} ${fxCell.raw}`.trim();
+  }
+
+  const nonZeroCells = middleCells.filter((c) => c.kind === 'amt' && c.cents > 0);
+  if (nonZeroCells.length === 0) return null;
+
+  let colDir: 'in' | 'out' | null = null;
+  if (middleCells.length === 2) {
+    const [first, second] = middleCells;
+    // [Debit, Credit] 雙欄結構：左欄非零右欄為 0/- 代表支出；左欄為 0/- 右欄非零代表存入
+    if (first!.cents > 0 && second!.cents === 0) colDir = 'out';
+    else if (first!.cents === 0 && second!.cents > 0) colDir = 'in';
+  }
+
+  const chosen = nonZeroCells[0]!;
+  return {
+    rest: `${cursor} ${chosen.raw}`,
+    txAmountCents: chosen.cents,
+    balanceCents,
+    colDir,
+  };
+}
+
+export interface StatementSemanticRow {
+  occurredAt: string;
+  merchantName: string;
+  amountCents: number;
+  txKind: 'expense' | 'income' | 'refund' | 'transfer';
+  expenseAccountId: string | null;
+  expenseAccountName: string | null;
+  counterAccountId?: string | null;
+  transferDirection?: 'out' | 'in';
+  semanticTag?: StatementSemanticTag | null;
+  confidence?: 'high' | 'medium' | 'low';
+  isPaymentNotice?: boolean;
+  learningMatched?: boolean;
+}
+
+const ATM_WITHDRAWAL_RE =
+  /\batm\b|cash\s*withdrawal|cash\s*advance|櫃員機|提款|現金提取|jetco|銀通/i;
+const BANK_CARD_REPAYMENT_RE =
+  /(?:credit\s*card|visa|mastercard|amex|\bcc\b)[\s-]*(?:payment|repayment|autopay|bill)|autopay[\s-]*(?:to[\s-]*)?(?:credit[\s-]*)?card|card\s*bill\s*payment|pay\s*credit\s*card|繳付卡數|信用卡還款|還卡數|信用卡付款|卡數繳費/i;
+const EXPLICIT_TOPUP_RE =
+  /(?:top[\s-]*up|reload|add\s*value|\baavs\b|增值|自動增值|wallet\s*transfer|edda\s*topup)/i;
+const EXPLICIT_SELF_TRANSFER_RE =
+  /\bself\b|own\s*account|自己|本人|同名|互轉|internal\s*transfer/i;
+const REFUND_KEYWORD_RE = /\b(?:refund|cashback|rebate|reversal)\b|退款|退回|回贈|退稅/i;
+const INCOME_SALARY_DIVIDEND_RE =
+  /salary|payroll|出糧|薪金|interest\s+paid|bank\s+interest|利息|dividend|股息|bonus|花紅|雙糧/i;
+
+/**
+ * CSV 與 PDF 共用的「轉帳識別層＋退款沖銷＋同批次 FPS 一出一入淨額配對」引擎：
+ * 1. 識別 ATM 提款 → 現金帳戶（transfer）
+ * 2. 識別 Octopus / AlipayHK / PayMe / WeChat 增值 → 對應電子錢包（transfer）
+ * 3. 識別銀行繳付信用卡數 → 信用卡負債帳戶（transfer）；信用卡端還款通知標記 isPaymentNotice
+ * 4. 識別正數退款（REFUND / 回贈）→ refund 沖銷原消費分類（唔再一律當薪金收入）
+ * 5. 識別 SELF / 同名互轉及同批次 72 小時內「同額一出一入 FPS」→ 成對標記 transfer（out + in 淨額化為 0）
+ */
+export function applySharedStatementSemantics<T extends StatementSemanticRow>(
+  rows: T[],
+  options: {
+    accounts: AccountDto[];
+    targetAccountId?: string | null;
+    merchantRules?: MerchantRuleDto[];
+    learningMemory?: LocalLearningMemoryDto | null;
+  },
+): T[] {
+  const { accounts, targetAccountId, merchantRules = [], learningMemory = null } = options;
+  const targetAccount = targetAccountId ? accounts.find((a) => a.id === targetAccountId) : undefined;
+  const isCreditCardTarget = targetAccount?.kind === 'liability';
+  const otherPayment = accounts.filter(
+    (a) =>
+      a.isActive &&
+      (a.kind === 'asset' || a.kind === 'liability') &&
+      a.id !== targetAccountId,
+  );
+  const otherAssets = otherPayment.filter((a) => a.kind === 'asset');
+  const liabilities = otherPayment.filter((a) => a.kind === 'liability');
+
+  const findCashAccount = (): AccountDto | undefined =>
+    otherAssets.find((a) => a.subType === 'cash' || /cash|現金/i.test(a.name)) ?? otherAssets[0];
+
+  const findCardAccount = (merchant: string): AccountDto | undefined => {
+    const lower = merchant.toLowerCase();
+    return (
+      liabilities.find((c) => {
+        const nm = c.name.toLowerCase();
+        return (nm.length >= 2 && lower.includes(nm)) ||
+          (/mox/i.test(merchant) && /mox/i.test(c.name)) ||
+          (/hsbc|滙豐|匯豐/i.test(merchant) && /hsbc|滙豐|匯豐/i.test(c.name)) ||
+          (/boc|中銀/i.test(merchant) && /boc|中銀/i.test(c.name));
+      }) ?? liabilities[0]
+    );
+  };
+
+  const findWalletAccount = (merchant: string): AccountDto | undefined => {
+    if (/octopus|八達通/i.test(merchant)) {
+      const oct = otherAssets.find((a) => a.subType === 'octopus' || /octopus|八達通/i.test(a.name));
+      if (oct) return oct;
+    }
+    if (/payme/i.test(merchant)) {
+      const pm = otherAssets.find((a) => /payme/i.test(a.name));
+      if (pm) return pm;
+    }
+    if (/alipay|支付寶/i.test(merchant)) {
+      const ali =
+        otherAssets.find((a) => /alipay|支付寶/i.test(a.name)) ??
+        otherAssets.find((a) => a.subType === 'ewallet');
+      if (ali) return ali;
+    }
+    if (/wechat|微信/i.test(merchant)) {
+      const wc =
+        otherAssets.find((a) => /wechat|微信/i.test(a.name)) ??
+        otherAssets.find((a) => a.subType === 'ewallet');
+      if (wc) return wc;
+    }
+    return (
+      otherAssets.find((a) => a.subType === 'ewallet' || a.subType === 'octopus') ??
+      otherAssets.find((a) => a.subType === 'bank') ??
+      otherAssets[0]
+    );
+  };
+
+  const findSelfTransferAccount = (): AccountDto | undefined =>
+    otherAssets.find((a) => a.subType === 'bank') ??
+    otherAssets.find((a) => a.subType === 'ewallet') ??
+    otherAssets[0] ??
+    otherPayment[0];
+
+  const out = rows.map((r) => ({ ...r }));
+
+  for (const row of out) {
+    const m = row.merchantName;
+    if (isCreditCardTarget) {
+      if (CREDIT_CARD_PAYMENT_PATTERNS.some((re) => re.test(m))) {
+        row.isPaymentNotice = true;
+        row.semanticTag = 'payment_notice';
+      } else if (row.txKind === 'income' || (REFUND_KEYWORD_RE.test(m) && !INCOME_SALARY_DIVIDEND_RE.test(m))) {
+        row.txKind = 'refund';
+        row.semanticTag = 'refund';
+        if (!row.expenseAccountId || row.expenseAccountName === '待分類') {
+          const g = guessCategoryForStatementMerchant(m, merchantRules, accounts, 'refund', learningMemory);
+          row.expenseAccountId = g.id;
+          row.expenseAccountName = g.name;
+        }
+      }
+      continue;
+    }
+
+    // 資產／銀行帳戶
+    if (row.txKind === 'income' && REFUND_KEYWORD_RE.test(m) && !INCOME_SALARY_DIVIDEND_RE.test(m)) {
+      const g = guessCategoryForStatementMerchant(m, merchantRules, accounts, 'refund', learningMemory);
+      row.txKind = 'refund';
+      row.expenseAccountId = g.id;
+      row.expenseAccountName = g.name;
+      row.semanticTag = 'refund';
+      row.confidence = row.expenseAccountName && row.expenseAccountName !== '待分類' ? 'high' : 'medium';
+      continue;
+    }
+
+    if (row.learningMatched) continue;
+
+    if (targetAccount && otherPayment.length > 0) {
+      // 1. ATM 提款 → 現金
+      if (row.txKind === 'expense' && ATM_WITHDRAWAL_RE.test(m)) {
+        const cash = findCashAccount();
+        if (cash) {
+          row.txKind = 'transfer';
+          row.counterAccountId = cash.id;
+          row.transferDirection = 'out';
+          row.expenseAccountId = null;
+          row.expenseAccountName = null;
+          row.semanticTag = 'atm';
+          row.confidence = 'high';
+          continue;
+        }
+      }
+
+      // 2. 銀行繳付信用卡卡數 → 信用卡負債帳戶
+      if (
+        row.txKind === 'expense' &&
+        (BANK_CARD_REPAYMENT_RE.test(m) || CREDIT_CARD_PAYMENT_PATTERNS.some((re) => re.test(m)))
+      ) {
+        const card = findCardAccount(m);
+        if (card) {
+          row.txKind = 'transfer';
+          row.counterAccountId = card.id;
+          row.transferDirection = 'out';
+          row.expenseAccountId = null;
+          row.expenseAccountName = null;
+          row.semanticTag = 'card_payment';
+          row.confidence = 'high';
+          continue;
+        }
+      }
+
+      // 3. 電子錢包／八達通增值 → 錢包資產帳戶
+      const isBankOctopusTopup =
+        targetAccount.subType === 'bank' && /(?:^|\b)octopus(?:\b|$)|八達通/i.test(m);
+      if (row.txKind === 'expense' && (EXPLICIT_TOPUP_RE.test(m) || isBankOctopusTopup)) {
+        const wallet = findWalletAccount(m);
+        if (wallet) {
+          row.txKind = 'transfer';
+          row.counterAccountId = wallet.id;
+          row.transferDirection = 'out';
+          row.expenseAccountId = null;
+          row.expenseAccountName = null;
+          row.semanticTag = 'topup';
+          row.confidence = 'high';
+          continue;
+        }
+      }
+
+      // 4. 明確標示 SELF / 本人同名互轉
+      if (EXPLICIT_SELF_TRANSFER_RE.test(m) && !INCOME_SALARY_DIVIDEND_RE.test(m)) {
+        const peer = findSelfTransferAccount();
+        if (peer) {
+          row.transferDirection = row.txKind === 'income' ? 'in' : 'out';
+          row.txKind = 'transfer';
+          row.counterAccountId = peer.id;
+          row.expenseAccountId = null;
+          row.expenseAccountName = null;
+          row.semanticTag = 'self_transfer';
+          row.confidence = 'high';
+          continue;
+        }
+      }
+    }
+
+    if (detectGenericFpsTransfer(m) && !row.semanticTag) {
+      row.semanticTag = 'fps';
+      row.confidence = 'low';
+    } else if (!row.confidence) {
+      row.confidence =
+        row.txKind === 'income' || (row.expenseAccountName && row.expenseAccountName !== '待分類')
+          ? 'high'
+          : 'low';
+    }
+  }
+
+  // Pass 2：同批次 72 小時內「同額一出一入 FPS／轉帳」自動配對淨額化
+  if (!isCreditCardTarget && targetAccount && otherPayment.length > 0) {
+    const peer = findSelfTransferAccount();
+    if (peer) {
+      const isFpsOrTrfLike = (m: string) =>
+        !INCOME_SALARY_DIVIDEND_RE.test(m) &&
+        (detectGenericFpsTransfer(m) ||
+          /\b(?:fps|transfer|trf|edda|self|轉帳|轉數快|過數)\b/i.test(m));
+
+      const usedIdx = new Set<number>();
+      for (let i = 0; i < out.length; i++) {
+        if (usedIdx.has(i)) continue;
+        const a = out[i]!;
+        const aIsOut =
+          a.txKind === 'expense' || (a.txKind === 'transfer' && a.transferDirection !== 'in');
+        if (!aIsOut || !isFpsOrTrfLike(a.merchantName)) continue;
+
+        const aMs = Date.parse(a.occurredAt);
+        let matchJ = -1;
+        let bestDiff = Infinity;
+        for (let j = 0; j < out.length; j++) {
+          if (i === j || usedIdx.has(j)) continue;
+          const b = out[j]!;
+          const bIsIn =
+            b.txKind === 'income' || (b.txKind === 'transfer' && b.transferDirection === 'in');
+          if (!bIsIn || b.amountCents !== a.amountCents || !isFpsOrTrfLike(b.merchantName)) continue;
+          const diff = Math.abs(Date.parse(b.occurredAt) - aMs);
+          if (diff <= 3 * 86400_000 && diff < bestDiff) {
+            bestDiff = diff;
+            matchJ = j;
+          }
+        }
+
+        if (matchJ >= 0) {
+          usedIdx.add(i);
+          usedIdx.add(matchJ);
+          const b = out[matchJ]!;
+          a.txKind = 'transfer';
+          a.counterAccountId = peer.id;
+          a.transferDirection = 'out';
+          a.expenseAccountId = null;
+          a.expenseAccountName = null;
+          a.semanticTag = 'paired_self_transfer';
+          a.confidence = 'high';
+
+          b.txKind = 'transfer';
+          b.counterAccountId = peer.id;
+          b.transferDirection = 'in';
+          b.expenseAccountId = null;
+          b.expenseAccountName = null;
+          b.semanticTag = 'paired_self_transfer';
+          b.confidence = 'high';
+        }
+      }
+    }
+  }
+
+  return out;
 }
 
 /**
@@ -872,6 +1261,7 @@ export function parseHkBankStatementLines(
     existingEntries?: JournalEntryDto[];
     merchantRules?: MerchantRuleDto[];
     expenseAccounts?: AccountDto[];
+    targetAccountId?: string | null;
     learningMemory?: LocalLearningMemoryDto | null;
   },
 ): ParsedStatementRow[] {
@@ -881,6 +1271,7 @@ export function parseHkBankStatementLines(
   const existingEntries = options?.existingEntries ?? [];
   const merchantRules = options?.merchantRules ?? [];
   const expenseAccounts = options?.expenseAccounts ?? [];
+  const targetAccountId = options?.targetAccountId ?? null;
   const learningMemory = options?.learningMemory ?? null;
 
   const existingFingerprints = new Set<string>();
@@ -895,7 +1286,52 @@ export function parseHkBankStatementLines(
 
   const normalizedLines = mergeWrappedStatementLines(lines, ctx);
   const results: ParsedStatementRow[] = [];
-  const hasBalanceColumn = hasStatementBalanceColumn(lines);
+
+  // Pass 1：即使無表頭文字，若連續交易行滿足「上行結餘 ± 本行金額 === 本行結餘」，自動證明最右欄為 Balance 結餘欄
+  let hasBalanceColumn = hasStatementBalanceColumn(lines);
+  let seededOpeningBalance: number | null = null;
+  if (!hasBalanceColumn) {
+    const probeCtx = { ...baseCtx, sawDecember: false };
+    const probes: Array<{ amt: number; bal: number }> = [];
+    for (const raw of normalizedLines) {
+      const s = raw.trim();
+      if (!s) continue;
+      if (OPENING_BALANCE_LINE_RE.test(s)) {
+        const nums = s.match(STMT_NUM_TOKEN_RE);
+        if (nums && nums.length > 0) {
+          const ob = tokenToCents(nums[nums.length - 1]!);
+          if (ob !== null) seededOpeningBalance = ob;
+        }
+        continue;
+      }
+      if (NOISE_PATTERNS.some((re) => re.test(s))) continue;
+      const dm = extractLeadingDate(s, probeCtx);
+      if (!dm || !dm.rest) continue;
+      const sp = splitBalanceColumn(dm.rest);
+      if (sp) probes.push({ amt: sp.txAmountCents, bal: sp.balanceCents });
+    }
+    if (probes.length >= 2) {
+      let matches = 0;
+      if (
+        seededOpeningBalance !== null &&
+        (seededOpeningBalance + probes[0]!.amt === probes[0]!.bal ||
+          seededOpeningBalance - probes[0]!.amt === probes[0]!.bal)
+      ) {
+        matches += 1;
+      }
+      for (let k = 1; k < probes.length; k++) {
+        const prevB = probes[k - 1]!.bal;
+        const cur = probes[k]!;
+        if (prevB + cur.amt === cur.bal || prevB - cur.amt === cur.bal) {
+          matches += 1;
+        }
+      }
+      if (matches >= 1 && matches >= Math.floor((probes.length - 1) * 0.5)) {
+        hasBalanceColumn = true;
+      }
+    }
+  }
+
   let prevBalanceCents: number | null = null;
 
   for (let i = 0; i < normalizedLines.length; i++) {
@@ -916,12 +1352,14 @@ export function parseHkBankStatementLines(
     if (dateMatch.month === 12) ctx.sawDecember = true;
 
     let rowBalanceCents: number | null = null;
+    let colDirFromPlaceholder: 'in' | 'out' | null = null;
     let restForAmount = dateMatch.rest;
     if (hasBalanceColumn) {
       const split = splitBalanceColumn(dateMatch.rest);
       if (split) {
         restForAmount = split.rest;
         rowBalanceCents = split.balanceCents;
+        colDirFromPlaceholder = split.colDir;
       }
     }
 
@@ -931,9 +1369,14 @@ export function parseHkBankStatementLines(
     const { descPart, amtToken } = extracted;
     if (NOISE_PATTERNS.some((re) => re.test(descPart))) continue;
 
-    const isCr = /\bCR\b/i.test(amtToken) || amtToken.startsWith('+') || /^\(.*\)$/.test(amtToken);
+    const isCr =
+      /\bCR\b/i.test(amtToken) ||
+      amtToken.startsWith('+') ||
+      /(?:HKD|HK\$|\$)\s*\+/i.test(amtToken) ||
+      /^\(.*\)$/.test(amtToken);
     const isDr = /\bDR\b/i.test(amtToken);
-    const isMinus = amtToken.startsWith('-');
+    const isMinus =
+      amtToken.startsWith('-') || /(?:HKD|HK\$|\$)\s*-/i.test(amtToken);
     const numericStr = amtToken.replace(/[^0-9.]/g, '');
     let amountCents: number;
     try {
@@ -943,8 +1386,8 @@ export function parseHkBankStatementLines(
     }
     if (!Number.isSafeInteger(amountCents) || amountCents <= 0) continue;
 
-    // 以結餘變動推算收支方向（結餘 = 上一行結餘 ± 交易金額）
-    let dirFromBalance: 'in' | 'out' | null = null;
+    // 以結餘變動或雙欄占位符推算收支方向（結餘 = 上一行結餘 ± 交易金額）
+    let dirFromBalance: 'in' | 'out' | null = colDirFromPlaceholder;
     if (rowBalanceCents !== null) {
       if (prevBalanceCents !== null) {
         if (prevBalanceCents + amountCents === rowBalanceCents) dirFromBalance = 'in';
@@ -980,7 +1423,7 @@ export function parseHkBankStatementLines(
       } else if (isDr || isMinus) {
         txKind = 'expense';
       } else if (looksLikeIncome || isCr) {
-        txKind = 'income';
+        txKind = looksLikeRefundWord && !looksLikeIncome ? 'refund' : 'income';
       } else {
         txKind = 'expense';
       }
@@ -1048,6 +1491,19 @@ export function parseHkBankStatementLines(
       selected: !isDuplicate && !isPaymentNotice,
       rawLine,
     });
+  }
+
+  if (targetAccountId && expenseAccounts.some((a) => a.kind === 'asset' || a.kind === 'liability')) {
+    const sem = applySharedStatementSemantics(results, {
+      accounts: expenseAccounts,
+      targetAccountId,
+      merchantRules,
+      learningMemory,
+    });
+    return sem.map((r) => ({
+      ...r,
+      selected: !r.isDuplicate && !r.isPaymentNotice,
+    }));
   }
 
   return results;

@@ -23,7 +23,10 @@ import {
   normalizeLearningMemory,
   recordLearningFeedbackInMemory,
 } from '../learning-memory';
-import { guessCategoryForStatementMerchant } from '../pdf-statement';
+import {
+  applySharedStatementSemantics,
+  guessCategoryForStatementMerchant,
+} from '../pdf-statement';
 import { insertManualIntoVault, LocalEngineError } from './vault-core';
 import {
   canonicalizeIsoTimestamp,
@@ -118,9 +121,11 @@ export async function buildLocalExportFile(
   format: 'csv' | 'json',
   scope: 'all' | 'cycle' = 'all',
   cycleOffset = 0,
+  options?: { anonymize?: boolean },
 ): Promise<{ filename: string; blob: Blob }> {
   const vault = await loadVault();
   const hk = getHkDateParts();
+  const anonymize = Boolean(options?.anonymize);
   let entries = vault.entries
     .slice()
     .sort((a, b) => toEpochMs(b.occurredAt) - toEpochMs(a.occurredAt));
@@ -133,6 +138,18 @@ export async function buildLocalExportFile(
       const t = toEpochMs(e.occurredAt);
       return t >= startMs && t < endMs;
     });
+  }
+
+  if (anonymize) {
+    entries = entries.map((e, idx) => ({
+      ...e,
+      merchantName: `已去敏商戶 #${idx + 1}`,
+      note: e.note ? '[已去敏備註]' : null,
+      lines: e.lines.map((l) => ({
+        ...l,
+        note: l.note ? '[已去敏]' : null,
+      })),
+    }));
   }
 
   if (format === 'json') {
@@ -176,7 +193,10 @@ export async function buildLocalExportFile(
     const blob = new Blob([JSON.stringify(snapshot, null, 2)], {
       type: 'application/json;charset=utf-8',
     });
-    return { filename: `ledgerflow-${scope}-${hk.dateKey}.json`, blob };
+    return {
+      filename: `ledgerflow-${scope}${anonymize ? '-anonymized' : ''}-${hk.dateKey}.json`,
+      blob,
+    };
   }
 
   const header = [
@@ -220,7 +240,10 @@ export async function buildLocalExportFile(
 
   const csvContent = `\uFEFF${header.map(csvCell).join(',')}\n${rows.join('\n')}`;
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
-  return { filename: `ledgerflow-${scope}-${hk.dateKey}.csv`, blob };
+  return {
+    filename: `ledgerflow-${scope}${anonymize ? '-anonymized' : ''}-${hk.dateKey}.csv`,
+    blob,
+  };
 }
 
 function parseCsvLines(text: string): string[][] {
@@ -350,10 +373,14 @@ export async function localPreviewCsvImport(
     header.findIndex((h) => pats.some((p) => h.includes(p)));
 
   const dateCol = findCol(['date', 'time', '日期', '時間']);
-  const descCol = findCol(['desc', 'merchant', 'details', '商戶', '摘要', '項目', '備註']);
-  const amtCol = findCol(['amount', 'hkd', '金額']);
-  const debitCol = findCol(['debit', 'withdrawal', '支出', '提款']);
-  const creditCol = findCol(['credit', 'deposit', '收入', '存入']);
+  const descCol = findCol(['desc', 'merchant', 'details', 'particulars', '商戶', '摘要', '項目', '詳情', '備註']);
+  const debitCol = findCol(['debit', 'withdrawal', '支出', '提款', '扣款']);
+  const creditCol = findCol(['credit', 'deposit', '收入', '存入', '入帳']);
+  const amtCol = header.findIndex(
+    (h) =>
+      ['amount', 'hkd', '金額'].some((p) => h.includes(p)) &&
+      !/(?:balance|結餘|餘額|debit|withdraw|credit|deposit|支出|提款|扣款|存入|入帳)/i.test(h),
+  );
 
   if (dateCol < 0 || (amtCol < 0 && debitCol < 0 && creditCol < 0)) {
     throw new LocalEngineError('未能自動識別 CSV 的日期與金額欄位，請確認標題列名稱', 400);
@@ -435,52 +462,73 @@ export async function localPreviewCsvImport(
     const matchedRule = activeRules.find((r) =>
       normMerch.includes(normalizeMerchantName(r.keyword)),
     );
-    const matchedCatId =
+    const guess =
       txKind === 'income'
         ? null
-        : (guessCategoryForStatementMerchant(
+        : guessCategoryForStatementMerchant(
             merchantName,
             vault.merchantRules,
             vault.accounts,
             txKind,
             vault.learningMemory,
-          ).id ??
-          matchedRule?.expenseAccountId ??
-          uncat?.id ??
-          null);
+          );
+    const finalMerchant = guess?.canonicalMerchantName
+      ? guess.canonicalMerchantName.slice(0, 120)
+      : merchantName;
+    const matchedCatId =
+      txKind === 'income'
+        ? null
+        : (guess?.id ?? matchedRule?.expenseAccountId ?? uncat?.id ?? null);
 
     const dayKey = getHkDateKey(occurredAt);
     const isDuplicate = vault.entries.some(
       (e) =>
         getHkDateKey(e.occurredAt) === dayKey &&
         e.amountCents === amountCents &&
-        normalizeMerchantName(e.merchantName) === normMerch,
+        normalizeMerchantName(e.merchantName) === normalizeMerchantName(finalMerchant),
     );
     if (isDuplicate) duplicateCount += 1;
 
     rows.push({
       rowIndex: i,
       occurredAt,
-      merchantName,
-      txKind,
+      merchantName: finalMerchant,
+      txKind:
+        guess?.learningMatched &&
+        guess.preferredTxKind === 'transfer' &&
+        guess.counterAccountId
+          ? 'transfer'
+          : txKind,
       amountCents,
       expenseAccountId: txKind === 'income' ? null : matchedCatId,
       expenseAccountName:
         txKind === 'income' ? null : (matchedCatId ? (byId.get(matchedCatId)?.name ?? null) : null),
+      counterAccountId: guess?.counterAccountId ?? null,
+      counterAccountName: guess?.counterAccountId ? (byId.get(guess.counterAccountId)?.name ?? null) : null,
       matchedKeyword: matchedRule?.keyword ?? null,
       isDuplicate,
       note: null,
     });
   }
 
+  const enrichedRows = applySharedStatementSemantics(rows, {
+    accounts: vault.accounts,
+    targetAccountId: payload.accountId,
+    merchantRules: vault.merchantRules,
+    learningMemory: vault.learningMemory,
+  }).map((r) => ({
+    ...r,
+    counterAccountName: r.counterAccountId ? (byId.get(r.counterAccountId)?.name ?? null) : null,
+  }));
+
   return {
-    totalParsed: rows.length,
+    totalParsed: enrichedRows.length,
     duplicateCount,
     skippedCount,
     detectedFormat: isCreditCardAccount
       ? '香港信用卡月結單 CSV'
       : '通用香港銀行 / 電子錢包 CSV',
-    rows,
+    rows: enrichedRows,
   };
 }
 
@@ -524,17 +572,26 @@ export async function localCommitCsvImport(
         r.txKind === 'income' || r.txKind === 'transfer'
           ? undefined
           : (r.expenseAccountId ?? uncat?.id ?? undefined);
+      const isInflowTransfer =
+        r.txKind === 'transfer' && r.transferDirection === 'in' && Boolean(r.counterAccountId);
+      const effectiveFromAccountId = isInflowTransfer ? r.counterAccountId! : data.accountId;
       const counterAccountId =
-        r.txKind === 'transfer' ? (r.counterAccountId ?? undefined) : undefined;
+        r.txKind === 'transfer'
+          ? isInflowTransfer
+            ? data.accountId
+            : (r.counterAccountId ?? undefined)
+          : undefined;
       const entry = insertManualIntoVault(
         vault,
         {
           txKind: r.txKind,
           merchantName: r.merchantName,
           amountCents: r.amountCents,
-          accountId: data.accountId,
+          accountId: effectiveFromAccountId,
           counterAccountId,
           expenseAccountId,
+          revenueAccountId:
+            r.txKind === 'income' ? (r.revenueAccountId ?? undefined) : undefined,
           receiptKey: r.receiptKey ?? undefined,
           excludeFromBudget: r.excludeFromBudget ?? false,
           occurredAt: r.occurredAt,
@@ -548,7 +605,7 @@ export async function localCommitCsvImport(
         expenseAccountId &&
         expenseAccountId !== uncat?.id
       ) {
-        // 用戶在預覽確認的分類，寫入本機學習記憶，下次匯入同商戶自動命中
+        // 用戶在預覽確認的分類，寫入本機學習記憶，下次匯入同商戶或相似分店自動命中
         vault.learningMemory = recordLearningFeedbackInMemory(
           vault.learningMemory,
           {
@@ -558,6 +615,21 @@ export async function localCommitCsvImport(
             accountId: data.accountId,
             counterAccountId: null,
             expenseAccountId,
+            wasCorrected: true,
+            source: 'csv_import',
+          },
+          vault.accounts,
+        );
+      } else if (r.txKind === 'transfer' && r.counterAccountId) {
+        vault.learningMemory = recordLearningFeedbackInMemory(
+          vault.learningMemory,
+          {
+            rawMerchantName: r.merchantName,
+            correctedMerchantName: null,
+            txKind: 'transfer',
+            accountId: data.accountId,
+            counterAccountId: r.counterAccountId,
+            expenseAccountId: null,
             wasCorrected: true,
             source: 'csv_import',
           },

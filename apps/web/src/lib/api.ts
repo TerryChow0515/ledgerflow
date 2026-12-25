@@ -173,6 +173,7 @@ export interface FetchLedgerParams {
   tag?: string;
   dateFrom?: string;
   dateTo?: string;
+  maskAmountSearch?: boolean;
   limit?: number;
   offset?: number;
 }
@@ -406,9 +407,10 @@ export const api = {
     format: 'csv' | 'json',
     scope: 'all' | 'cycle' = 'all',
     cycleOffset = 0,
+    options?: { anonymize?: boolean },
   ): Promise<string> {
     return runLocal(async () => {
-      const { filename, blob } = await buildLocalExportFile(format, scope, cycleOffset);
+      const { filename, blob } = await buildLocalExportFile(format, scope, cycleOffset, options);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;

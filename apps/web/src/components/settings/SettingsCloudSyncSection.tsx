@@ -788,10 +788,16 @@ export function SettingsCloudSyncSection({
             ))}
           </div>
 
+          {aiProvider === 'gemini' && (
+            <div className="rounded-xl border border-[#FF9500]/35 bg-[#FF9500]/12 px-3 py-2 text-[11px] font-semibold leading-relaxed text-[#C93400] dark:border-[#FF9F0A]/35 dark:bg-[#FF9F0A]/18 dark:text-[#FF9F0A]">
+              🇭🇰 香港網絡提示：Google Gemini 官方 API 限制香港 IP 直連（未開 VPN 會連線失敗）；香港用戶推薦點選左方「OpenRouter」免 VPN 直連。
+            </div>
+          )}
+
           <p className="rounded-xl bg-[#F2F2F7]/85 px-3 py-2 text-[11px] leading-relaxed text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]">
             {BYOK_PROVIDER_PRESETS[aiProvider].hint}
             <span className="mt-1 block opacity-85">
-              私隱提示：僅於你主動提問 AI 助手、掃描收據或選用 AI 讀 PDF 時，瀏覽器會經 HTTPS 直接傳送必要摘要與最近 20 筆紀錄予你所選的供應商。
+              私隱與傳送範圍披露：僅於你主動提問 AI 助手時，瀏覽器會經 HTTPS 直連所選供應商，傳送「本週期收支摘要＋最近 20 筆日期、金額、分類與本機去敏商戶名（預設不傳備註）」。你可於 AI 助手視窗內隨時預覽傳送內容並勾選剔除商戶名或備註。
             </span>
           </p>
 

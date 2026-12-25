@@ -231,10 +231,20 @@ export function PdfImportModal({
           }
           combinedRawLines.push(...extracted.lines);
 
+          const effectiveHintAccId =
+            (extracted.detectedBankHint &&
+              matchAccountForBankHint(
+                extracted.detectedBankHint,
+                paymentAccounts,
+                vault.learningMemory,
+              )) ||
+            targetAccountId ||
+            null;
           const parsed = parseHkBankStatementLines(extracted.lines, {
             existingEntries: vault.entries,
             merchantRules: vault.merchantRules,
             expenseAccounts: vault.accounts,
+            targetAccountId: effectiveHintAccId,
             learningMemory: vault.learningMemory,
           });
 
@@ -604,6 +614,7 @@ export function PdfImportModal({
                   ? (r.expenseAccountId ?? defaultExp)
                   : null,
               counterAccountId: r.txKind === 'transfer' ? (r.counterAccountId ?? null) : null,
+              transferDirection: r.txKind === 'transfer' ? r.transferDirection : undefined,
               excludeFromBudget: false,
               note: `PDF 月結單匯入${bankHint ? `（${bankHint}）` : ''}`,
             })),

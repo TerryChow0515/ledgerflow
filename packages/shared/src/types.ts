@@ -362,14 +362,31 @@ export interface FxRatesResponseDto {
   ratesToHkd: Record<string, number>;
 }
 
+export type StatementSemanticTag =
+  | 'self_transfer'
+  | 'paired_self_transfer'
+  | 'topup'
+  | 'atm'
+  | 'card_payment'
+  | 'payment_notice'
+  | 'fps'
+  | 'refund';
+
 export interface CsvImportPreviewRowDto {
   rowIndex: number;
   occurredAt: string;
   merchantName: string;
-  txKind: 'expense' | 'income' | 'refund';
+  txKind: 'expense' | 'income' | 'refund' | 'transfer';
   amountCents: number;
   expenseAccountId: string | null;
   expenseAccountName: string | null;
+  counterAccountId?: string | null;
+  counterAccountName?: string | null;
+  revenueAccountId?: string | null;
+  transferDirection?: 'out' | 'in';
+  semanticTag?: StatementSemanticTag | null;
+  confidence?: 'high' | 'medium' | 'low';
+  isPaymentNotice?: boolean;
   matchedKeyword: string | null;
   isDuplicate: boolean;
   note: string | null;

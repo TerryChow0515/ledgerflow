@@ -234,8 +234,8 @@ export function LedgerPage({
     if (hasReceiptFilter !== 'all') count += 1;
     if (foreignOnly) count += 1;
     if (tagFilter) count += 1;
-    if (parsedAmountRange.minAmountCents !== undefined) count += 1;
-    if (parsedAmountRange.maxAmountCents !== undefined) count += 1;
+    if (!hideAmounts && parsedAmountRange.minAmountCents !== undefined) count += 1;
+    if (!hideAmounts && parsedAmountRange.maxAmountCents !== undefined) count += 1;
     if (dateFrom) count += 1;
     if (dateTo) count += 1;
     return count;
@@ -250,6 +250,7 @@ export function LedgerPage({
     tagFilter,
     parsedAmountRange.minAmountCents,
     parsedAmountRange.maxAmountCents,
+    hideAmounts,
     dateFrom,
     dateTo,
   ]);
@@ -269,8 +270,9 @@ export function LedgerPage({
         hasReceiptFilter === 'all' ? undefined : hasReceiptFilter === 'yes',
       foreignOnly: foreignOnly ? true : undefined,
       tag: tagFilter || undefined,
-      minAmountCents: parsedAmountRange.minAmountCents,
-      maxAmountCents: parsedAmountRange.maxAmountCents,
+      minAmountCents: hideAmounts ? undefined : parsedAmountRange.minAmountCents,
+      maxAmountCents: hideAmounts ? undefined : parsedAmountRange.maxAmountCents,
+      maskAmountSearch: hideAmounts || undefined,
       dateFrom: dateFrom || undefined,
       dateTo: dateTo || undefined,
       limit: PAGE_SIZE,
@@ -288,6 +290,7 @@ export function LedgerPage({
     tagFilter,
     parsedAmountRange.minAmountCents,
     parsedAmountRange.maxAmountCents,
+    hideAmounts,
     dateFrom,
     dateTo,
     pageOffset,

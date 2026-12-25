@@ -116,7 +116,11 @@ export function LedgerFilterBar({
             type="search"
             value={searchInput}
             onChange={(e) => onSearchInputChange(e.target.value)}
-            placeholder="搜尋商戶、金額 (如 68)、#標籤、外幣或分類..."
+            placeholder={
+              hideAmounts
+                ? '搜尋商戶、#標籤、外幣或分類（隱藏金額時已停用金額搜尋）...'
+                : '搜尋商戶、金額 (如 68)、#標籤、外幣或分類...'
+            }
             className="w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7] py-2 pl-8 pr-8 text-xs text-[#1D1D1F] outline-none focus:border-[#007AFF] focus:bg-white dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF] dark:focus:bg-[#1C1C1E]"
           />
           {searchInput && (
@@ -171,6 +175,7 @@ export function LedgerFilterBar({
         >
           本月
         </button>
+        {!hideAmounts && (
         <button
           type="button"
           onClick={() => {
@@ -189,6 +194,7 @@ export function LedgerFilterBar({
         >
           大額 ≥$500
         </button>
+        )}
         <button
           type="button"
           onClick={() => onForeignOnlyChange(!foreignOnly)}
@@ -394,6 +400,7 @@ export function LedgerFilterBar({
             </div>
           )}
 
+          {!hideAmounts && (
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="mb-0.5 block text-[10px] text-[#8E8E93]">最低金額 (HK$)</label>
@@ -420,6 +427,7 @@ export function LedgerFilterBar({
               />
             </div>
           </div>
+          )}
 
           {amountRangeError && (
             <p className="text-[11px] font-medium text-[#FF3B30] dark:text-[#FF453A]">

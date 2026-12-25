@@ -521,6 +521,8 @@ export const csvImportCommitRowSchema = z
     amountCents: positiveIntCentsSchema,
     expenseAccountId: z.string().uuid().nullable().optional(),
     counterAccountId: z.string().uuid().nullable().optional(),
+    revenueAccountId: z.string().uuid().nullable().optional(),
+    transferDirection: z.enum(['out', 'in']).optional(),
     receiptKey: receiptKeySchema.nullable().optional(),
     excludeFromBudget: z.boolean().optional().default(false),
     note: z.string().trim().max(240).nullable().optional(),
@@ -568,6 +570,8 @@ export const aiAssistantRequestSchema = z.object({
     )
     .max(10, '對話歷史最多保留 10 則')
     .optional(),
+  includeMerchants: z.boolean().optional(),
+  includeNotes: z.boolean().optional(),
 });
 
 export const manualBatchTransactionsSchema = z.object({

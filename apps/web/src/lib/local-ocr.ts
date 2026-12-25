@@ -59,7 +59,7 @@ const LOCAL_HK_CATEGORY_HINTS: Array<{ re: RegExp; tokens: string[]; receiptType
     tokens: ['交通', '出行'],
   },
   {
-    re: /clp|中電|hkelectric|港燈|towngas|煤氣|wsd|water\s*supplies|水務|ird|稅務|rvd|差餉|hkbn|香港寬頻|netvigator|csl|1010|smartone|3hk|cmhk|china\s*mobile|birdie|自由鳥|sosim|club\s*sim|now\s*tv|mytv|netflix|spotify|disney|youtube|google\s*one|apple\.com\/bill|itunes\.com\/bill|icloud|adobe|microsoft|github|chatgpt|openai|claude|anthropic/i,
+    re: /clp|中電|hk\s*electric|hong\s*kong\s*electric|港燈|towngas|煤氣|wsd|water\s*supplies|水務|ird|稅務|rvd|差餉|hkbn|香港寬頻|pccw|hkt|netvigator|csl|1010|sun\s*mobile|smartone|3hk|cmhk|china\s*mobile|birdie|自由鳥|sosim|club\s*sim|now\s*tv|mytv|netflix|spotify|disney|youtube|google\s*one|apple\.com\/bill|itunes\.com\/bill|icloud|adobe|microsoft|github|chatgpt|openai|claude|anthropic/i,
     tokens: ['固定', '訂閱', '水電', '娛樂'],
   },
   {

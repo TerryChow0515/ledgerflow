@@ -1,4 +1,6 @@
+import { getHkDateParts } from '@ledgerflow/shared';
 import {
+  isEntryEffectiveForBalance,
   loadVault,
   recomputeAllAccountBalances,
   recomputeReservedFundFromSinkingFunds,
@@ -48,17 +50,21 @@ export function inspectVaultIntegritySync(
   let unbalancedEntriesCount = 0;
   const computedBalanceByAccount = new Map<string, number>();
 
+  const todayHkKey = getHkDateParts().dateKey;
   for (const entry of vault.entries) {
     let debitSum = 0;
     let creditSum = 0;
+    const effective = isEntryEffectiveForBalance(entry, todayHkKey);
     for (const line of entry.lines) {
       const absAmt = Math.abs(line.deltaCents);
       if (line.side === 'debit') debitSum += absAmt;
       else creditSum += absAmt;
-      computedBalanceByAccount.set(
-        line.accountId,
-        (computedBalanceByAccount.get(line.accountId) ?? 0) + line.deltaCents,
-      );
+      if (effective) {
+        computedBalanceByAccount.set(
+          line.accountId,
+          (computedBalanceByAccount.get(line.accountId) ?? 0) + line.deltaCents,
+        );
+      }
     }
     if (entry.lines.length < 2 || debitSum !== creditSum) {
       unbalancedEntriesCount += 1;

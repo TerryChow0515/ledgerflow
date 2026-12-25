@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
+  Eye,
   Loader2,
   Mic,
   MicOff,
   Pencil,
   Send,
+  ShieldCheck,
   Sparkles,
   Trash2,
   X,
@@ -13,16 +15,18 @@ import {
 import {
   formatForeignAmount,
   formatHkDateTime,
-  formatHkd,
   type AiAssistantResponseDto,
   type AiTransactionDraftItemDto,
   type ManualTransactionInput,
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
+import { buildAiAssistantContextObject, readByokAiSettingsSync } from '../lib/byok-ai';
+import { displayHkd, maskAmountsInText } from '../lib/privacy';
 import { ModalSheet } from './ModalSheet';
 
 export interface AiAssistantModalProps {
   open: boolean;
+  hideAmounts?: boolean;
   onClose: () => void;
   onPosted: () => void;
   onEditDraft: (draft: AiTransactionDraftItemDto) => void;
@@ -102,6 +106,7 @@ function mapDraftToManualInput(d: AiTransactionDraftItemDto): ManualTransactionI
 
 export function AiAssistantModal({
   open,
+  hideAmounts = false,
   onClose,
   onPosted,
   onEditDraft,
@@ -111,7 +116,12 @@ export function AiAssistantModal({
   const [asking, setAsking] = useState(false);
   const [postingTurnId, setPostingTurnId] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
+  const [includeMerchants, setIncludeMerchants] = useState(true);
+  const [includeNotes, setIncludeNotes] = useState(false);
+  const [showPayloadPreview, setShowPayloadPreview] = useState(false);
+  const [payloadPreviewText, setPayloadPreviewText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const hasExternalByok = Boolean(readByokAiSettingsSync());
 
   const listEndRef = useRef<HTMLDivElement | null>(null);
   const recognitionRef = useRef<any>(null);
@@ -155,7 +165,12 @@ export function AiAssistantModal({
     setAsking(true);
 
     try {
-      const res = await api.askAiAssistant({ message: text, history });
+      const res = await api.askAiAssistant({
+        message: text,
+        history,
+        includeMerchants,
+        includeNotes,
+      });
       const assistantTurn: ChatTurn = {
         id: `a_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         role: 'assistant',
@@ -278,6 +293,82 @@ export function AiAssistantModal({
 
       {/* Chat Body */}
       <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3.5">
+        {/* P1-13: AI 傳送範圍與商戶／備註去敏開關及即時預覽 */}
+        <div className="space-y-2 rounded-2xl border border-black/[0.06] bg-white/95 p-3 text-[11px] dark:border-white/[0.08] dark:bg-[#2C2C2E]">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <span className="inline-flex items-center gap-1 font-semibold text-[#1D1D1F] dark:text-white">
+              <ShieldCheck className="h-3.5 w-3.5 text-[#34C759] dark:text-[#30D158]" />
+              {hasExternalByok
+                ? '外部 BYOK 模式：傳送週期摘要＋近 20 筆紀錄'
+                : '100% 離線本機模式：資料絕不離開此裝置'}
+            </span>
+            <button
+              type="button"
+              onClick={async () => {
+                const next = !showPayloadPreview;
+                setShowPayloadPreview(next);
+                if (next) {
+                  const obj = await buildAiAssistantContextObject({
+                    includeMerchants,
+                    includeNotes,
+                  });
+                  setPayloadPreviewText(JSON.stringify(obj, null, 2));
+                }
+              }}
+              className="inline-flex items-center gap-1 font-semibold text-[#007AFF] dark:text-[#64D2FF]"
+            >
+              <Eye className="h-3 w-3" />
+              {showPayloadPreview ? '收起傳送預覽' : '預覽傳送內容'}
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#6E6E73] dark:text-[#AEAEB2]">
+            <label className="inline-flex cursor-pointer items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={includeMerchants}
+                onChange={async (e) => {
+                  const v = e.target.checked;
+                  setIncludeMerchants(v);
+                  if (showPayloadPreview) {
+                    const obj = await buildAiAssistantContextObject({
+                      includeMerchants: v,
+                      includeNotes,
+                    });
+                    setPayloadPreviewText(JSON.stringify(obj, null, 2));
+                  }
+                }}
+                className="h-3.5 w-3.5 rounded accent-[#007AFF]"
+              />
+              <span>包含商戶名（經本機去敏）</span>
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={includeNotes}
+                onChange={async (e) => {
+                  const v = e.target.checked;
+                  setIncludeNotes(v);
+                  if (showPayloadPreview) {
+                    const obj = await buildAiAssistantContextObject({
+                      includeMerchants,
+                      includeNotes: v,
+                    });
+                    setPayloadPreviewText(JSON.stringify(obj, null, 2));
+                  }
+                }}
+                className="h-3.5 w-3.5 rounded accent-[#007AFF]"
+              />
+              <span>包含備註明文</span>
+            </label>
+          </div>
+
+          {showPayloadPreview && payloadPreviewText && (
+            <pre className="max-h-36 overflow-y-auto whitespace-pre-wrap rounded-xl bg-[#F2F2F7] p-2.5 font-mono text-[10px] leading-relaxed text-[#1D1D1F] dark:bg-[#1C1C1E] dark:text-[#EBEBF5]">
+              {maskAmountsInText(payloadPreviewText, hideAmounts)}
+            </pre>
+          )}
+        </div>
         {turns.length === 0 ? (
           <div className="space-y-4 py-3">
             <div className="rounded-2xl bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:bg-[#2C2C2E]">
@@ -328,7 +419,9 @@ export function AiAssistantModal({
                       週期 {resp.referencedCycleLabel}
                     </span>
                   )}
-                  <p className="whitespace-pre-wrap">{turn.content}</p>
+                  <p className="whitespace-pre-wrap">
+                    {maskAmountsInText(turn.content, hideAmounts)}
+                  </p>
                 </div>
 
                 {drafts.length > 0 && (
@@ -393,14 +486,16 @@ export function AiAssistantModal({
                               <div className="shrink-0 text-right">
                                 <p className="text-[14px] font-bold tabular-nums text-[#1D1D1F] dark:text-white">
                                   {meta.sign}
-                                  {formatHkd(draft.amountCents)}
+                                  {displayHkd(draft.amountCents, hideAmounts)}
                                 </p>
                                 {isForeign && draft.originalAmountCents !== null && (
                                   <p className="text-[10px] tabular-nums text-[#007AFF] dark:text-[#0A84FF]">
-                                    {formatForeignAmount(
-                                      draft.originalAmountCents,
-                                      draft.originalCurrency,
-                                    )}
+                                    {hideAmounts
+                                      ? `${draft.originalCurrency} ••••`
+                                      : formatForeignAmount(
+                                          draft.originalAmountCents,
+                                          draft.originalCurrency,
+                                        )}
                                   </p>
                                 )}
                               </div>
@@ -417,7 +512,9 @@ export function AiAssistantModal({
                                       {s.expenseAccountName}
                                       {s.note ? ` (${s.note})` : ''}
                                     </span>
-                                    <span className="tabular-nums">{formatHkd(s.amountCents)}</span>
+                                    <span className="tabular-nums">
+                                      {displayHkd(s.amountCents, hideAmounts)}
+                                    </span>
                                   </div>
                                 ))}
                               </div>

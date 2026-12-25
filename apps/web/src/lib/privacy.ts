@@ -24,3 +24,25 @@ export function displayHkd(
   }
   return formatHkd(cents, options);
 }
+
+export function displayPercent(value: number | string, hidden: boolean): string {
+  if (hidden) return '••%';
+  return typeof value === 'string' && value.endsWith('%') ? value : `${value}%`;
+}
+
+/**
+ * 隱藏金額模式下，將自由文字（如 AI 回覆、Toast 訊息、對數預覽）內嵌的金額與百分比統一遮蔽，防止邊角外洩。
+ */
+export function maskAmountsInText(text: string, hidden: boolean): string {
+  if (!hidden || !text) return text;
+  return text
+    .replace(
+      /(?:HK\$|US\$|JP¥|CN¥|NT\$|£|€|¥|\$)\s*[+-]?\d[\d,]*(?:\.\d+)?/gi,
+      'HK$••••',
+    )
+    .replace(
+      /[+-]?\d[\d,]*(?:\.\d+)?\s*(?:港元|港幣|HKD|蚊|元)/gi,
+      'HK$••••',
+    )
+    .replace(/\b\d+(?:\.\d+)?%/g, '••%');
+}

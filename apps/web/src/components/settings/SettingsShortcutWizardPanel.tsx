@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Copy, Link2, Play, RefreshCw, ShieldCheck, Smartphone, Zap } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Eye, EyeOff, Link2, Play, RefreshCw, ShieldCheck, Smartphone, Zap } from 'lucide-react';
 import { formatHkd, type QuickTemplateDto } from '@ledgerflow/shared';
 import {
   getOrCreateShortcutToken,
@@ -32,6 +32,7 @@ export function SettingsShortcutWizardPanel({
   onAutoEntryCreated: () => void;
 }) {
   const [token, setToken] = useState<string>(() => getOrCreateShortcutToken());
+  const [showToken, setShowToken] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
@@ -45,6 +46,10 @@ export function SettingsShortcutWizardPanel({
       : 'https://terrychow0515.github.io/ledgerflow/';
 
   const shortcutTemplateUrl = `${appBaseUrl}?auto=1&token=${token}&merchant=商戶名稱&amount=交易金額&card=卡片名稱`;
+  const maskedToken = '••••••••••••';
+  const displayedShortcutUrl = showToken
+    ? shortcutTemplateUrl
+    : `${appBaseUrl}?auto=1&token=${maskedToken}&merchant=商戶名稱&amount=交易金額&card=卡片名稱`;
 
   async function handleCopy() {
     try {
@@ -117,6 +122,19 @@ export function SettingsShortcutWizardPanel({
             <div className="flex shrink-0 items-center gap-2.5">
               <button
                 type="button"
+                onClick={() => setShowToken((v) => !v)}
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[#98989D] transition hover:text-white"
+                aria-label={showToken ? '隱藏安全權杖' : '顯示安全權杖'}
+              >
+                {showToken ? (
+                  <EyeOff className="h-3 w-3 shrink-0" />
+                ) : (
+                  <Eye className="h-3 w-3 shrink-0" />
+                )}
+                {showToken ? '隱藏權杖' : '顯示權杖'}
+              </button>
+              <button
+                type="button"
                 onClick={handleRotateToken}
                 className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[#98989D] transition hover:text-white"
                 title="重設安全權杖"
@@ -134,7 +152,14 @@ export function SettingsShortcutWizardPanel({
               </button>
             </div>
           </div>
-          <code className="block break-all font-mono leading-relaxed">{shortcutTemplateUrl}</code>
+          <code className="block break-all font-mono leading-relaxed">{displayedShortcutUrl}</code>
+        </div>
+
+        <div className="flex items-start gap-2 rounded-xl bg-[#FF9500]/12 px-3 py-2 text-[11px] leading-relaxed text-[#C93400] dark:bg-[#FF9F0A]/18 dark:text-[#FF9F0A]">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>
+            私隱保護：<code className="font-mono">token</code> 預設已遮罩。請勿在展開明文權杖時截圖公開分享，否則他人可構造連結觸發本機記帳；如懷疑外洩可隨時按「重設權杖」。
+          </span>
         </div>
 
         <div className="flex items-start gap-2 rounded-xl bg-[#34C759]/10 px-3 py-2 text-[11px] leading-relaxed text-[#248A3D] dark:bg-[#30D158]/16 dark:text-[#30D158]">

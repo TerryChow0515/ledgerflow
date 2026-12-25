@@ -478,10 +478,58 @@ export function recordLearningFeedbackInMemory(
   };
 }
 
+const GENERIC_STEM_STOPWORDS = new Set([
+  'fps',
+  'edda',
+  'atm',
+  'pos',
+  'payment',
+  'transfer',
+  'autopay',
+  'alipay',
+  'alipayhk',
+  'payme',
+  'wechat',
+  'hkd',
+  'usd',
+  'hong',
+  'kong',
+  'hkg',
+  'ltd',
+  'limited',
+  'store',
+  'shop',
+  'branch',
+  'card',
+  'bank',
+  'merchant',
+  'test',
+  'item',
+]);
+
+function extractMerchantBrandStem(norm: string): string {
+  // 僅剝除明確的分店／門市／地區／#編號後綴（避免將 MERCHANT_0000 與 MERCHANT_0519 誤併為同一詞幹）
+  const stripped = norm
+    .replace(
+      /(?:\s+(?:(?:store|shop|branch|no\.?|ref|id|pos)\s*[a-z0-9#\-]*|hk|hkg|hong\s*kong|kowloon|nt|central|causeway\s*bay|tsim\s*sha\s*tsui|mong\s*kok|#\w+))+$/i,
+      '',
+    )
+    .replace(/\s*#\d+$/i, '')
+    .trim();
+  if (
+    stripped.length >= 3 &&
+    stripped !== norm &&
+    !GENERIC_STEM_STOPWORDS.has(stripped)
+  ) {
+    return stripped;
+  }
+  return '';
+}
+
 /**
  * 查詢商戶學習建議：
  * 僅匹配 isActive === true 且目標分類／帳戶仍存在於 validAccountIds（若有提供）的規則；
- * 精確匹配優先，其次最長子字串／別名匹配。
+ * 精確匹配優先，其次最長子字串／別名或同品牌詞幹（如 WELLCOME 102 -> WELLCOME 205）匹配。
  */
 export function lookupLearningSuggestion(
   memory: LocalLearningMemoryDto | null | undefined,
@@ -494,6 +542,7 @@ export function lookupLearningSuggestion(
   }
   const queryNorm = normalizeLearningPattern(rawMerchant);
   if (queryNorm.length < 2) return null;
+  const queryStem = extractMerchantBrandStem(queryNorm);
 
   interface Candidate {
     rule: MerchantLearningRuleDto;
@@ -575,6 +624,27 @@ export function lookupLearningSuggestion(
         rule,
         matchType: 'substring',
         matchLength,
+        expenseAccountId,
+        expenseAccountName,
+        preferredAccountId,
+        counterAccountId,
+        kindMatches,
+      });
+      continue;
+    }
+
+    const ruleStem = extractMerchantBrandStem(rule.normalizedPattern);
+    if (
+      queryStem.length >= 3 &&
+      ruleStem.length >= 3 &&
+      (queryStem === ruleStem ||
+        queryNorm.startsWith(`${ruleStem} `) ||
+        rule.normalizedPattern.startsWith(`${queryStem} `))
+    ) {
+      subCandidates.push({
+        rule,
+        matchType: 'substring',
+        matchLength: Math.min(queryStem.length, ruleStem.length),
         expenseAccountId,
         expenseAccountName,
         preferredAccountId,

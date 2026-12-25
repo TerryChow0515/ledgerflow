@@ -72,6 +72,7 @@ export function SettingsGeneralTab({
   const [envelopeDrafts, setEnvelopeDrafts] = useState<Record<string, string>>({});
 
   const [exportScope, setExportScope] = useState<'all' | 'cycle'>('all');
+  const [anonymizeExport, setAnonymizeExport] = useState(false);
   const [exporting, setExporting] = useState<'csv' | 'json' | null>(null);
   const [cleaningOrphans, setCleaningOrphans] = useState(false);
   const [cleanupSummary, setCleanupSummary] = useState<string | null>(null);
@@ -420,6 +421,38 @@ export function SettingsGeneralTab({
           </div>
         </div>
 
+        <div className="space-y-2 rounded-xl bg-[#F2F2F7]/90 p-3 text-[11px] dark:bg-[#2C2C2E]">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="font-semibold text-[#1D1D1F] dark:text-white">
+                去識別化匯出（遮蔽商戶名稱與備註）
+              </p>
+              <p className="text-[10.5px] text-[#8E8E93]">
+                {anonymizeExport
+                  ? '已開啟：匯出檔案將遮蔽所有商戶名與備註，適合分享排查問題'
+                  : '未開啟：匯出檔案含完整明文金額與商戶（即使主畫面開啟隱藏金額仍為明文備份）'}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={anonymizeExport}
+              onClick={() => setAnonymizeExport((v) => !v)}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition ${
+                anonymizeExport
+                  ? 'bg-[#34C759] dark:bg-[#30D158]'
+                  : 'bg-[#767680]/30 dark:bg-[#39393D]'
+              }`}
+            >
+              <span
+                className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-xs transition ${
+                  anonymizeExport ? 'translate-x-5.5' : 'translate-x-0.5'
+                }`}
+              />
+            </button>
+          </div>
+        </div>
+
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
@@ -428,7 +461,9 @@ export function SettingsGeneralTab({
               setError(null);
               setExporting('csv');
               try {
-                const fn = await api.downloadExport('csv', exportScope);
+                const fn = await api.downloadExport('csv', exportScope, 0, {
+                  anonymize: anonymizeExport,
+                });
                 showToast(`已下載 ${fn}`);
               } catch (err) {
                 setError(err instanceof Error ? err.message : '匯出 CSV 失敗');
@@ -439,7 +474,11 @@ export function SettingsGeneralTab({
             className="inline-flex items-center justify-center gap-1.5 rounded-[12px] bg-[#007AFF]/10 py-2.5 text-[12px] font-semibold text-[#007AFF] transition active:opacity-70 disabled:opacity-50 dark:bg-[#0A84FF]/18 dark:text-[#0A84FF]"
           >
             <Download className="h-3.5 w-3.5" />
-            {exporting === 'csv' ? '匯出中...' : '匯出 CSV (Excel)'}
+            {exporting === 'csv'
+              ? '匯出中...'
+              : anonymizeExport
+                ? '去敏 CSV'
+                : '匯出 CSV (Excel)'}
           </button>
 
           <button
@@ -449,7 +488,9 @@ export function SettingsGeneralTab({
               setError(null);
               setExporting('json');
               try {
-                const fn = await api.downloadExport('json', exportScope);
+                const fn = await api.downloadExport('json', exportScope, 0, {
+                  anonymize: anonymizeExport,
+                });
                 showToast(`已下載 ${fn}`);
               } catch (err) {
                 setError(err instanceof Error ? err.message : '匯出 JSON 失敗');
@@ -460,7 +501,11 @@ export function SettingsGeneralTab({
             className="inline-flex items-center justify-center gap-1.5 rounded-[12px] bg-[#767680]/12 py-2.5 text-[12px] font-semibold text-[#1D1D1F] transition active:opacity-70 disabled:opacity-50 dark:bg-[#767680]/28 dark:text-white"
           >
             <Download className="h-3.5 w-3.5" />
-            {exporting === 'json' ? '備份中...' : '完整 JSON 備份'}
+            {exporting === 'json'
+              ? '備份中...'
+              : anonymizeExport
+                ? '去敏 JSON'
+                : '完整 JSON 備份'}
           </button>
         </div>
 
@@ -688,7 +733,7 @@ export function SettingsGeneralTab({
         </div>
         <div className="space-y-2 text-[12px] leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
           <p>
-            智帳通 v8.2 採用純本機優先（Local-First）PWA 架構，無須任何第三方資料庫或後端伺服器：
+            智帳通 v8.3 採用純本機優先（Local-First）PWA 架構，無須任何第三方資料庫或後端伺服器：
           </p>
           <ul className="list-disc space-y-1 pl-4">
             <li>

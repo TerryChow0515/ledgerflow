@@ -170,7 +170,7 @@ export function redactPiiText(input: string): { text: string; redactions: number
   // 5. 完整與部分遮罩信用卡號碼（13–19 位、**** **** **** 1234、4123-45**-****-2345、尾號 1234）
   replaceCount(/(?<!\d)(?:\d{4}[\s-]){3}\d{1,7}(?!\d)/g, '[CARD]', '[CARD]');
   replaceCount(
-    /(?<![\d*X])(?=[*\dX\s-]*[*X])(?=[*\dX\s-]*\d{2,})(?:[\d*Xx]{4}[\s-]){3}[\d*Xx]{4}(?![\d*X])/g,
+    /(?<![\d*X])(?=[*\dX\s-]*[*X])(?=[*\dX\s-]*\d{2,})(?:[\d*Xx]{4}[\s-]?){3}[\d*Xx]{4}(?![\d*X])/g,
     '[CARD]',
     '[CARD]',
   );

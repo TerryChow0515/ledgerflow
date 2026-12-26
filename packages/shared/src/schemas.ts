@@ -327,6 +327,12 @@ export const createAccountSchema = z
     initialBalanceCents: z.number().int('初始餘額必須為整數分').optional().default(0),
     statementDay: monthlyDaySchema.nullable().optional(),
     paymentDueDay: monthlyDaySchema.nullable().optional(),
+    creditLimitCents: z
+      .number()
+      .int('信用額度必須為整數分')
+      .min(0, '信用額度不可為負數')
+      .nullable()
+      .optional(),
   })
   .superRefine((data, ctx) => {
     if (data.kind === 'liability' && data.initialBalanceCents < 0) {
@@ -363,6 +369,12 @@ export const updateAccountSchema = z.object({
   isActive: z.boolean().optional(),
   statementDay: monthlyDaySchema.nullable().optional(),
   paymentDueDay: monthlyDaySchema.nullable().optional(),
+  creditLimitCents: z
+    .number()
+    .int('信用額度必須為整數分')
+    .min(0, '信用額度不可為負數')
+    .nullable()
+    .optional(),
 });
 
 export const reorderAccountsSchema = z.object({

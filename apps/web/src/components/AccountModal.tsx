@@ -50,6 +50,7 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
   const [initialBalanceText, setInitialBalanceText] = useState('0.00');
   const [statementDayText, setStatementDayText] = useState('');
   const [paymentDueDayText, setPaymentDueDayText] = useState('');
+  const [creditLimitText, setCreditLimitText] = useState('');
   const [aprPctText, setAprPctText] = useState('');
   const [tdStartDate, setTdStartDate] = useState('');
   const [tdMaturityDate, setTdMaturityDate] = useState('');
@@ -84,6 +85,11 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
       setPaymentDueDayText(
         account.paymentDueDay !== null && account.paymentDueDay !== undefined
           ? String(account.paymentDueDay)
+          : '',
+      );
+      setCreditLimitText(
+        account.creditLimitCents !== null && account.creditLimitCents !== undefined
+          ? centsToDecimalString(account.creditLimitCents)
           : '',
       );
       setAprPctText('');
@@ -125,6 +131,7 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
       setInitialBalanceText('0.00');
       setStatementDayText('');
       setPaymentDueDayText('');
+      setCreditLimitText('');
       setAprPctText('');
       setTdStartDate('');
       setTdMaturityDate('');
@@ -180,6 +187,7 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
 
     let statementDay: number | null = null;
     let paymentDueDay: number | null = null;
+    let creditLimitCents: number | null = null;
     if (kind === 'liability') {
       const stRaw = statementDayText.trim();
       if (stRaw !== '') {
@@ -198,6 +206,20 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
           return;
         }
         paymentDueDay = parsed;
+      }
+      const limitRaw = creditLimitText.trim();
+      if (limitRaw !== '') {
+        try {
+          const parsedLimit = parseHkdStringToCents(limitRaw);
+          if (parsedLimit < 0) {
+            setError('信用額度不可為負數');
+            return;
+          }
+          creditLimitCents = parsedLimit;
+        } catch (err) {
+          setError(err instanceof Error ? err.message : '信用額度格式無效');
+          return;
+        }
       }
     }
 
@@ -280,6 +302,7 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
           icon: trimmedIcon,
           statementDay,
           paymentDueDay,
+          creditLimitCents,
         });
         targetAccountId = account.id;
       } else {
@@ -292,6 +315,7 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
           initialBalanceCents,
           statementDay,
           paymentDueDay,
+          creditLimitCents,
         });
         targetAccountId = created.account.id;
       }
@@ -634,12 +658,29 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
             </div>
           )}
 
-          {/* 信用卡截數日 & 還款日（僅負債帳戶） */}
+          {/* 信用卡信用額度、截數日 & 還款日（僅負債帳戶） */}
           {kind === 'liability' && (
-            <div className="rounded-2xl bg-[#F2F2F7] p-3 dark:bg-[#2C2C2E]">
-              <p className="mb-2 text-xs font-semibold text-[#1D1D1F] dark:text-white">
-                信用卡截數與還款提醒（選填）
+            <div className="space-y-2.5 rounded-2xl bg-[#F2F2F7] p-3 dark:bg-[#2C2C2E]">
+              <p className="text-xs font-semibold text-[#1D1D1F] dark:text-white">
+                信用卡額度與還款提醒（選填）
               </p>
+              <div>
+                <label
+                  htmlFor="account-credit-limit"
+                  className="mb-1 block text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]"
+                >
+                  總信用額度 (HK$)
+                </label>
+                <input
+                  id="account-credit-limit"
+                  type="text"
+                  inputMode="decimal"
+                  value={creditLimitText}
+                  onChange={(e) => setCreditLimitText(e.target.value)}
+                  placeholder="例如：50000"
+                  className="w-full rounded-xl border border-black/[0.08] bg-white px-3 py-2 text-xs font-semibold tabular-nums text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#1C1C1E] dark:text-white dark:focus:border-[#0A84FF]"
+                />
+              </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label

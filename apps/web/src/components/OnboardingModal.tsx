@@ -8,6 +8,7 @@ import {
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
 import { ModalSheet } from './ModalSheet';
+import { ScreenshotAccountSetupPanel } from './ScreenshotAccountSetupPanel';
 
 export const ONBOARDING_DONE_STORAGE_KEY = 'ledgerflow-onboarding-done-v1';
 
@@ -18,6 +19,7 @@ interface OnboardingModalProps {
   accounts: AccountDto[];
   onClose: () => void;
   onCompleted: () => void;
+  onAccountsChanged?: () => void;
 }
 
 export function OnboardingModal({
@@ -27,19 +29,27 @@ export function OnboardingModal({
   accounts,
   onClose,
   onCompleted,
+  onAccountsChanged,
 }: OnboardingModalProps) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [payday, setPayday] = useState('7');
   const [savingsGoal, setSavingsGoal] = useState('0.00');
   const [balanceDrafts, setBalanceDrafts] = useState<Record<string, string>>({});
   const [envelopeDrafts, setEnvelopeDrafts] = useState<Record<string, string>>({});
+  const [liveAccounts, setLiveAccounts] = useState<AccountDto[]>([]);
+  const [pendingScreenshotDrafts, setPendingScreenshotDrafts] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [initializedForOpen, setInitializedForOpen] = useState(false);
 
   const effectiveAccounts = useMemo(
-    () => (accounts.length > 0 ? accounts : settings?.paymentAccounts ?? []),
-    [accounts, settings?.paymentAccounts],
+    () =>
+      liveAccounts.length > 0
+        ? liveAccounts
+        : accounts.length > 0
+          ? accounts
+          : settings?.paymentAccounts ?? [],
+    [liveAccounts, accounts, settings?.paymentAccounts],
   );
 
   const editableEnvelopes = useMemo(
@@ -52,6 +62,8 @@ export function OnboardingModal({
       setInitializedForOpen(false);
       setStep(1);
       setError(null);
+      setLiveAccounts([]);
+      setPendingScreenshotDrafts(0);
       return;
     }
     if (!settings || initializedForOpen) return;
@@ -59,8 +71,11 @@ export function OnboardingModal({
     setPayday(String(settings.budgetSettings.paydayOfMonth));
     setSavingsGoal(centsToDecimalString(settings.budgetSettings.monthlySavingsGoalCents));
 
+    const initialAccounts =
+      accounts.length > 0 ? accounts : settings.paymentAccounts ?? [];
+    setLiveAccounts(initialAccounts);
     const nextBalances: Record<string, string> = {};
-    for (const acc of effectiveAccounts) {
+    for (const acc of initialAccounts) {
       nextBalances[acc.id] = centsToDecimalString(acc.balanceCents);
     }
     setBalanceDrafts(nextBalances);
@@ -73,7 +88,7 @@ export function OnboardingModal({
 
     setError(null);
     setInitializedForOpen(true);
-  }, [open, settings, effectiveAccounts, initializedForOpen]);
+  }, [open, settings, accounts, initializedForOpen]);
 
   function markDismissedAndClose() {
     try {
@@ -134,9 +149,26 @@ export function OnboardingModal({
       return;
     }
     if (step === 2) {
+      if (pendingScreenshotDrafts > 0) {
+        setError('你尚有未確認的截圖辨識帳戶，請先點擊「確認並自動開戶／更新」或「清除結果」後再繼續。');
+        return;
+      }
       if (!validateStep2()) return;
       setStep(3);
     }
+  }
+
+  async function handleScreenshotApplied() {
+    const led = await api.getLedger();
+    const updatedAccounts = [...led.assetAccounts, ...led.liabilityAccounts];
+    setLiveAccounts(updatedAccounts);
+    const nextBalances: Record<string, string> = {};
+    for (const acc of updatedAccounts) {
+      nextBalances[acc.id] = centsToDecimalString(acc.balanceCents);
+    }
+    setBalanceDrafts(nextBalances);
+    setError(null);
+    onAccountsChanged?.();
   }
 
   async function handleFinish() {
@@ -341,7 +373,19 @@ export function OnboardingModal({
                 </span>
               </div>
 
-              <div className="mt-3 space-y-2.5">
+              <div className="mt-3">
+                <ScreenshotAccountSetupPanel
+                  accounts={effectiveAccounts}
+                  compact={true}
+                  onPendingDraftsChange={setPendingScreenshotDrafts}
+                  onApplied={() => void handleScreenshotApplied()}
+                />
+              </div>
+
+              <p className="mt-3 text-[11px] font-semibold text-[#8E8E93]">
+                手動確認／微調各帳戶餘額（共 {effectiveAccounts.length} 個）
+              </p>
+              <div className="mt-2 space-y-2.5">
                 {effectiveAccounts.map((acc) => {
                   const isCard = acc.kind === 'liability';
                   return (

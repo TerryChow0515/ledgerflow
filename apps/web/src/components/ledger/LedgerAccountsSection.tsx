@@ -4,6 +4,7 @@ import {
   ArchiveRestore,
   ArrowDown,
   ArrowUp,
+  Camera,
   ChevronDown,
   ChevronUp,
   GripVertical,
@@ -12,6 +13,7 @@ import {
   Scale,
   Sparkles,
   TrendingUp,
+  X,
 } from 'lucide-react';
 import {
   centsToDecimalString,
@@ -31,6 +33,8 @@ import { localSettleMaturedTimeDeposit } from '../../lib/local-engine/vault-core
 import { loadVault, type LedgerVaultData } from '../../lib/local-engine/vault-store';
 import { triggerHaptic } from '../../lib/native';
 import { displayHkd } from '../../lib/privacy';
+import { ModalSheet } from '../ModalSheet';
+import { ScreenshotAccountSetupPanel } from '../ScreenshotAccountSetupPanel';
 import { BatchMarketValueModal } from './BatchMarketValueModal';
 
 interface LedgerAccountsSectionProps {
@@ -76,6 +80,7 @@ export function LedgerAccountsSection({
   const [settleInterestText, setSettleInterestText] = useState('0');
   const [settleBusy, setSettleBusy] = useState(false);
   const [batchOpen, setBatchOpen] = useState(false);
+  const [screenshotInitOpen, setScreenshotInitOpen] = useState(false);
   const [draggingAccountId, setDraggingAccountId] = useState<string | null>(null);
   const dragReorderRef = useRef<{ accId: string; lastY: number } | null>(null);
 
@@ -195,6 +200,17 @@ export function LedgerAccountsSection({
         </div>
       </div>
 
+      {!manageAccountsMode && (
+        <button
+          type="button"
+          onClick={() => setScreenshotInitOpen(true)}
+          className="mb-3 inline-flex w-full items-center justify-center gap-1.5 rounded-[12px] bg-[#007AFF]/10 py-2 text-[12px] font-semibold text-[#007AFF] transition active:opacity-80 dark:bg-[#0A84FF]/18 dark:text-[#64D2FF]"
+        >
+          <Camera className="h-3.5 w-3.5" />
+          截圖一鍵開戶／對齊餘額
+        </button>
+      )}
+
       {holdingAccounts.length > 0 && !manageAccountsMode && (
         <button
           type="button"
@@ -205,6 +221,45 @@ export function LedgerAccountsSection({
           批量更新市值（{holdingAccounts.length} 個股票／ETF／強積金戶口）
         </button>
       )}
+
+      <ModalSheet
+        open={screenshotInitOpen}
+        onClose={() => setScreenshotInitOpen(false)}
+        ariaLabel="截圖一鍵開戶／對齊餘額"
+        panelClassName="max-h-[90dvh] overflow-y-auto p-4"
+      >
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <div>
+            <h3 className="text-[16px] font-bold text-[#1D1D1F] dark:text-white">
+              截圖一鍵開戶／對齊餘額
+            </h3>
+            <p className="text-[11px] text-[#8E8E93]">
+              本機離線辨識並自動去敏，確認後先會開戶與鎖定基準
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setScreenshotInitOpen(false)}
+            aria-label="關閉截圖開戶"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#767680]/14 text-[#6E6E73] dark:bg-[#767680]/28 dark:text-[#AEAEB2]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <ScreenshotAccountSetupPanel
+          accounts={activePaymentAccounts}
+          onApplied={(res) => {
+            setScreenshotInitOpen(false);
+            triggerHaptic('success');
+            const msgParts: string[] = [];
+            if (res.createdCount > 0) msgParts.push(`開立 ${res.createdCount} 個`);
+            if (res.updatedCount > 0) msgParts.push(`更新 ${res.updatedCount} 個`);
+            onPortfolioChanged?.(
+              `截圖開戶完成：${msgParts.join('、') || '已更新'}帳戶（已鎖定現時基準）`,
+            );
+          }}
+        />
+      </ModalSheet>
 
       <BatchMarketValueModal
         open={batchOpen}
@@ -382,6 +437,33 @@ export function LedgerAccountsSection({
                         )}
                       </div>
                     )}
+                    {/* v8.5: 信用卡信用額度、可用額度與使用率（隱藏金額模式自動遮蔽） */}
+                    {isCard && acc.creditLimitCents && acc.creditLimitCents > 0 && (() => {
+                      const usedCents = Math.max(0, acc.balanceCents);
+                      const availCents = Math.max(0, acc.creditLimitCents - usedCents);
+                      const utilPct = Math.round((usedCents / acc.creditLimitCents) * 100);
+                      return (
+                        <div className="mt-1 flex flex-wrap items-center gap-1">
+                          <span className="rounded-md bg-[#767680]/12 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]">
+                            額度 {displayHkd(acc.creditLimitCents, hideAmounts, { hideZeroCents: true })}
+                          </span>
+                          <span className="rounded-md bg-[#007AFF]/10 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-[#007AFF] dark:bg-[#0A84FF]/18 dark:text-[#64D2FF]">
+                            可用 {displayHkd(availCents, hideAmounts, { hideZeroCents: true })}
+                          </span>
+                          <span
+                            className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
+                              !hideAmounts && utilPct >= 70
+                                ? 'bg-[#FF3B30]/14 text-[#D70015] dark:bg-[#FF453A]/20 dark:text-[#FF453A]'
+                                : !hideAmounts && utilPct >= 30
+                                  ? 'bg-[#FF9500]/14 text-[#C93400] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]'
+                                  : 'bg-[#767680]/12 text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]'
+                            }`}
+                          >
+                            使用率 {hideAmounts ? '••%' : `${utilPct}%`}
+                          </span>
+                        </div>
+                      );
+                    })()}
                     {/* v3.6: 信用卡本期已賺回贈標籤 */}
                     {cardReward && (
                       <div className="mt-1 flex flex-wrap items-center gap-1">

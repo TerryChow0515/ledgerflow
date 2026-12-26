@@ -1,0 +1,957 @@
+import type { AccountDto, AccountSubType } from '@ledgerflow/shared';
+import { api } from './api';
+import { extractImageTextLocally } from './local-ocr';
+import { redactPiiText } from './pii-redact';
+
+export type EditableAccountSubType = Exclude<AccountSubType, 'adjustment'>;
+
+export interface AccountScreenshotDraft {
+  id: string;
+  selected: boolean;
+  sourceLabel: string;
+  name: string;
+  kind: 'asset' | 'liability';
+  subType: EditableAccountSubType;
+  currency: string;
+  icon: string;
+  /** 資產為現有可用餘額；信用卡為現時未還欠款／已用額度（港仙／原幣分，信用卡必 >= 0） */
+  balanceCents: number;
+  /** 僅信用卡適用：總信用額度（分） */
+  creditLimitCents: number | null;
+  /** 僅信用卡適用：可用信用額（供交叉核對／推算） */
+  availableCreditCents: number | null;
+  derivedFromLimitMinusAvailable?: boolean;
+  action: 'create' | 'update';
+  matchedAccountId: string | null;
+  confidence: 'high' | 'medium' | 'low';
+  warnings: string[];
+  /** 已透過 redactPiiText 去除敏感資訊之辨識摘要 */
+  redactedSnippet: string;
+}
+
+export interface RedactedScreenshotText {
+  sourceLabel: string;
+  text: string;
+  redactions: number;
+  tags: string[];
+}
+
+export interface AccountScreenshotBatchResult {
+  drafts: AccountScreenshotDraft[];
+  redactedTexts: RedactedScreenshotText[];
+  totalRedactions: number;
+  originalImagesDiscarded: true;
+}
+
+export interface ApplyScreenshotAccountSetupResult {
+  createdCount: number;
+  updatedCount: number;
+  lockedCount: number;
+  affectedAccountIds: string[];
+}
+
+interface BrandRule {
+  re: RegExp;
+  label: string;
+  kind: 'asset' | 'liability';
+  subType: EditableAccountSubType;
+  icon: string;
+  /** 若為銀行母品牌，子戶口可繼承此簡稱 */
+  shortBrand?: string;
+}
+
+// 順序重要：特定信用卡產品與錢包優先於泛用銀行名稱
+const HK_CREDIT_CARD_RULES: BrandRule[] = [
+  { re: /中銀\s*chill(?:\s*platinum)?|boc\s*chill/i, label: '中銀 Chill Platinum', kind: 'liability', subType: 'credit_card', icon: '💳', shortBrand: '中銀' },
+  { re: /hsbc\s*red(?:\s*card)?|滙豐\s*red|匯豐\s*red/i, label: 'HSBC Red 信用卡', kind: 'liability', subType: 'credit_card', icon: '💳', shortBrand: 'HSBC' },
+  { re: /hsbc\s*everymile|everymile/i, label: 'HSBC EveryMile', kind: 'liability', subType: 'credit_card', icon: '💳', shortBrand: 'HSBC' },
+  { re: /hsbc\s*visa\s*signature|\bvisa\s*signature\b/i, label: 'HSBC Visa Signature', kind: 'liability', subType: 'credit_card', icon: '💳', shortBrand: 'HSBC' },
+  { re: /mmpower|恒生\s*mmpower|恆生\s*mmpower/i, label: '恒生 MMPOWER', kind: 'liability', subType: 'credit_card', icon: '💳', shortBrand: '恒生' },
+  { re: /mox\s*credit/i, label: 'Mox Credit', kind: 'liability', subType: 'credit_card', icon: '💳', shortBrand: 'Mox' },
+  { re: /za\s*card/i, label: 'ZA Card', kind: 'liability', subType: 'credit_card', icon: '💳', shortBrand: 'ZA' },
+  { re: /citi\s*cash\s*back/i, label: 'Citi Cash Back', kind: 'liability', subType: 'credit_card', icon: '💳', shortBrand: 'Citi' },
+  { re: /simply\s*cash|渣打\s*simply\s*cash/i, label: '渣打 Simply Cash', kind: 'liability', subType: 'credit_card', icon: '💳', shortBrand: '渣打' },
+  { re: /dbs\s*live\s*fresh|live\s*fresh/i, label: 'DBS Live Fresh', kind: 'liability', subType: 'credit_card', icon: '💳', shortBrand: 'DBS' },
+  { re: /\bwewa\b/i, label: 'WeWa 信用卡', kind: 'liability', subType: 'credit_card', icon: '💳' },
+  { re: /\bearnmore\b/i, label: 'EarnMORE 信用卡', kind: 'liability', subType: 'credit_card', icon: '💳' },
+  { re: /\baeon\b.*(?:card|信用卡|visa|master)/i, label: 'AEON 信用卡', kind: 'liability', subType: 'credit_card', icon: '💳' },
+];
+
+const HK_WALLET_AND_ASSET_RULES: BrandRule[] = [
+  { re: /\bpayme\b/i, label: 'PayMe', kind: 'asset', subType: 'ewallet', icon: '📱' },
+  { re: /\balipay(?:\s*hk)?\b|支付寶/i, label: 'AlipayHK', kind: 'asset', subType: 'ewallet', icon: '💙' },
+  { re: /wechat\s*pay(?:\s*hk)?|微信支付/i, label: 'WeChat Pay HK', kind: 'asset', subType: 'ewallet', icon: '💚' },
+  { re: /\boctopus\b|八達通/i, label: '八達通', kind: 'asset', subType: 'octopus', icon: '🐙' },
+  { re: /強積金|\bmpf\b/i, label: '強積金 MPF', kind: 'asset', subType: 'mpf', icon: '🛡️' },
+  { re: /富途|futu|moomoo/i, label: '富途牛牛', kind: 'asset', subType: 'investment', icon: '📈' },
+  { re: /\bibkr\b|interactive\s*brokers/i, label: 'IBKR 投資戶口', kind: 'asset', subType: 'investment', icon: '📈' },
+  { re: /定期存款|time\s*deposit|fixed\s*deposit/i, label: '定期存款', kind: 'asset', subType: 'time_deposit', icon: '🏛️' },
+  { re: /股票|\betf\b|證券|投資組合|投資戶口|securities/i, label: '投資戶口', kind: 'asset', subType: 'investment', icon: '📈' },
+];
+
+const HK_BANK_RULES: BrandRule[] = [
+  { re: /\bhsbc\s*one\b/i, label: 'HSBC One', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: 'HSBC' },
+  { re: /\bhsbc\b|滙豐|匯豐/i, label: 'HSBC 滙豐', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: 'HSBC' },
+  { re: /\bbochk\b|\bboc\b|中銀|bank\s+of\s+china/i, label: '中銀香港 BOC', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: '中銀' },
+  { re: /hang\s*seng|恒生|恆生/i, label: '恒生銀行', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: '恒生' },
+  { re: /standard\s*chartered|渣打/i, label: '渣打銀行', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: '渣打' },
+  { re: /citi(?:bank)?|花旗/i, label: '花旗銀行 Citi', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: 'Citi' },
+  { re: /\bdbs\b|星展/i, label: '星展銀行 DBS', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: 'DBS' },
+  { re: /\bbea\b|東亞銀行|bank\s+of\s+east\s+asia/i, label: '東亞銀行 BEA', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: '東亞' },
+  { re: /\bmox\s*bank\b|\bmox\b/i, label: 'Mox Bank', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: 'Mox' },
+  { re: /\bza\s*bank\b|眾安銀行|眾安/i, label: 'ZA Bank', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: 'ZA' },
+  { re: /welab(?:\s*bank)?/i, label: 'WeLab Bank', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: 'WeLab' },
+  { re: /livi(?:\s*bank)?/i, label: 'Livi Bank', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: 'Livi' },
+  { re: /paobank|平安壹賬通/i, label: 'PAObank', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: 'PAObank' },
+  { re: /fusion\s*bank|富融銀行/i, label: '富融銀行 Fusion', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: '富融' },
+];
+
+const CARD_GENERIC_HEADING_RE = /信用卡|credit\s*card|mastercard|\bvisa\b|unionpay|銀聯|\bamex\b/i;
+const SUB_ACCOUNT_HEADING_RE = /(?:儲蓄|往來|活期|綜合理財|支票|外幣)(?:戶口|帳戶|賬戶|存款)|savings\s*(?:account)?|current\s*(?:account)?|checking\s*(?:account)?/i;
+
+const CARD_AVAILABLE_LABEL_RE =
+  /(?:可用信用額度?|剩餘信用額度?|尚餘信用額|可用額度|available\s*credit(?:\s*limit)?|available\s*limit|remaining\s*credit)/i;
+const CARD_USED_LABEL_RE =
+  /(?:現時結欠|總結欠|本期結欠|月結單結欠|未還金額|未還欠款|已用信用額度?|已用額度|尚欠|應付結欠|結欠|欠款|current\s*balance|statement\s*balance|outstanding(?:\s*balance)?|amount\s*due|balance\s*due|total\s*due|used\s*credit)/i;
+const CARD_LIMIT_LABEL_RE =
+  /(?:總?信用額度?|信貸限額|信用限額|核准信用額|credit\s*limit|total\s*limit|card\s*limit)/i;
+
+const ASSET_BALANCE_LABEL_RE =
+  /(?:可用餘額|戶口結餘|帳戶結餘|賬戶結餘|總結餘|存款結餘|錢包餘額|餘額|結餘|總資產|總市值|市值|現值|available\s*balance|account\s*balance|ledger\s*balance|total\s*balance|total\s*assets|\bbalance\b)/i;
+
+const IGNORE_TRAP_LINE_RE =
+  /(?:最低還款|minimum\s*payment|min\.?\s*pay|回贈|獎賞錢|reward\s*cash|cashback|points|積分|截數日|到期日|還款日|statement\s*date|due\s*date|年利率|%?\s*p\.a\.|\bapr\b|電話|tel\b|熱線|hotline)/i;
+
+const CURRENCY_PATTERNS: Array<{ re: RegExp; code: string }> = [
+  { re: /\b(?:USD|US\$)\b|美元|美金/i, code: 'USD' },
+  { re: /\b(?:JPY|JP¥)\b|日圓|日元|¥/i, code: 'JPY' },
+  { re: /\b(?:CNY|RMB|CNH)\b|人民幣/i, code: 'CNY' },
+  { re: /\b(?:GBP|£)\b|英鎊/i, code: 'GBP' },
+  { re: /\b(?:EUR|€)\b|歐元|歐羅/i, code: 'EUR' },
+  { re: /\b(?:SGD|S\$)\b|坡幣|新加坡元/i, code: 'SGD' },
+  { re: /\b(?:AUD|A\$)\b|澳元/i, code: 'AUD' },
+  { re: /\b(?:HKD|HK\$)\b|港元|港幣/i, code: 'HKD' },
+];
+
+const GENERIC_STARTER_NAMES = new Set(['銀行戶口', '信用卡', '現金', '其他帳戶']);
+
+let draftSeq = 1;
+function nextDraftId(): string {
+  draftSeq += 1;
+  return `ss-${Date.now().toString(36)}-${draftSeq}`;
+}
+
+function normalizeNameForMatch(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/\[(?:card|acct|hkid|phone|email|address|name|passport|fps_id)\]/gi, ' ')
+    .replace(/[^a-z0-9\u4e00-\u9fff]+/g, '')
+    .trim();
+}
+
+function sanitizeAccountName(raw: string): string {
+  const cleaned = raw
+    .replace(/\[(?:card|acct|hkid|phone|email|address|name|passport|fps_id)\]/gi, '')
+    .replace(/\([^)]*[*Xx]{2,}[^)]*\)/g, '')
+    .replace(/\*{2,}\s*\d{2,6}/g, '')
+    .replace(/\b\d{4}[-\s*Xx]+\d{4}\b/g, '')
+    .replace(/尾號\s*\d{4}/g, '')
+    .replace(/[()（）]+$/g, '')
+    .replace(/^[()（）\s•·]+/, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return cleaned.slice(0, 40);
+}
+
+/**
+ * 將含幣種、千分位、可選小數點與正負號的金額文字轉換為整數分（如 HK$50,000 → 5_000_000，絕不誤當 500）。
+ */
+function parseMoneyTokenToCents(raw: string): number | null {
+  const normalized = raw.replace(/[−–—]/g, '-').trim();
+  if (!normalized) return null;
+  const neg = /^-/.test(normalized) || /\(.*\)/.test(normalized);
+  const numPart = normalized.replace(/^[+-]/, '').replace(/[(),\s]/g, '');
+  if (!/^\d+(?:\.\d{1,2})?$/.test(numPart)) return null;
+  const [intStr, fracStr = ''] = numPart.split('.');
+  const cents = Number(intStr) * 100 + Number((fracStr + '00').slice(0, 2));
+  if (!Number.isSafeInteger(cents)) return null;
+  return neg ? -cents : cents;
+}
+
+/**
+ * 從單行文字提取最可信的金額（優先有明確幣種前綴，其次千分位或小數點）。
+ */
+function extractMoneyFromLine(
+  line: string,
+  options?: { allowPlainInteger?: boolean },
+): { cents: number; hasCurrencyPrefix: boolean; currency: string | null } | null {
+  const s = line.replace(/[−–—]/g, '-').trim();
+  if (!s) return null;
+  // 忽略純時間／電量行（如 19:28、98%）
+  if (/^\d{1,2}:\d{2}(?::\d{2})?$/.test(s) || /^\d{1,3}%$/.test(s)) return null;
+  // 忽略純日期行
+  if (/^(?:20\d{2}[/.-]\d{1,2}[/.-]\d{1,2}|\d{1,2}[/.-]\d{1,2}[/.-]20\d{2})$/.test(s)) return null;
+
+  // 1) 有明確幣種標記（如 HK$50,000.00 / -HK$120.50 / 港元 4,280 / USD 1,000）
+  const curRe =
+    /([+-]?)\s*(HK\$|HKD|港元|港幣|US\$|USD|JP¥|JPY|CNY|RMB|CNH|GBP|EUR|SGD|S\$|AUD|A\$|£|€|¥|\$)\s*([+-]?\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|[+-]?\d+(?:\.\d{1,2})?)/i;
+  const cm = curRe.exec(s);
+  if (cm) {
+    const signStr = cm[1] === '-' || cm[3]!.startsWith('-') ? '-' : '';
+    const cents = parseMoneyTokenToCents(signStr + cm[3]!.replace(/^[+-]/, ''));
+    if (cents !== null) {
+      const token = cm[2]!.toUpperCase();
+      let detectedCur = 'HKD';
+      if (token === 'USD' || token === 'US$') detectedCur = 'USD';
+      else if (token === 'JPY' || token === 'JP¥' || token === '¥') detectedCur = 'JPY';
+      else if (token === 'CNY' || token === 'RMB' || token === 'CNH') detectedCur = 'CNY';
+      else if (token === 'GBP' || token === '£') detectedCur = 'GBP';
+      else if (token === 'EUR' || token === '€') detectedCur = 'EUR';
+      else if (token === 'SGD' || token === 'S$') detectedCur = 'SGD';
+      else if (token === 'AUD' || token === 'A$') detectedCur = 'AUD';
+      return { cents, hasCurrencyPrefix: true, currency: detectedCur };
+    }
+  }
+
+  // 2) 無幣種前綴但有千分位或 2 位小數（如 50,000.00 / 4,280 / 348.50）
+  const fmtRe = /(^|[^\d/.-])([+-]?\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|[+-]?\d+\.\d{2})(?![\d.%/-])/;
+  const fm = fmtRe.exec(s);
+  if (fm) {
+    const cents = parseMoneyTokenToCents(fm[2]!);
+    if (cents !== null) {
+      return { cents, hasCurrencyPrefix: false, currency: null };
+    }
+  }
+
+  // 3) 標籤後方純整數（如 信用額度 50000）
+  if (options?.allowPlainInteger) {
+    const intRe = /(^|[^\d/.-])([+-]?\d{2,9})(?![\d.%:/-])/;
+    const im = intRe.exec(s);
+    if (im) {
+      const rawInt = im[2]!;
+      // 避開疑似年份（2024–2030）單獨出現在無前綴位置
+      if (!/^(?:202\d|2030)$/.test(rawInt)) {
+        const cents = parseMoneyTokenToCents(rawInt);
+        if (cents !== null) {
+          return { cents, hasCurrencyPrefix: false, currency: null };
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
+function detectRuleOnLine(line: string): BrandRule | null {
+  for (const r of HK_CREDIT_CARD_RULES) {
+    if (r.re.test(line)) return r;
+  }
+  for (const r of HK_WALLET_AND_ASSET_RULES) {
+    if (r.re.test(line)) return r;
+  }
+  for (const r of HK_BANK_RULES) {
+    if (r.re.test(line)) return r;
+  }
+  return null;
+}
+
+function detectCurrencyOnBlock(lines: string[]): string {
+  const joined = lines.join(' ');
+  for (const p of CURRENCY_PATTERNS) {
+    if (p.re.test(joined)) return p.code;
+  }
+  return 'HKD';
+}
+
+function matchExistingAccount(
+  candidate: { name: string; kind: 'asset' | 'liability'; subType: EditableAccountSubType; currency: string },
+  existingAccounts: AccountDto[],
+): AccountDto | null {
+  const active = existingAccounts.filter((a) => a.isActive && a.kind === candidate.kind);
+  const candNorm = normalizeNameForMatch(candidate.name);
+  if (!candNorm) return null;
+
+  // 1) 完全同名（忽略大小寫與符號）
+  const exact = active.find((a) => normalizeNameForMatch(a.name) === candNorm);
+  if (exact) return exact;
+
+  // 2) 強品牌匹配（僅限明確非泛用名稱，例如 PayMe、AlipayHK、八達通、WeChat Pay、中銀香港 BOC 等）
+  const brandKeys: Array<{ re: RegExp; matchExisting: RegExp }> = [
+    { re: /\bpayme\b/i, matchExisting: /\bpayme\b/i },
+    { re: /\balipay|支付寶/i, matchExisting: /\balipay|支付寶/i },
+    { re: /wechat|微信/i, matchExisting: /wechat|微信/i },
+    { re: /octopus|八達通/i, matchExisting: /octopus|八達通/i },
+  ];
+  for (const bk of brandKeys) {
+    if (bk.re.test(candidate.name)) {
+      const hit = active.find(
+        (a) =>
+          a.currency.toUpperCase() === candidate.currency.toUpperCase() &&
+          bk.matchExisting.test(a.name),
+      );
+      if (hit) return hit;
+    }
+  }
+
+  // 3) 若兩邊都不是系統預設泛用名稱，且較長名包含完整品牌名稱
+  for (const acc of active) {
+    if (GENERIC_STARTER_NAMES.has(acc.name.trim())) continue;
+    if (acc.currency.toUpperCase() !== candidate.currency.toUpperCase()) continue;
+    if (acc.subType !== candidate.subType) continue;
+    const exNorm = normalizeNameForMatch(acc.name);
+    if (exNorm.length >= 4 && (candNorm.includes(exNorm) || exNorm.includes(candNorm))) {
+      return acc;
+    }
+  }
+
+  return null;
+}
+
+interface RawAccountBlock {
+  lines: string[];
+  rule: BrandRule | null;
+  headingLine: string | null;
+  isCardHint: boolean;
+}
+
+function isNewAccountHeadingLine(line: string, topBankShortBrand: string | null): {
+  isHeading: boolean;
+  rule: BrandRule | null;
+  isCardHint: boolean;
+} {
+  // 若此行主要是數值標籤行（如「可用信用額 HK$45,000」或「現時結欠 HK$4,280」），不應觸發拆新區塊
+  if (
+    CARD_AVAILABLE_LABEL_RE.test(line) ||
+    CARD_USED_LABEL_RE.test(line) ||
+    CARD_LIMIT_LABEL_RE.test(line) ||
+    ASSET_BALANCE_LABEL_RE.test(line) ||
+    IGNORE_TRAP_LINE_RE.test(line)
+  ) {
+    return { isHeading: false, rule: null, isCardHint: false };
+  }
+
+  const rule = detectRuleOnLine(line);
+  if (rule) {
+    return { isHeading: true, rule, isCardHint: rule.kind === 'liability' };
+  }
+
+  if (CARD_GENERIC_HEADING_RE.test(line) && line.length <= 48) {
+    return { isHeading: true, rule: null, isCardHint: true };
+  }
+
+  if (SUB_ACCOUNT_HEADING_RE.test(line) && line.length <= 36) {
+    return {
+      isHeading: true,
+      rule: topBankShortBrand
+        ? {
+            re: /.*/,
+            label: `${topBankShortBrand} 儲蓄戶口`,
+            kind: 'asset',
+            subType: 'bank',
+            icon: '🏦',
+            shortBrand: topBankShortBrand,
+          }
+        : null,
+      isCardHint: false,
+    };
+  }
+
+  return { isHeading: false, rule: null, isCardHint: false };
+}
+
+function blockHasMonetaryOrFieldSignal(lines: string[]): boolean {
+  return lines.some(
+    (l) =>
+      CARD_AVAILABLE_LABEL_RE.test(l) ||
+      CARD_USED_LABEL_RE.test(l) ||
+      CARD_LIMIT_LABEL_RE.test(l) ||
+      ASSET_BALANCE_LABEL_RE.test(l) ||
+      Boolean(extractMoneyFromLine(l)),
+  );
+}
+
+function parseSingleBlock(
+  block: RawAccountBlock,
+  options: {
+    sourceLabel: string;
+    topBankShortBrand: string | null;
+    existingAccounts: AccountDto[];
+  },
+): AccountScreenshotDraft | null {
+  const { lines, rule } = block;
+  if (lines.length === 0) return null;
+
+  const isCard =
+    block.isCardHint ||
+    rule?.kind === 'liability' ||
+    lines.some(
+      (l) =>
+        CARD_LIMIT_LABEL_RE.test(l) ||
+        CARD_AVAILABLE_LABEL_RE.test(l) ||
+        CARD_USED_LABEL_RE.test(l) ||
+        CARD_GENERIC_HEADING_RE.test(l),
+    );
+
+  const kind: 'asset' | 'liability' = isCard ? 'liability' : 'asset';
+  let subType: EditableAccountSubType = isCard
+    ? 'credit_card'
+    : (rule?.subType ?? 'bank');
+  let icon = isCard ? '💳' : (rule?.icon ?? '🏦');
+
+  // 決定乾淨帳戶名稱（不含卡號、戶口號、PII）
+  let name = rule?.label ?? '';
+  if (isCard && (!rule || rule.kind !== 'liability')) {
+    const cleanHeading = block.headingLine ? sanitizeAccountName(block.headingLine) : '';
+    if (cleanHeading && cleanHeading.length >= 3 && !/^[0-9\s:]+$/.test(cleanHeading)) {
+      name =
+        options.topBankShortBrand && !cleanHeading.toLowerCase().includes(options.topBankShortBrand.toLowerCase())
+          ? sanitizeAccountName(`${options.topBankShortBrand} ${cleanHeading}`)
+          : cleanHeading;
+    } else if (options.topBankShortBrand) {
+      name = `${options.topBankShortBrand} 信用卡`;
+    } else {
+      name = '新信用卡';
+    }
+  } else if (!isCard && rule?.subType === 'time_deposit' && options.topBankShortBrand) {
+    if (!rule.label.includes(options.topBankShortBrand)) {
+      name = `${options.topBankShortBrand} 定期存款`;
+    }
+  } else if (!isCard && !name) {
+    const cleanHeading = block.headingLine ? sanitizeAccountName(block.headingLine) : '';
+    name =
+      cleanHeading && cleanHeading.length >= 2
+        ? options.topBankShortBrand && !cleanHeading.toLowerCase().includes(options.topBankShortBrand.toLowerCase())
+          ? sanitizeAccountName(`${options.topBankShortBrand} ${cleanHeading}`)
+          : cleanHeading
+        : options.topBankShortBrand
+          ? `${options.topBankShortBrand} 戶口`
+          : '新銀行戶口';
+  }
+  name = sanitizeAccountName(name) || (isCard ? '新信用卡' : '新銀行戶口');
+
+  const currency = detectCurrencyOnBlock(lines);
+  const warnings: string[] = [];
+
+  // 逐行掃描標籤與數值（支援同行與下一行數值）
+  let usedBalanceCents: number | null = null;
+  let creditLimitCents: number | null = null;
+  let availableCreditCents: number | null = null;
+  let assetBalanceCents: number | null = null;
+  let fallbackProminentCents: number | null = null;
+
+  const findMoneyAtOrNext = (idx: number, allowPlainInt: boolean): number | null => {
+    const cur = extractMoneyFromLine(lines[idx]!, { allowPlainInteger: allowPlainInt });
+    if (cur !== null) return cur.cents;
+    const nextLine = lines[idx + 1];
+    if (
+      nextLine &&
+      !IGNORE_TRAP_LINE_RE.test(nextLine) &&
+      !CARD_AVAILABLE_LABEL_RE.test(nextLine) &&
+      !CARD_USED_LABEL_RE.test(nextLine) &&
+      !CARD_LIMIT_LABEL_RE.test(nextLine) &&
+      !ASSET_BALANCE_LABEL_RE.test(nextLine)
+    ) {
+      const nxt = extractMoneyFromLine(nextLine, { allowPlainInteger: true });
+      if (nxt !== null) return nxt.cents;
+    }
+    return null;
+  };
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]!;
+    if (IGNORE_TRAP_LINE_RE.test(line)) continue;
+
+    if (isCard) {
+      // 必須先檢查「可用信用額」，避免被「信用額度」正則誤吃！
+      if (CARD_AVAILABLE_LABEL_RE.test(line) && availableCreditCents === null) {
+        const val = findMoneyAtOrNext(i, true);
+        if (val !== null && val >= 0) {
+          availableCreditCents = val;
+          continue;
+        }
+      }
+      if (CARD_USED_LABEL_RE.test(line) && usedBalanceCents === null) {
+        const val = findMoneyAtOrNext(i, true);
+        if (val !== null && val >= 0) {
+          usedBalanceCents = val;
+          continue;
+        }
+      }
+      if (CARD_LIMIT_LABEL_RE.test(line) && creditLimitCents === null) {
+        const val = findMoneyAtOrNext(i, true);
+        if (val !== null && val > 0) {
+          creditLimitCents = val;
+          continue;
+        }
+      }
+    } else {
+      if (ASSET_BALANCE_LABEL_RE.test(line) && assetBalanceCents === null) {
+        const val = findMoneyAtOrNext(i, true);
+        if (val !== null) {
+          assetBalanceCents = val;
+          continue;
+        }
+      }
+    }
+
+    const cand = extractMoneyFromLine(line, { allowPlainInteger: false });
+    if (cand !== null && cand.hasCurrencyPrefix && fallbackProminentCents === null) {
+      fallbackProminentCents = cand.cents;
+    }
+  }
+
+  let balanceCents = 0;
+  let derivedFromLimitMinusAvailable = false;
+  let confidence: AccountScreenshotDraft['confidence'] = 'medium';
+
+  if (isCard) {
+    if (usedBalanceCents !== null) {
+      balanceCents = Math.max(0, usedBalanceCents);
+      confidence = creditLimitCents !== null ? 'high' : 'medium';
+      if (creditLimitCents !== null && availableCreditCents !== null) {
+        const impliedUsed = creditLimitCents - availableCreditCents;
+        if (impliedUsed >= 0 && Math.abs(impliedUsed - usedBalanceCents) > 100) {
+          warnings.push(
+            `截圖「信用額度 − 可用額」為 HK$${(impliedUsed / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })}，與結欠略有差異（可能有未入帳交易），請確認。`,
+          );
+          confidence = 'medium';
+        }
+      }
+    } else if (
+      creditLimitCents !== null &&
+      availableCreditCents !== null &&
+      creditLimitCents >= availableCreditCents
+    ) {
+      balanceCents = creditLimitCents - availableCreditCents;
+      derivedFromLimitMinusAvailable = true;
+      confidence = 'medium';
+      warnings.push('依「信用額度 − 可用信用額」推算現時已用欠款，儲存前請核對。');
+    } else if (creditLimitCents !== null || availableCreditCents !== null) {
+      // 嚴禁將信用額度或可用信用額誤當欠款！
+      balanceCents = 0;
+      confidence = 'low';
+      warnings.push('截圖只見信用額度／可用額，未見現時欠款，請手動填寫未還欠款。');
+    } else if (fallbackProminentCents !== null && fallbackProminentCents >= 0) {
+      balanceCents = fallbackProminentCents;
+      confidence = 'low';
+      warnings.push('未偵測到明確「結欠／額度」標籤，暫填畫面主要金額，請務必核對是否為未還欠款。');
+    } else {
+      balanceCents = 0;
+      confidence = 'low';
+      warnings.push('未能辨識信用卡欠款金額，請手動輸入。');
+    }
+  } else {
+    if (assetBalanceCents !== null) {
+      balanceCents = assetBalanceCents;
+      confidence = 'high';
+    } else if (fallbackProminentCents !== null) {
+      balanceCents = fallbackProminentCents;
+      confidence = 'medium';
+      warnings.push('未見明確「餘額」標籤，已採用畫面貨幣金額，請核對。');
+    } else {
+      balanceCents = 0;
+      confidence = 'low';
+      warnings.push('未能辨識帳戶餘額，請手動輸入。');
+    }
+  }
+
+  // 若完全無辨識到品牌也無金額，跳過垃圾區塊
+  if (!rule && !block.isCardHint && balanceCents === 0 && creditLimitCents === null && availableCreditCents === null) {
+    return null;
+  }
+
+  const matched = matchExistingAccount(
+    { name, kind, subType, currency },
+    options.existingAccounts,
+  );
+
+  return {
+    id: nextDraftId(),
+    selected: true,
+    sourceLabel: options.sourceLabel,
+    name,
+    kind,
+    subType,
+    currency,
+    icon,
+    balanceCents,
+    creditLimitCents: isCard ? creditLimitCents : null,
+    availableCreditCents: isCard ? availableCreditCents : null,
+    derivedFromLimitMinusAvailable,
+    action: matched ? 'update' : 'create',
+    matchedAccountId: matched?.id ?? null,
+    confidence,
+    warnings,
+    redactedSnippet: lines.slice(0, 6).join(' · ').slice(0, 220),
+  };
+}
+
+/**
+ * 純本機解析單張帳戶餘額／信用卡額度截圖文字：
+ * - 先執行 redactPiiText 去敏（移除 HKID / 卡號 / 戶口號 / 電話 / 地址）
+ * - 自動切分總覽多帳戶區塊（儲蓄 + 定期 + 信用卡）
+ * - 嚴格區分「可用餘額」「已用欠款」「信用額度」「可用信用額」
+ */
+export function parseAccountBalancesFromOcrText(
+  rawText: string,
+  options?: {
+    sourceLabel?: string;
+    existingAccounts?: AccountDto[];
+  },
+): {
+  drafts: AccountScreenshotDraft[];
+  redactedText: RedactedScreenshotText;
+} {
+  const sourceLabel = options?.sourceLabel ?? '截圖 1';
+  const existingAccounts = options?.existingAccounts ?? [];
+
+  const rawLines = rawText
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\u00a0/g, ' ').trim())
+    .filter(Boolean);
+
+  let totalRedactions = 0;
+  const tagSet = new Set<string>();
+  const redactedLines: string[] = [];
+
+  for (const line of rawLines) {
+    const r = redactPiiText(line);
+    totalRedactions += r.redactions;
+    for (const t of r.tags) tagSet.add(t);
+    const cleaned = r.text.trim();
+    if (cleaned) redactedLines.push(cleaned);
+  }
+
+  // 偵測頁面頂端母銀行品牌（供下方「港元儲蓄戶口」「定期存款」繼承）
+  let topBankShortBrand: string | null = null;
+  for (const l of redactedLines.slice(0, 5)) {
+    const bankHit = HK_BANK_RULES.find((r) => r.re.test(l));
+    if (bankHit?.shortBrand) {
+      topBankShortBrand = bankHit.shortBrand;
+      break;
+    }
+  }
+
+  // 拆分多帳戶區塊
+  const blocks: RawAccountBlock[] = [];
+  let current: RawAccountBlock | null = null;
+
+  for (const line of redactedLines) {
+    const hd = isNewAccountHeadingLine(line, topBankShortBrand);
+    if (hd.isHeading) {
+      const currentHasData = current ? blockHasMonetaryOrFieldSignal(current.lines) : false;
+      const isGenericBrandHeaderOnly =
+        current !== null &&
+        !currentHasData &&
+        current.rule?.subType === 'bank' &&
+        (hd.rule?.subType === 'time_deposit' ||
+          hd.rule?.subType === 'investment' ||
+          hd.rule?.subType === 'mpf' ||
+          hd.isCardHint ||
+          SUB_ACCOUNT_HEADING_RE.test(line));
+
+      if (current && currentHasData) {
+        blocks.push(current);
+        current = {
+          lines: [line],
+          rule: hd.rule,
+          headingLine: line,
+          isCardHint: hd.isCardHint,
+        };
+        continue;
+      }
+
+      if (isGenericBrandHeaderOnly || !current) {
+        current = {
+          lines: current ? [...current.lines, line] : [line],
+          rule: hd.rule ?? current?.rule ?? null,
+          headingLine: line,
+          isCardHint: hd.isCardHint || Boolean(current?.isCardHint),
+        };
+        continue;
+      }
+
+      // 若前一個區塊無數值但又是明確不同品牌，開新區塊
+      if (
+        current.rule &&
+        hd.rule &&
+        current.rule.label !== hd.rule.label &&
+        !(current.rule.subType === 'bank' && hd.rule.shortBrand === current.rule.shortBrand)
+      ) {
+        blocks.push(current);
+        current = {
+          lines: [line],
+          rule: hd.rule,
+          headingLine: line,
+          isCardHint: hd.isCardHint,
+        };
+        continue;
+      }
+    }
+
+    if (!current) {
+      current = { lines: [line], rule: null, headingLine: null, isCardHint: false };
+    } else {
+      current.lines.push(line);
+      if (!current.rule) {
+        const r = detectRuleOnLine(line);
+        if (r) {
+          current.rule = r;
+          current.headingLine = current.headingLine ?? line;
+          if (r.kind === 'liability') current.isCardHint = true;
+        }
+      }
+    }
+  }
+  if (current) blocks.push(current);
+
+  const drafts: AccountScreenshotDraft[] = [];
+  for (const blk of blocks) {
+    const parsed = parseSingleBlock(blk, {
+      sourceLabel,
+      topBankShortBrand,
+      existingAccounts,
+    });
+    if (parsed) drafts.push(parsed);
+  }
+
+  return {
+    drafts,
+    redactedText: {
+      sourceLabel,
+      text: redactedLines.join('\n'),
+      redactions: totalRedactions,
+      tags: Array.from(tagSet),
+    },
+  };
+}
+
+/**
+ * 合併多張截圖的辨識結果：同一帳戶（同性質＋同標準化名稱）互補信用額度與現時欠款，避免重複開戶。
+ */
+export function mergeAccountScreenshotDrafts(
+  incoming: AccountScreenshotDraft[],
+): AccountScreenshotDraft[] {
+  const rankConf: Record<AccountScreenshotDraft['confidence'], number> = {
+    low: 1,
+    medium: 2,
+    high: 3,
+  };
+  const map = new Map<string, AccountScreenshotDraft>();
+
+  for (const item of incoming) {
+    const key = `${item.kind}|${normalizeNameForMatch(item.name)}|${item.currency}`;
+    const prev = map.get(key);
+    if (!prev) {
+      map.set(key, { ...item, warnings: [...item.warnings] });
+      continue;
+    }
+
+    const mergedCreditLimit = prev.creditLimitCents ?? item.creditLimitCents;
+    const mergedAvail = prev.availableCreditCents ?? item.availableCreditCents;
+    let mergedBalance = prev.balanceCents;
+    let derived = prev.derivedFromLimitMinusAvailable;
+
+    if (prev.balanceCents === 0 && item.balanceCents !== 0) {
+      mergedBalance = item.balanceCents;
+      derived = item.derivedFromLimitMinusAvailable;
+    } else if (
+      prev.derivedFromLimitMinusAvailable &&
+      !item.derivedFromLimitMinusAvailable &&
+      item.balanceCents > 0
+    ) {
+      mergedBalance = item.balanceCents;
+      derived = false;
+    }
+
+    const warningSet = new Set<string>([...prev.warnings, ...item.warnings]);
+    if (mergedBalance > 0 && mergedCreditLimit !== null) {
+      // 補齊資料後移除「未見現時欠款」舊警告
+      warningSet.delete('截圖只見信用額度／可用額，未見現時欠款，請手動填寫未還欠款。');
+      warningSet.delete('未能辨識信用卡欠款金額，請手動輸入。');
+    }
+
+    const nextConfidence: AccountScreenshotDraft['confidence'] =
+      mergedBalance > 0 && (item.kind !== 'liability' || mergedCreditLimit !== null) && !derived
+        ? 'high'
+        : rankConf[item.confidence] > rankConf[prev.confidence]
+          ? item.confidence
+          : prev.confidence;
+
+    map.set(key, {
+      ...prev,
+      sourceLabel: `${prev.sourceLabel} + ${item.sourceLabel}`,
+      balanceCents: mergedBalance,
+      creditLimitCents: mergedCreditLimit,
+      availableCreditCents: mergedAvail,
+      derivedFromLimitMinusAvailable: derived,
+      confidence: nextConfidence,
+      warnings: Array.from(warningSet),
+      redactedSnippet: [prev.redactedSnippet, item.redactedSnippet].filter(Boolean).join(' / ').slice(0, 260),
+    });
+  }
+
+  return Array.from(map.values());
+}
+
+/**
+ * 批次解析多段 OCR 文字（供測試與純本機串流共用）。
+ */
+export function parseMultipleAccountScreenshots(
+  items: Array<{ sourceLabel: string; rawText: string }>,
+  existingAccounts: AccountDto[],
+): AccountScreenshotBatchResult {
+  const allDrafts: AccountScreenshotDraft[] = [];
+  const redactedTexts: RedactedScreenshotText[] = [];
+  let totalRedactions = 0;
+
+  for (const item of items) {
+    const res = parseAccountBalancesFromOcrText(item.rawText, {
+      sourceLabel: item.sourceLabel,
+      existingAccounts,
+    });
+    allDrafts.push(...res.drafts);
+    redactedTexts.push(res.redactedText);
+    totalRedactions += res.redactedText.redactions;
+  }
+
+  return {
+    drafts: mergeAccountScreenshotDrafts(allDrafts),
+    redactedTexts,
+    totalRedactions,
+    originalImagesDiscarded: true,
+  };
+}
+
+/**
+ * 100% 記憶體內本機 OCR 掃描多張截圖：絕不呼叫 saveLocalReceipt，辨識完成後立即捨棄原圖 Blob。
+ */
+export async function scanAccountScreenshotsLocally(
+  blobs: Blob[],
+  existingAccounts: AccountDto[],
+  options?: {
+    signal?: AbortSignal;
+    onProgress?: (info: { current: number; total: number; message: string }) => void;
+  },
+): Promise<AccountScreenshotBatchResult> {
+  const rawItems: Array<{ sourceLabel: string; rawText: string }> = [];
+  const total = blobs.length;
+
+  for (let i = 0; i < total; i += 1) {
+    if (options?.signal?.aborted) {
+      throw new DOMException('已取消截圖掃描', 'AbortError');
+    }
+    const sourceLabel = `截圖 ${i + 1}`;
+    options?.onProgress?.({
+      current: i + 1,
+      total,
+      message: `正在本機辨識${sourceLabel}（${i + 1}/${total}）...`,
+    });
+    const text = await extractImageTextLocally(blobs[i]!, (msg) => {
+      options?.onProgress?.({ current: i + 1, total, message: `${sourceLabel}：${msg}` });
+    });
+    if (options?.signal?.aborted) {
+      throw new DOMException('已取消截圖掃描', 'AbortError');
+    }
+    rawItems.push({ sourceLabel, rawText: text || '' });
+  }
+
+  return parseMultipleAccountScreenshots(rawItems, existingAccounts);
+}
+
+/**
+ * 確認後套用截圖開戶／更新清單：
+ * - 自動開立缺少的帳戶（含信用卡信用額度）
+ * - 自動更新已匹配現有帳戶之餘額與額度（零重複建立）
+ * - 全數鎖定為「現時餘額基準錨點」，日後補匯入舊月結單不改動現時餘額
+ */
+export async function applyScreenshotAccountSetupBatch(
+  drafts: AccountScreenshotDraft[],
+  existingAccounts: AccountDto[],
+): Promise<ApplyScreenshotAccountSetupResult> {
+  const selected = drafts.filter((d) => d.selected);
+  if (selected.length === 0) {
+    throw new Error('請至少勾選一個帳戶再確認套用');
+  }
+
+  const byId = new Map(existingAccounts.map((a) => [a.id, a]));
+  const existingNameLower = new Set(existingAccounts.map((a) => a.name.trim().toLowerCase()));
+  const newNamesSeen = new Set<string>();
+
+  for (const d of selected) {
+    const nm = sanitizeAccountName(d.name);
+    if (!nm) {
+      throw new Error('帳戶名稱不可為空');
+    }
+    if (d.kind === 'liability' && d.balanceCents < 0) {
+      throw new Error(`信用卡「${nm}」的未還欠款不可為負數`);
+    }
+    if (d.creditLimitCents !== null && d.creditLimitCents < 0) {
+      throw new Error(`信用卡「${nm}」的信用額度不可為負數`);
+    }
+    if (d.action === 'create') {
+      const lower = nm.toLowerCase();
+      if (newNamesSeen.has(lower)) {
+        throw new Error(`新開戶清單中有重複帳戶名稱「${nm}」，請改名或取消勾選重複項目`);
+      }
+      if (existingNameLower.has(lower)) {
+        throw new Error(`帳戶「${nm}」已存在，請改選「更新現有帳戶」或更改名稱`);
+      }
+      newNamesSeen.add(lower);
+    } else if (!d.matchedAccountId || !byId.has(d.matchedAccountId)) {
+      throw new Error(`「${nm}」尚未選擇要更新的現有帳戶`);
+    }
+  }
+
+  let createdCount = 0;
+  let updatedCount = 0;
+  const affectedAccountIds: string[] = [];
+
+  for (const d of selected) {
+    const cleanName = sanitizeAccountName(d.name);
+    const currency = /^[A-Z]{3}$/.test(d.currency.trim().toUpperCase())
+      ? d.currency.trim().toUpperCase()
+      : 'HKD';
+
+    if (d.action === 'create') {
+      const { account } = await api.createAccount({
+        name: cleanName,
+        kind: d.kind,
+        subType: d.subType,
+        currency,
+        icon: d.icon || (d.kind === 'liability' ? '💳' : '🏦'),
+        initialBalanceCents: d.balanceCents,
+        creditLimitCents: d.kind === 'liability' ? d.creditLimitCents : null,
+      });
+      createdCount += 1;
+      affectedAccountIds.push(account.id);
+    } else if (d.matchedAccountId) {
+      const existing = byId.get(d.matchedAccountId)!;
+      if (existing.kind === 'liability' && d.creditLimitCents !== null) {
+        await api.updateAccount(existing.id, { creditLimitCents: d.creditLimitCents });
+      }
+      if (existing.balanceCents !== d.balanceCents) {
+        await api.reconcileAccount(existing.id, {
+          actualBalanceCents: d.balanceCents,
+          mode: 'adjustment',
+          note: '截圖初始化自動對帳',
+        });
+      }
+      updatedCount += 1;
+      affectedAccountIds.push(existing.id);
+    }
+  }
+
+  let lockedCount = 0;
+  if (affectedAccountIds.length > 0) {
+    const lockRes = await api.lockCurrentBalancesAsAnchor(affectedAccountIds);
+    lockedCount = lockRes.lockedCount;
+  }
+
+  return {
+    createdCount,
+    updatedCount,
+    lockedCount,
+    affectedAccountIds,
+  };
+}

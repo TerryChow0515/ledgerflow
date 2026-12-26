@@ -1776,6 +1776,7 @@ export function App() {
             ]}
             onClose={() => setOnboardingOpen(false)}
             onCompleted={() => void refreshCore('all')}
+            onAccountsChanged={() => void refreshCore('all')}
           />
         )}
       </Suspense>

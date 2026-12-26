@@ -47,6 +47,7 @@ export interface AccountDto {
   isActive: boolean;
   statementDay?: number | null;
   paymentDueDay?: number | null;
+  creditLimitCents?: number | null;
   createdAt: string;
 }
 

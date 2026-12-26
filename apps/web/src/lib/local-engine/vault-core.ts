@@ -1061,6 +1061,7 @@ export async function localCreateAccount(
       isActive: true,
       statementDay: d.kind === 'liability' ? (d.statementDay ?? null) : null,
       paymentDueDay: d.kind === 'liability' ? (d.paymentDueDay ?? null) : null,
+      creditLimitCents: d.kind === 'liability' ? (d.creditLimitCents ?? null) : null,
       createdAt: nowIso,
     };
     vault.accounts.push(acc);
@@ -1155,9 +1156,11 @@ export async function localUpdateAccount(
   if (acc.kind === 'liability') {
     if (d.statementDay !== undefined) acc.statementDay = d.statementDay;
     if (d.paymentDueDay !== undefined) acc.paymentDueDay = d.paymentDueDay;
+    if (d.creditLimitCents !== undefined) acc.creditLimitCents = d.creditLimitCents;
   } else {
     acc.statementDay = null;
     acc.paymentDueDay = null;
+    acc.creditLimitCents = null;
   }
 
   await saveVault(vault);

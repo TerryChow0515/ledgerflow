@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CalendarDays, Check, Copy } from 'lucide-react';
 import { loadVault } from '../../lib/local-engine/vault-store';
-import { displayHkd } from '../../lib/privacy';
+import { displayHkd, displayPercent } from '../../lib/privacy';
 import {
   computeWeeklyRecap,
   formatWeeklyRecapShareText,
@@ -87,8 +87,8 @@ export function WeeklyRecapCard({ hideAmounts, refreshNonce = 0 }: WeeklyRecapCa
                   : 'text-[#FF3B30] dark:text-[#FF453A]'
               }`}
             >
-              {recap.expenseDeltaPct > 0 ? '+' : ''}
-              {recap.expenseDeltaPct}% vs 上週
+              {recap.expenseDeltaPct > 0 && !hideAmounts ? '+' : ''}
+              {displayPercent(recap.expenseDeltaPct, hideAmounts)} vs 上週
             </p>
           )}
         </div>

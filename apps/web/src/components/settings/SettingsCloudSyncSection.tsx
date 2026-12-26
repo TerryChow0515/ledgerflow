@@ -41,6 +41,7 @@ import {
   resetDriveCloudData,
   saveGoogleClientIdOverride,
   signInWithGoogleAndSync,
+  signInWithGoogleRedirect,
   signOutGoogleDrive,
   subscribeDriveSync,
   syncWithGoogleDrive,
@@ -688,15 +689,42 @@ export function SettingsCloudSyncSection({
               </div>
             )}
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={driveBusy}
-                onClick={() => void handleGoogleSignIn()}
-                className="lf-accent-bg flex-1 rounded-[12px] py-2.5 text-[13px] font-semibold transition active:opacity-80 disabled:opacity-50"
-              >
-                {driveBusy ? '連接 Google 中...' : '登入 Google 啟用跨裝置同步'}
-              </button>
+            <div className="space-y-2">
+              {driveSnap.status === 'error' && driveSnap.lastError && (
+                <div className="rounded-xl bg-[#FF3B30]/10 px-3 py-2 text-[11px] font-medium text-[#FF3B30] dark:bg-[#FF453A]/16 dark:text-[#FF453A]">
+                  {driveSnap.lastError}
+                </div>
+              )}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={driveBusy}
+                  onClick={() => void handleGoogleSignIn()}
+                  className="lf-accent-bg flex-1 rounded-[12px] py-2.5 text-[13px] font-semibold transition active:opacity-80 disabled:opacity-50"
+                >
+                  {driveBusy
+                    ? '連接 Google 中...'
+                    : driveSnap.status === 'error'
+                      ? '重試 Google 授權'
+                      : '登入 Google 啟用跨裝置同步'}
+                </button>
+                <button
+                  type="button"
+                  disabled={driveBusy}
+                  onClick={() => {
+                    setError(null);
+                    try {
+                      signInWithGoogleRedirect();
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : '無法啟動跳轉授權');
+                    }
+                  }}
+                  title="改用全頁跳轉授權（手機 Safari / PWA 推薦）"
+                  className="shrink-0 rounded-[12px] bg-[#767680]/14 px-2.5 py-2.5 text-[11px] font-semibold text-[#1D1D1F] transition active:opacity-75 disabled:opacity-50 dark:bg-[#767680]/28 dark:text-white"
+                >
+                  跳轉授權
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => setShowClientIdConfig((v) => !v)}

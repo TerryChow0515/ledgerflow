@@ -1,6 +1,6 @@
 import { ChevronRight, Store } from 'lucide-react';
 import type { AnalyticsTopMerchantDto } from '@ledgerflow/shared';
-import { displayHkd } from '../../lib/privacy';
+import { displayHkd, displayPercent } from '../../lib/privacy';
 
 interface TopMerchantsCardProps {
   merchants?: AnalyticsTopMerchantDto[];
@@ -67,7 +67,7 @@ export function TopMerchantsCard({
                     />
                   </div>
                   <span className="shrink-0 text-[10px] tabular-nums text-[#8E8E93]">
-                    {item.txCount} 次 · {item.sharePct}%
+                    {item.txCount} 次 · {displayPercent(item.sharePct, hideAmounts)}
                   </span>
                 </div>
               </div>

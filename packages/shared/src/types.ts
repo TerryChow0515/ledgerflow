@@ -385,6 +385,7 @@ export interface CsvImportPreviewRowDto {
   revenueAccountId?: string | null;
   transferDirection?: 'out' | 'in';
   semanticTag?: StatementSemanticTag | null;
+  unmatchedAccountHint?: string | null;
   confidence?: 'high' | 'medium' | 'low';
   isPaymentNotice?: boolean;
   matchedKeyword: string | null;

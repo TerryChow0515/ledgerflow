@@ -736,7 +736,9 @@ export function AnnualSummaryView({
                         <span className="text-[13px] font-semibold text-[#1D1D1F] dark:text-white">
                           {displayHkd(cat.spentCents, hideAmounts, { hideZeroCents: true })}
                         </span>
-                        <span className="ml-1.5 text-[11px] text-[#8E8E93]">{cat.percentage}%</span>
+                        <span className="ml-1.5 text-[11px] text-[#8E8E93]">
+                          {hideAmounts ? '••%' : `${cat.percentage}%`}
+                        </span>
                       </div>
                     </div>
                     <div className="flex items-center gap-2">

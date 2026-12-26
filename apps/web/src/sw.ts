@@ -105,6 +105,33 @@ self.addEventListener('fetch', (event) => {
     }
   }
 
+  // v8.4: 重型 lazy 引擎（PDF / OCR Worker / WASM）改用 Runtime CacheFirst，首次使用後永久支援離線
+  if (event.request.method === 'GET') {
+    try {
+      const reqUrl = new URL(event.request.url);
+      const isSameOriginAsset =
+        reqUrl.origin === self.location.origin &&
+        /\/assets\/.*\.(?:js|mjs|wasm|png|woff2)$/i.test(reqUrl.pathname);
+      if (isSameOriginAsset) {
+        event.respondWith(
+          (async () => {
+            const cache = await caches.open('ledgerflow-runtime-assets-v1');
+            const cached = await cache.match(event.request);
+            if (cached) return cached;
+            const res = await fetch(event.request);
+            if (res.ok) {
+              void cache.put(event.request, res.clone());
+            }
+            return res;
+          })(),
+        );
+        return;
+      }
+    } catch {
+      // fall through
+    }
+  }
+
   if (event.request.mode === 'navigate') {
     event.respondWith(
       (async () => {

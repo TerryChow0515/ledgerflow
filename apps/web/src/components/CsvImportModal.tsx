@@ -17,6 +17,11 @@ import {
 import { api } from '../lib/api';
 import { findFpsPassThroughMatches } from '../lib/fps-passthrough';
 import { loadVault } from '../lib/local-engine/vault-store';
+import {
+  detectBankHint,
+  findExactAccountForHint,
+  getRecommendedAccountSpecForHint,
+} from '../lib/pdf-statement';
 import { ModalSheet } from './ModalSheet';
 
 interface CsvImportModalProps {
@@ -46,10 +51,13 @@ export function CsvImportModal({
   initialFile = null,
   onInitialFileConsumed,
 }: CsvImportModalProps) {
-  const paymentAccounts = useMemo(
-    () => [...assetAccounts, ...liabilityAccounts],
-    [assetAccounts, liabilityAccounts],
-  );
+  const [createdAccounts, setCreatedAccounts] = useState<AccountDto[]>([]);
+  const paymentAccounts = useMemo(() => {
+    const map = new Map<string, AccountDto>();
+    for (const a of [...assetAccounts, ...liabilityAccounts]) map.set(a.id, a);
+    for (const a of createdAccounts) map.set(a.id, a);
+    return Array.from(map.values());
+  }, [assetAccounts, liabilityAccounts, createdAccounts]);
   const visibleCategories = useMemo(
     () => expenseAccounts.filter((a) => a.name !== '待分類'),
     [expenseAccounts],
@@ -61,6 +69,9 @@ export function CsvImportModal({
   const [fileName, setFileName] = useState<string | null>(null);
   const [preview, setPreview] = useState<CsvImportPreviewResponseDto | null>(null);
   const [rows, setRows] = useState<EditableImportRow[]>([]);
+  const [missingFileHint, setMissingFileHint] = useState<string | null>(null);
+  const [creatingHint, setCreatingHint] = useState<string | null>(null);
+  const [missingPickByHint, setMissingPickByHint] = useState<Record<string, string>>({});
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [preserveCurrentBalance, setPreserveCurrentBalance] = useState(true);
@@ -71,6 +82,10 @@ export function CsvImportModal({
   useEffect(() => {
     if (!open) return;
     setError(null);
+    setCreatedAccounts([]);
+    setMissingFileHint(null);
+    setCreatingHint(null);
+    setMissingPickByHint({});
     setPreview(null);
     setRows([]);
     setCsvText('');
@@ -94,15 +109,29 @@ export function CsvImportModal({
 
   useEffect(() => {
     if (!open) return;
-    const preferred = assetAccounts[0]?.id ?? paymentAccounts[0]?.id ?? '';
+    const bank = assetAccounts.find(
+      (a) =>
+        a.kind === 'asset' &&
+        (a.subType === 'bank' || /銀行|bank|儲蓄|往來|戶口/i.test(a.name)),
+    );
+    const preferred = bank?.id ?? assetAccounts[0]?.id ?? paymentAccounts[0]?.id ?? '';
     if ((!accountId || !paymentAccounts.some((a) => a.id === accountId)) && preferred) {
       setAccountId(preferred);
     }
   }, [open, accountId, assetAccounts, paymentAccounts]);
 
-  if (!open) return null;
-
   const selectedRows = rows.filter((r) => r.selected);
+  const missingRowHints = useMemo(() => {
+    const hints = new Set<string>();
+    for (const r of selectedRows) {
+      if (r.unmatchedAccountHint && !r.counterAccountId) {
+        hints.add(r.unmatchedAccountHint);
+      }
+    }
+    return Array.from(hints);
+  }, [selectedRows]);
+
+  if (!open) return null;
 
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -146,6 +175,16 @@ export function CsvImportModal({
           expenseAccountId: r.expenseAccountId,
         })),
       );
+      const detectedHint = detectBankHint(`${fileName ?? ''}\n${csvText.slice(0, 300)}`);
+      if (
+        detectedHint &&
+        /alipay|wechat|payme|octopus/i.test(detectedHint) &&
+        !findExactAccountForHint(detectedHint, paymentAccounts, vault.learningMemory)
+      ) {
+        setMissingFileHint(detectedHint);
+      } else {
+        setMissingFileHint(null);
+      }
       setPreview(res);
       setRows(
         res.rows.map((r) => {
@@ -170,9 +209,84 @@ export function CsvImportModal({
     }
   }
 
+  async function handleQuickCreateMissingAccount(hint: string, scope: 'file' | 'rows') {
+    setError(null);
+    setCreatingHint(hint);
+    try {
+      const spec = getRecommendedAccountSpecForHint(hint);
+      const { account } = await api.createAccount({
+        name: spec.name,
+        kind: spec.kind,
+        subType: spec.subType,
+        icon: spec.icon,
+        currency: 'HKD',
+        initialBalanceCents: 0,
+      });
+      setCreatedAccounts((prev) => [...prev, account]);
+      if (scope === 'file') {
+        setMissingFileHint(null);
+        setAccountId(account.id);
+      } else {
+        setRows((prev) =>
+          prev.map((r) =>
+            r.unmatchedAccountHint === hint
+              ? {
+                  ...r,
+                  counterAccountId: account.id,
+                  counterAccountName: account.name,
+                  unmatchedAccountHint: null,
+                }
+              : r,
+          ),
+        );
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `建立「${hint}」帳戶失敗`);
+    } finally {
+      setCreatingHint(null);
+    }
+  }
+
+  function handleBindExistingMissingAccount(hint: string, targetId: string, scope: 'file' | 'rows') {
+    if (!targetId) return;
+    const acc = paymentAccounts.find((a) => a.id === targetId);
+    setError(null);
+    if (scope === 'file') {
+      setMissingFileHint(null);
+      setAccountId(targetId);
+    } else {
+      setRows((prev) =>
+        prev.map((r) =>
+          r.unmatchedAccountHint === hint
+            ? {
+                ...r,
+                counterAccountId: targetId,
+                counterAccountName: acc?.name ?? null,
+                unmatchedAccountHint: null,
+              }
+            : r,
+        ),
+      );
+    }
+  }
+
   async function handleCommit() {
     if (selectedRows.length === 0) {
       setError('請至少勾選 1 筆交易進行匯入');
+      return;
+    }
+    const missingRow = selectedRows.find((r) => r.unmatchedAccountHint && !r.counterAccountId);
+    if (missingRow) {
+      setError(
+        `尚未為「${missingRow.unmatchedAccountHint}」建立或指定帳戶，請先在上方提示卡處理，避免跌入錯誤帳戶`,
+      );
+      return;
+    }
+    const invalidTransfer = selectedRows.find(
+      (r) => r.txKind === 'transfer' && (!r.counterAccountId || r.counterAccountId === accountId),
+    );
+    if (invalidTransfer) {
+      setError(`轉帳項目「${invalidTransfer.merchantName}」必須先指定不同的目標帳戶`);
       return;
     }
     setError(null);
@@ -197,7 +311,6 @@ export function CsvImportModal({
       }
 
       if (insertRows.length > 0) {
-        const fallbackCounter = paymentAccounts.find((a) => a.id !== accountId)?.id ?? null;
         await api.commitCsvImport(
           {
             accountId,
@@ -211,7 +324,7 @@ export function CsvImportModal({
                   ? (r.expenseAccountId ?? null)
                   : null,
               counterAccountId:
-                r.txKind === 'transfer' ? (r.counterAccountId ?? fallbackCounter) : null,
+                r.txKind === 'transfer' ? (r.counterAccountId ?? null) : null,
               revenueAccountId: r.txKind === 'income' ? (r.revenueAccountId ?? null) : null,
               transferDirection: r.txKind === 'transfer' ? r.transferDirection : undefined,
               excludeFromBudget: false,
@@ -403,6 +516,113 @@ export function CsvImportModal({
                 )}
               </div>
 
+              {(missingFileHint || missingRowHints.length > 0) && (
+                <div className="space-y-2 rounded-2xl border border-[#FF9500]/40 bg-[#FF9500]/12 p-3 text-[11px] dark:border-[#FF9F0A]/35 dark:bg-[#FF9F0A]/16">
+                  <p className="font-bold text-[#C93400] dark:text-[#FF9F0A]">
+                    ⚠️ 帳本未找到對應帳戶（已停止自動歸帳，避免誤入 PayMe 等錯誤帳戶）
+                  </p>
+                  {missingFileHint && (
+                    <div className="space-y-1.5 rounded-xl bg-white/85 p-2.5 dark:bg-[#1C1C1E]">
+                      <p className="font-semibold text-[#1D1D1F] dark:text-white">
+                        此 CSV 似為「{missingFileHint}」帳單：
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={creatingHint === missingFileHint}
+                          onClick={() => void handleQuickCreateMissingAccount(missingFileHint, 'file')}
+                          className="rounded-lg bg-[#007AFF] px-2.5 py-1 font-bold text-white disabled:opacity-50"
+                        >
+                          ＋ 一鍵建立「{getRecommendedAccountSpecForHint(missingFileHint).name}」
+                        </button>
+                        <select
+                          value={missingPickByHint[`file:${missingFileHint}`] ?? ''}
+                          onChange={(e) =>
+                            setMissingPickByHint((prev) => ({
+                              ...prev,
+                              [`file:${missingFileHint}`]: e.target.value,
+                            }))
+                          }
+                          className="rounded-lg bg-[#F2F2F7] px-2 py-1 font-semibold text-[#1D1D1F] dark:bg-[#2C2C2E] dark:text-white"
+                        >
+                          <option value="">改揀現有帳戶...</option>
+                          {paymentAccounts.map((acc) => (
+                            <option key={acc.id} value={acc.id}>
+                              {acc.icon} {acc.name}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleBindExistingMissingAccount(
+                              missingFileHint,
+                              missingPickByHint[`file:${missingFileHint}`] ?? '',
+                              'file',
+                            )
+                          }
+                          className="rounded-lg bg-[#767680]/16 px-2 py-1 font-semibold text-[#1D1D1F] dark:text-white"
+                        >
+                          套用
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {missingRowHints.map((hint) => (
+                    <div
+                      key={hint}
+                      className="space-y-1.5 rounded-xl bg-white/85 p-2.5 dark:bg-[#1C1C1E]"
+                    >
+                      <p className="font-semibold text-[#1D1D1F] dark:text-white">
+                        交易涉及「{hint}」轉帳／增值，請建立新帳戶或揀選現有帳戶：
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={creatingHint === hint}
+                          onClick={() => void handleQuickCreateMissingAccount(hint, 'rows')}
+                          className="rounded-lg bg-[#007AFF] px-2.5 py-1 font-bold text-white disabled:opacity-50"
+                        >
+                          ＋ 一鍵建立「{getRecommendedAccountSpecForHint(hint).name}」並套用
+                        </button>
+                        <select
+                          value={missingPickByHint[`row:${hint}`] ?? ''}
+                          onChange={(e) =>
+                            setMissingPickByHint((prev) => ({
+                              ...prev,
+                              [`row:${hint}`]: e.target.value,
+                            }))
+                          }
+                          className="rounded-lg bg-[#F2F2F7] px-2 py-1 font-semibold text-[#1D1D1F] dark:bg-[#2C2C2E] dark:text-white"
+                        >
+                          <option value="">改揀現有帳戶...</option>
+                          {paymentAccounts
+                            .filter((a) => a.id !== accountId)
+                            .map((acc) => (
+                              <option key={acc.id} value={acc.id}>
+                                {acc.icon} {acc.name}
+                              </option>
+                            ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleBindExistingMissingAccount(
+                              hint,
+                              missingPickByHint[`row:${hint}`] ?? '',
+                              'rows',
+                            )
+                          }
+                          className="rounded-lg bg-[#767680]/16 px-2 py-1 font-semibold text-[#1D1D1F] dark:text-white"
+                        >
+                          指定現有帳戶套用
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               <div className="ios-card max-h-[45dvh] divide-y divide-black/[0.06] overflow-y-auto dark:divide-white/[0.08]">
                 {rows.map((row, idx) => (
                   <div
@@ -530,22 +750,27 @@ export function CsvImportModal({
 
                           {row.txKind === 'transfer' ? (
                             <select
-                              value={
-                                row.counterAccountId ??
-                                paymentAccounts.find((a) => a.id !== accountId)?.id ??
-                                ''
-                              }
+                              value={row.counterAccountId ?? ''}
                               onChange={(e) =>
                                 setRows((prev) =>
                                   prev.map((r, i) =>
                                     i === idx
-                                      ? { ...r, counterAccountId: e.target.value || null }
+                                      ? {
+                                          ...r,
+                                          counterAccountId: e.target.value || null,
+                                          unmatchedAccountHint: e.target.value
+                                            ? null
+                                            : r.unmatchedAccountHint,
+                                        }
                                       : r,
                                   ),
                                 )
                               }
                               className="rounded-lg bg-[#007AFF]/12 px-2 py-0.5 text-[11px] font-semibold text-[#007AFF] outline-none dark:bg-[#0A84FF]/22 dark:text-[#64D2FF]"
                             >
+                              {!row.counterAccountId && (
+                                <option value="">⚠️ 請選擇目標帳戶...</option>
+                              )}
                               {paymentAccounts
                                 .filter((a) => a.id !== accountId)
                                 .map((acc) => (

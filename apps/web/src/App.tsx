@@ -55,7 +55,7 @@ import {
 } from './lib/local-engine/vault-store';
 import { subscribeNativeAppUrlOpen, subscribeNativeLifecycle, triggerHaptic } from './lib/native';
 import { notifyPendingSummaryOnce, syncAppBadgeCount } from './lib/notifications';
-import { displayHkd, getSavedPrivacyMode, savePrivacyMode } from './lib/privacy';
+import { displayHkd, usePrivacyMode } from './lib/privacy';
 import {
   applyPwaUpdate,
   dismissPwaUpdateBanner,
@@ -140,7 +140,7 @@ export function App() {
   const [analyticsOffset, setAnalyticsOffset] = useState<number>(0);
   const [templates, setTemplates] = useState<QuickTemplateDto[]>([]);
 
-  const [hideAmounts, setHideAmounts] = useState<boolean>(() => getSavedPrivacyMode());
+  const [hideAmounts, toggleHideAmounts] = usePrivacyMode();
 
   const [loading, setLoading] = useState(true);
   const [settingsLoading, setSettingsLoading] = useState(false);
@@ -340,12 +340,15 @@ export function App() {
   }, []);
 
   const handleToggleHideAmounts = useCallback(() => {
-    setHideAmounts((prev) => {
-      const next = !prev;
-      savePrivacyMode(next);
-      return next;
-    });
-  }, []);
+    toggleHideAmounts();
+  }, [toggleHideAmounts]);
+
+  // 切換分頁時立即捲回頂部，避免從長頁面切回總覽時停在底部空白
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    }
+  }, [activeTab]);
 
   const loadSettings = useCallback(async () => {
     setSettingsLoading(true);
@@ -1599,7 +1602,7 @@ export function App() {
                 setQuickAutoReceipt(false);
                 handleOpenQuickEntry();
               }}
-              className="lf-accent-cta lf-cta-pulse flex h-11 w-full items-center justify-center gap-1 rounded-[20px] px-2 text-[13px] font-bold tracking-tight transition duration-150 active:scale-[0.94]"
+              className="lf-accent-cta lf-cta-pulse flex h-11 w-full items-center justify-center gap-1 whitespace-nowrap rounded-[20px] px-2 text-[13px] font-bold tracking-tight transition duration-150 active:scale-[0.94]"
               aria-label="記一筆收入或支出（長按開啟語音與掃單選單）"
               title="點擊記帳 · 長按開啟語音／掃單／PDF 選單"
             >

@@ -7,7 +7,7 @@ import {
 } from '../../lib/annual-milestones';
 import { loadVault } from '../../lib/local-engine/vault-store';
 import { triggerHaptic } from '../../lib/native';
-import { displayHkd } from '../../lib/privacy';
+import { displayHkd, displayPercent, maskAmountsInText } from '../../lib/privacy';
 
 interface AnnualMilestonesCardProps {
   hideAmounts: boolean;
@@ -83,7 +83,9 @@ export function AnnualMilestonesCard({
             }`}
           >
             {fmt(report.netSavingsCents)}
-            {report.savingsRatePct !== null ? `（${report.savingsRatePct}%）` : ''}
+            {report.savingsRatePct !== null
+              ? `（${displayPercent(report.savingsRatePct, hideAmounts)}）`
+              : ''}
           </p>
         </div>
         <div className="rounded-xl bg-[#F2F2F7]/85 p-2.5 dark:bg-[#2C2C2E]">
@@ -130,7 +132,9 @@ export function AnnualMilestonesCard({
                   : 'bg-black/[0.06] text-[#8E8E93] dark:bg-white/[0.08] dark:text-[#AEAEB2]'
               }`}
             >
-              {m.unlocked ? `✓ ${m.progressText}` : m.progressText}
+              {m.unlocked
+                ? `✓ ${maskAmountsInText(m.progressText, hideAmounts)}`
+                : maskAmountsInText(m.progressText, hideAmounts)}
             </span>
           </div>
         ))}

@@ -64,8 +64,28 @@ export function computeSevenDayHabitStrip(
   return cells;
 }
 
+const COUNTUP_PREF_KEY = 'ledgerflow-countup-enabled-v1';
+
+export function isCountUpEnabled(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    return window.localStorage.getItem(COUNTUP_PREF_KEY) !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+export function setCountUpEnabled(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(COUNTUP_PREF_KEY, enabled ? 'true' : 'false');
+  } catch {
+    // ignore
+  }
+}
+
 /**
- * Apple Wallet 風格整數港仙平滑滾動 Hook（360ms cubic ease-out，尊重 prefers-reduced-motion）。
+ * Apple Wallet 風格整數港仙平滑滾動 Hook（360ms cubic ease-out，尊重 prefers-reduced-motion 與用戶開關）。
  */
 export function useAnimatedCents(
   targetCents: number,
@@ -81,7 +101,7 @@ export function useAnimatedCents(
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    if (disabled || prefersReduced || typeof requestAnimationFrame === 'undefined') {
+    if (disabled || !isCountUpEnabled() || prefersReduced || typeof requestAnimationFrame === 'undefined') {
       currentRef.current = targetCents;
       setDisplayCents(targetCents);
       return;

@@ -133,10 +133,18 @@ export default defineConfig(({ mode }) => {
         },
         includeManifestIcons: false,
         injectManifest: {
-          // v3.5 完整快取所有靜態資源、index.html 及 pdf.worker.min.mjs；v8.0 惰性載入 tesseract-core WASM 不佔首次預快取
+          // v8.4 瘦身：首屏只預快取核心殼層與主要圖示，重型 PDF/OCR Worker 改為首次使用時 runtime cache
           globPatterns: ['**/*.{js,mjs,css,html,svg,png,ico,woff2}'],
-          globIgnores: ['**/tesseract-core*'],
-          maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+          globIgnores: [
+            '**/tesseract*',
+            '**/pdf.worker*',
+            '**/vendor-pdf*',
+            '**/vendor-ocr*',
+            '**/worker.min*',
+            'icon-512.png',
+            'icon-maskable-512.png',
+          ],
+          maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         },
       }),
     ],
@@ -149,6 +157,12 @@ export default defineConfig(({ mode }) => {
             }
             if (id.includes('node_modules/lucide-react')) {
               return 'vendor-icons';
+            }
+            if (id.includes('node_modules/pdfjs-dist')) {
+              return 'vendor-pdf';
+            }
+            if (id.includes('node_modules/tesseract')) {
+              return 'vendor-ocr';
             }
             if (id.includes('packages/shared') || id.includes('@ledgerflow/shared')) {
               return 'shared';

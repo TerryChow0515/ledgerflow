@@ -115,13 +115,13 @@ export const BYOK_PROVIDER_PRESETS: Record<
     label: 'Google Gemini (AI Studio 免費 Key)',
     defaultModel: 'gemini-3.8-flash',
     defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    hint: '免費免信用卡（香港連線若遇地區限制，可開 VPN 或改用下方 OpenRouter）',
+    hint: '免費免信用卡（推薦改用 gemini-2.5-flash-lite 提速；香港直連若遇地區限制請開 VPN 或選 OpenRouter）',
   },
   openrouter: {
     label: 'OpenRouter（香港免 VPN · 多款免費模型）',
     defaultModel: 'google/gemini-2.0-flash-exp:free',
     defaultBaseUrl: 'https://openrouter.ai/api/v1/chat/completions',
-    hint: '香港直連無地區限制，支援免費視覺模型作 AI 助手與收據讀單',
+    hint: '香港直連無地區限制（推薦快模型 google/gemini-2.5-flash-lite 或免費視覺模型作 AI 助手與收據讀單）',
   },
   custom: {
     label: '自訂 OpenAI 相容端點',
@@ -370,15 +370,72 @@ async function blobToBase64(blob: Blob): Promise<string> {
   return btoa(binary);
 }
 
+async function compressImageBlobForAi(
+  blob: Blob,
+): Promise<{ blob: Blob; mimeType: string }> {
+  const origMime = blob.type || 'image/jpeg';
+  if (
+    blob.size <= 300_000 ||
+    typeof document === 'undefined' ||
+    typeof createImageBitmap !== 'function'
+  ) {
+    return { blob, mimeType: origMime };
+  }
+  try {
+    const bmp = await createImageBitmap(blob);
+    const maxDim = 1280;
+    const scale = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
+    const targetW = Math.max(1, Math.round(bmp.width * scale));
+    const targetH = Math.max(1, Math.round(bmp.height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      bmp.close?.();
+      return { blob, mimeType: origMime };
+    }
+    ctx.drawImage(bmp, 0, 0, targetW, targetH);
+    bmp.close?.();
+    const compressed = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.78),
+    );
+    if (compressed && compressed.size > 0 && compressed.size < blob.size) {
+      return { blob: compressed, mimeType: 'image/jpeg' };
+    }
+  } catch {
+    // fallback to original image
+  }
+  return { blob, mimeType: origMime };
+}
+
 export async function callByokJson<T>(
   settings: ByokAiSettings,
   systemPrompt: string,
   userText: string,
   image?: { mimeType: string; base64: string },
+  options?: { timeoutMs?: number; signal?: AbortSignal },
 ): Promise<T> {
   const safeBaseUrl = validateByokAiBaseUrl(settings.baseUrl);
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 30_000);
+  let timedOut = false;
+  let userCancelled = false;
+  const externalSignal = options?.signal;
+  const onExternalAbort = () => {
+    userCancelled = true;
+    controller.abort();
+  };
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      throw new Error('已取消 AI 解析');
+    }
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const timeoutMs = options?.timeoutMs ?? 30_000;
+  const timer = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
 
   try {
     if (settings.provider === 'gemini') {
@@ -483,12 +540,16 @@ export async function callByokJson<T>(
     const text = data.choices?.[0]?.message?.content ?? '';
     return parseJsonObject<T>(text);
   } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
+    if (userCancelled) {
+      throw new Error('已取消 AI 解析');
+    }
+    if (timedOut || (err instanceof DOMException && err.name === 'AbortError')) {
       throw new Error('AI 回應逾時，請稍後再試');
     }
     throw err;
   } finally {
     window.clearTimeout(timer);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
   }
 }
 
@@ -1024,7 +1085,7 @@ export function parseReceiptOcrResponsePayload(
 
 export async function parseReceiptWithByokAi(
   receiptKey: string,
-  options?: { preferLocal?: boolean; onProgress?: (msg: string) => void },
+  options?: { preferLocal?: boolean; onProgress?: (msg: string) => void; signal?: AbortSignal },
 ): Promise<ReceiptOcrDraftDto> {
   const settings = readByokAiSettingsSync();
   if (options?.preferLocal || !settings) {
@@ -1044,8 +1105,10 @@ export async function parseReceiptWithByokAi(
 
   let raw: Record<string, unknown>;
   try {
+    options?.onProgress?.('正在壓縮收據圖片以加快 AI 辨識...');
+    const compressed = await compressImageBlobForAi(record.blob);
     options?.onProgress?.('正在以個人 AI 精準辨識收據...');
-    const base64 = await blobToBase64(record.blob);
+    const base64 = await blobToBase64(compressed.blob);
     const { systemPrompt, userPrompt } = buildReceiptOcrPrompt(
       categories,
       hk,
@@ -1056,9 +1119,13 @@ export async function parseReceiptWithByokAi(
       settings,
       systemPrompt,
       userPrompt,
-      { mimeType: record.contentType || 'image/jpeg', base64 },
+      { mimeType: compressed.mimeType, base64 },
+      { timeoutMs: 45_000, signal: options?.signal },
     );
   } catch (aiErr) {
+    if (options?.signal?.aborted) {
+      throw new Error('已取消 AI 辨識');
+    }
     // 若離線、香港地區連線受限或額度不足（API 傳輸層錯誤），自動無縫切換至純本機離線 OCR
     const localDraft = await parseReceiptWithLocalOcr(receiptKey, options?.onProgress);
     const reason = aiErr instanceof Error ? aiErr.message.slice(0, 60) : '連線異常';
@@ -1209,7 +1276,11 @@ export function parseBankStatementAiResponsePayload(
 
 export async function parseBankStatementWithByokAi(
   lines: string[],
-  options?: { learningMemory?: LocalLearningMemoryDto | null },
+  options?: {
+    learningMemory?: LocalLearningMemoryDto | null;
+    signal?: AbortSignal;
+    onProgress?: (msg: string) => void;
+  },
 ): Promise<ByokPdfStatementRow[]> {
   const settings = readByokAiSettingsSync();
   if (!settings) {
@@ -1225,6 +1296,7 @@ export async function parseBankStatementWithByokAi(
     .map((a) => ({ id: a.id, name: a.name }));
 
   // 送出至外部 AI 前先於本機自動去敏（移除姓名／地址頁首、遮蔽卡號／戶口／HKID／電話／電郵）
+  options?.onProgress?.('正在本機去敏敏感資料...');
   const { sanitizedLines } = redactStatementLinesForAi(lines);
   const fallbackDateKey = getHkDateParts().dateKey;
 
@@ -1236,13 +1308,21 @@ export async function parseBankStatementWithByokAi(
   const combined: ByokPdfStatementRow[] = [];
   const seen = new Set<string>();
 
-  for (const batchLines of batches) {
+  for (let bIdx = 0; bIdx < batches.length; bIdx += 1) {
+    const batchLines = batches[bIdx]!;
     if (batchLines.length === 0) continue;
+    options?.onProgress?.(
+      batches.length > 1
+        ? `AI 解析第 ${bIdx + 1} / ${batches.length} 段月結單...`
+        : 'AI 解析去敏月結單中...',
+    );
     const { systemPrompt, userPrompt } = buildStatementAiPrompt(categories, batchLines);
     const raw = await callByokJson<{ transactions?: unknown[] }>(
       settings,
       systemPrompt,
       userPrompt,
+      undefined,
+      { timeoutMs: 45_000, signal: options?.signal },
     );
     const rows = parseBankStatementAiResponsePayload(
       raw,

@@ -53,8 +53,12 @@ function renderHighlightedRedactedText(text: string) {
   );
 }
 import {
+  applySharedStatementSemantics,
   detectGenericFpsTransfer,
   extractTextLinesFromPdfFile,
+  findExactAccountForHint,
+  getRecommendedAccountSpecForHint,
+  isLikelyCreditCardStatement,
   matchAccountForBankHint,
   matchWalletAccountForFps,
   parseHkBankStatementLines,
@@ -93,16 +97,39 @@ export function PdfImportModal({
   initialFiles = null,
   onInitialFilesConsumed,
 }: PdfImportModalProps) {
+  const [createdAccounts, setCreatedAccounts] = useState<AccountDto[]>([]);
+  const effectiveAssetAccounts = useMemo(() => {
+    const map = new Map<string, AccountDto>();
+    for (const a of assetAccounts) map.set(a.id, a);
+    for (const a of createdAccounts) if (a.kind === 'asset') map.set(a.id, a);
+    return Array.from(map.values());
+  }, [assetAccounts, createdAccounts]);
+  const effectiveLiabilityAccounts = useMemo(() => {
+    const map = new Map<string, AccountDto>();
+    for (const a of liabilityAccounts) map.set(a.id, a);
+    for (const a of createdAccounts) if (a.kind === 'liability') map.set(a.id, a);
+    return Array.from(map.values());
+  }, [liabilityAccounts, createdAccounts]);
+  // 預設先資產（銀行戶口），再信用卡
   const paymentAccounts = useMemo(
-    () => [...liabilityAccounts, ...assetAccounts],
-    [assetAccounts, liabilityAccounts],
+    () => [...effectiveAssetAccounts, ...effectiveLiabilityAccounts],
+    [effectiveAssetAccounts, effectiveLiabilityAccounts],
   );
   const visibleExpenseAccounts = useMemo(
     () => expenseAccounts.filter((a) => a.name !== '待分類'),
     [expenseAccounts],
   );
+  const defaultBankAccountId = useMemo(() => {
+    const bank = effectiveAssetAccounts.find(
+      (a) =>
+        a.kind === 'asset' &&
+        (a.subType === 'bank' || /銀行|bank|儲蓄|往來|戶口/i.test(a.name)),
+    );
+    return bank?.id ?? effectiveAssetAccounts[0]?.id ?? paymentAccounts[0]?.id ?? '';
+  }, [effectiveAssetAccounts, paymentAccounts]);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const aiAbortRef = useRef<AbortController | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [selectedFilesCount, setSelectedFilesCount] = useState<number>(0);
   const [pendingLockedFiles, setPendingLockedFiles] = useState<File[]>([]);
@@ -112,12 +139,17 @@ export function PdfImportModal({
   const [parsing, setParsing] = useState(false);
   const [parsingProgressText, setParsingProgressText] = useState<string | null>(null);
   const [aiParsing, setAiParsing] = useState(false);
+  const [aiProgressText, setAiProgressText] = useState<string | null>(null);
   const [committing, setCommitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [pageCount, setPageCount] = useState(0);
   const [truncated, setTruncated] = useState(false);
   const [bankHint, setBankHint] = useState<string | null>(null);
+  const [missingFileAccountHint, setMissingFileAccountHint] = useState<string | null>(null);
+  const [creatingHint, setCreatingHint] = useState<string | null>(null);
+  const [missingPickByHint, setMissingPickByHint] = useState<Record<string, string>>({});
+  const [confirmedLargeBatchSig, setConfirmedLargeBatchSig] = useState<string | null>(null);
   const [rawLines, setRawLines] = useState<string[]>([]);
   const [targetAccountId, setTargetAccountId] = useState<string>('');
   const [rows, setRows] = useState<EnrichedStatementRow[]>([]);
@@ -148,6 +180,9 @@ export function PdfImportModal({
 
   useEffect(() => {
     if (!open) return;
+    aiAbortRef.current?.abort();
+    aiAbortRef.current = null;
+    setCreatedAccounts([]);
     setSelectedFile(null);
     setSelectedFilesCount(0);
     setPendingLockedFiles([]);
@@ -155,9 +190,15 @@ export function PdfImportModal({
     setNeedsPassword(false);
     setPdfPassword('');
     setParsingProgressText(null);
+    setAiParsing(false);
+    setAiProgressText(null);
     setPageCount(0);
     setTruncated(false);
     setBankHint(null);
+    setMissingFileAccountHint(null);
+    setCreatingHint(null);
+    setMissingPickByHint({});
+    setConfirmedLargeBatchSig(null);
     setRawLines([]);
     setShowRedactionPreview(false);
     setRedactionTab('removed');
@@ -167,12 +208,17 @@ export function PdfImportModal({
     setRows([]);
     setRowFilter('all');
     setError(null);
-    // 預設銀行／資產帳戶（避免含收入的月結單被誤預設為信用卡而入唔到數）
-    const defaultTarget = assetAccounts[0]?.id ?? paymentAccounts[0]?.id ?? '';
+    // 預設銀行資產帳戶（避免含收入或通用月結單被誤預設為信用卡或 PayMe）
+    const bank = assetAccounts.find(
+      (a) =>
+        a.kind === 'asset' &&
+        (a.subType === 'bank' || /銀行|bank|儲蓄|往來|戶口/i.test(a.name)),
+    );
+    const defaultTarget = bank?.id ?? assetAccounts[0]?.id ?? liabilityAccounts[0]?.id ?? '';
     setTargetAccountId(defaultTarget);
     setFpsTargetWalletId(matchWalletAccountForFps(assetAccounts, defaultTarget));
     setBulkCategoryId(visibleExpenseAccounts[0]?.id ?? expenseAccounts[0]?.id ?? '');
-  }, [open, paymentAccounts, assetAccounts, visibleExpenseAccounts, expenseAccounts]);
+  }, [open, assetAccounts, liabilityAccounts, visibleExpenseAccounts, expenseAccounts]);
 
   useEffect(() => {
     if (!targetAccountId) return;
@@ -181,12 +227,12 @@ export function PdfImportModal({
         return prev;
       }
       return (
-        matchWalletAccountForFps(assetAccounts, targetAccountId) ||
+        matchWalletAccountForFps(effectiveAssetAccounts, targetAccountId) ||
         paymentAccounts.find((a) => a.id !== targetAccountId)?.id ||
         ''
       );
     });
-  }, [targetAccountId, assetAccounts, paymentAccounts]);
+  }, [targetAccountId, effectiveAssetAccounts, paymentAccounts]);
 
   async function decodeAndParseFiles(
     files: File[],
@@ -231,14 +277,28 @@ export function PdfImportModal({
           }
           combinedRawLines.push(...extracted.lines);
 
+          const isCardPdf = isLikelyCreditCardStatement(extracted.lines);
+          const exactHintAcc = findExactAccountForHint(
+            extracted.detectedBankHint,
+            paymentAccounts,
+            vault.learningMemory,
+            { isCreditCardStatement: isCardPdf },
+          );
+          if (extracted.detectedBankHint && !exactHintAcc && !isCardPdf) {
+            setMissingFileAccountHint(extracted.detectedBankHint);
+          } else {
+            setMissingFileAccountHint(null);
+          }
           const effectiveHintAccId =
-            (extracted.detectedBankHint &&
-              matchAccountForBankHint(
-                extracted.detectedBankHint,
-                paymentAccounts,
-                vault.learningMemory,
-              )) ||
-            targetAccountId ||
+            exactHintAcc?.id ||
+            (isCardPdf
+              ? matchAccountForBankHint(
+                  extracted.detectedBankHint,
+                  paymentAccounts,
+                  vault.learningMemory,
+                  { isCreditCardStatement: true },
+                )
+              : targetAccountId || defaultBankAccountId) ||
             null;
           const parsed = parseHkBankStatementLines(extracted.lines, {
             existingEntries: vault.entries,
@@ -313,15 +373,40 @@ export function PdfImportModal({
       setBankHint(detectedHint);
       setRawLines(combinedRawLines);
 
+      const isCardCombined = isLikelyCreditCardStatement(combinedRawLines);
       if (detectedHint) {
-        const suggestedAccId = matchAccountForBankHint(
+        const exactAcc = findExactAccountForHint(
           detectedHint,
           paymentAccounts,
           vault.learningMemory,
+          { isCreditCardStatement: isCardCombined },
         );
-        if (suggestedAccId) setTargetAccountId(suggestedAccId);
+        if (exactAcc) {
+          setTargetAccountId(exactAcc.id);
+          setMissingFileAccountHint(null);
+        } else if (isCardCombined) {
+          const cardFallback = matchAccountForBankHint(
+            detectedHint,
+            paymentAccounts,
+            vault.learningMemory,
+            { isCreditCardStatement: true },
+          );
+          if (cardFallback) setTargetAccountId(cardFallback);
+        } else if (defaultBankAccountId) {
+          setTargetAccountId(defaultBankAccountId);
+          setMissingFileAccountHint(detectedHint);
+        }
+      } else if (isCardCombined) {
+        const cardFallback = matchAccountForBankHint(null, paymentAccounts, vault.learningMemory, {
+          isCreditCardStatement: true,
+        });
+        if (cardFallback) setTargetAccountId(cardFallback);
+      } else if (defaultBankAccountId) {
+        setTargetAccountId(defaultBankAccountId);
+        setMissingFileAccountHint(null);
       }
 
+      setConfirmedLargeBatchSig(null);
       initialRowsRef.current = new Map(enrichedRows.map((r) => [r.id, { ...r }]));
       setRows(enrichedRows);
       setRowFilter('all');
@@ -394,6 +479,9 @@ export function PdfImportModal({
     setError(null);
     setShowRedactionPreview(false);
     setAiParsing(true);
+    setAiProgressText('正在本機去敏文字...');
+    const controller = new AbortController();
+    aiAbortRef.current = controller;
     try {
       const vault = await loadVault();
       const filteredRawLines =
@@ -402,6 +490,8 @@ export function PdfImportModal({
           : rawLines;
       const aiRows = await parseBankStatementWithByokAi(filteredRawLines, {
         learningMemory: vault.learningMemory,
+        signal: controller.signal,
+        onProgress: (msg) => setAiProgressText(msg),
       });
       const catById = new Map(vault.accounts.map((a) => [a.id, a]));
       const fallbackCat = visibleExpenseAccounts[0] ?? expenseAccounts[0] ?? null;
@@ -460,6 +550,51 @@ export function PdfImportModal({
       setError(err instanceof Error ? err.message : 'AI 月結單解析失敗');
     } finally {
       setAiParsing(false);
+      setAiProgressText(null);
+      aiAbortRef.current = null;
+    }
+  }
+
+  async function handleTargetAccountChange(nextId: string) {
+    setTargetAccountId(nextId);
+    setConfirmedLargeBatchSig(null);
+    if (rows.length === 0 || !nextId) return;
+    try {
+      const vault = await loadVault();
+      const allAccounts = [...vault.accounts];
+      for (const ca of createdAccounts) {
+        if (!allAccounts.some((a) => a.id === ca.id)) allAccounts.push(ca);
+      }
+      const resetBase = rows.map((r) => {
+        if (
+          r.txKind === 'transfer' &&
+          (r.semanticTag === 'atm' ||
+            r.semanticTag === 'card_payment' ||
+            r.semanticTag === 'topup' ||
+            r.semanticTag === 'self_transfer' ||
+            r.semanticTag === 'paired_self_transfer')
+        ) {
+          return {
+            ...r,
+            txKind: r.transferDirection === 'in' ? ('income' as const) : ('expense' as const),
+            counterAccountId: null,
+            semanticTag: null,
+            unmatchedAccountHint: null,
+          };
+        }
+        return r.counterAccountId === nextId ? { ...r, counterAccountId: null } : r;
+      });
+      const reEvaluated = applySharedStatementSemantics(resetBase, {
+        accounts: allAccounts,
+        targetAccountId: nextId,
+        merchantRules: vault.merchantRules,
+        learningMemory: vault.learningMemory,
+      });
+      setRows(reEvaluated);
+    } catch {
+      setRows((prev) =>
+        prev.map((r) => (r.counterAccountId === nextId ? { ...r, counterAccountId: null } : r)),
+      );
     }
   }
 
@@ -481,6 +616,74 @@ export function PdfImportModal({
       ),
     [selectedRows],
   );
+  const selectedHighAmountRows = useMemo(
+    () => selectedRows.filter((r) => r.amountCents >= 10_000_000),
+    [selectedRows],
+  );
+  const hasLargeBatchWarning =
+    selectedHighAmountRows.length > 0 || selectedTotalExpenseCents >= 20_000_000;
+  const largeBatchSig = `${selectedRows.length}|${selectedTotalExpenseCents}|${selectedHighAmountRows.map((r) => `${r.id}:${r.amountCents}`).join(',')}`;
+  const missingRowHints = useMemo(() => {
+    const hints = new Set<string>();
+    for (const r of selectedRows) {
+      if (r.unmatchedAccountHint && !r.counterAccountId) {
+        hints.add(r.unmatchedAccountHint);
+      }
+    }
+    return Array.from(hints);
+  }, [selectedRows]);
+
+  async function handleQuickCreateMissingAccount(hint: string, scope: 'file' | 'rows') {
+    setError(null);
+    setCreatingHint(hint);
+    try {
+      const spec = getRecommendedAccountSpecForHint(hint);
+      const { account } = await api.createAccount({
+        name: spec.name,
+        kind: spec.kind,
+        subType: spec.subType,
+        icon: spec.icon,
+        currency: 'HKD',
+        initialBalanceCents: 0,
+      });
+      setCreatedAccounts((prev) => [...prev, account]);
+      if (scope === 'file') {
+        setMissingFileAccountHint(null);
+        await handleTargetAccountChange(account.id);
+      } else {
+        setRows((prev) =>
+          prev.map((r) =>
+            r.unmatchedAccountHint === hint
+              ? { ...r, counterAccountId: account.id, unmatchedAccountHint: null, confidence: 'high' }
+              : r,
+          ),
+        );
+      }
+      triggerHaptic('success');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `建立「${hint}」帳戶失敗`);
+    } finally {
+      setCreatingHint(null);
+    }
+  }
+
+  function handleBindExistingMissingAccount(hint: string, accId: string, scope: 'file' | 'rows') {
+    if (!accId) return;
+    setError(null);
+    if (scope === 'file') {
+      setMissingFileAccountHint(null);
+      void handleTargetAccountChange(accId);
+    } else {
+      setRows((prev) =>
+        prev.map((r) =>
+          r.unmatchedAccountHint === hint
+            ? { ...r, counterAccountId: accId, unmatchedAccountHint: null, confidence: 'high' }
+            : r,
+        ),
+      );
+    }
+    triggerHaptic('light');
+  }
 
   const fpsUpgradeCandidateRows = useMemo(
     () => selectedRows.filter((r) => Boolean(r.matchedFpsUpgradeEntryId) && r.txKind === 'expense'),
@@ -522,16 +725,29 @@ export function PdfImportModal({
     }
     setError(null);
     setRows((prev) =>
-      prev.map((r) =>
-        r.isGenericFpsTransfer
-          ? {
-              ...r,
-              txKind: 'transfer',
-              counterAccountId: fpsTargetWalletId,
-              selected: !r.isDuplicate,
-            }
-          : r,
-      ),
+      prev.map((r) => {
+        if (
+          !r.isGenericFpsTransfer ||
+          r.semanticTag === 'topup' ||
+          r.semanticTag === 'paired_self_transfer'
+        ) {
+          return r;
+        }
+        const dir: 'in' | 'out' =
+          r.txKind === 'income' || (r.txKind === 'transfer' && r.transferDirection === 'in')
+            ? 'in'
+            : 'out';
+        return {
+          ...r,
+          txKind: 'transfer',
+          transferDirection: dir,
+          counterAccountId: fpsTargetWalletId,
+          unmatchedAccountHint: null,
+          expenseAccountId: null,
+          expenseAccountName: null,
+          selected: !r.isDuplicate,
+        };
+      }),
     );
     triggerHaptic('success');
   }
@@ -571,6 +787,13 @@ export function PdfImportModal({
       setError('請先選擇要匯入的銀行或信用卡帳戶');
       return;
     }
+    const missingHintRow = selectedRows.find((r) => r.unmatchedAccountHint && !r.counterAccountId);
+    if (missingHintRow) {
+      setError(
+        `尚未為「${missingHintRow.unmatchedAccountHint}」建立或指定帳戶，請先在上方提示卡處理，避免誤入錯帳`,
+      );
+      return;
+    }
     const invalidTransfer = selectedRows.find(
       (r) =>
         r.txKind === 'transfer' &&
@@ -578,6 +801,11 @@ export function PdfImportModal({
     );
     if (invalidTransfer) {
       setError(`轉帳項目「${invalidTransfer.merchantName}」必須指定不同的目標帳戶`);
+      return;
+    }
+    if (hasLargeBatchWarning && confirmedLargeBatchSig !== largeBatchSig) {
+      setConfirmedLargeBatchSig(largeBatchSig);
+      setError('偵測到大額異常金額，請先核對黃色警告項目，再按一次「確認無誤，仍要匯入」');
       return;
     }
     setError(null);
@@ -714,6 +942,25 @@ export function PdfImportModal({
         {/* Upload Dropzone（支援多份 PDF 一次選取或直接拖放） */}
         {!selectedFile || (rows.length === 0 && !needsPassword) ? (
           <div className="space-y-3">
+            {/* 上傳前先顯示預設匯入帳戶（預設銀行戶口，而非信用卡或 PayMe） */}
+            <div className="flex items-center gap-2 rounded-2xl bg-[#F2F2F7]/85 px-3 py-2.5 dark:bg-[#2C2C2E]">
+              <span className="shrink-0 text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
+                匯入至帳戶：
+              </span>
+              <select
+                value={targetAccountId}
+                onChange={(e) => void handleTargetAccountChange(e.target.value)}
+                aria-label="匯入至帳戶"
+                className="min-w-0 flex-1 rounded-xl bg-white px-2.5 py-1.5 text-[12px] font-semibold text-[#1D1D1F] dark:bg-[#1C1C1E] dark:text-white"
+              >
+                {paymentAccounts.map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.icon} {acc.name}（{acc.kind === 'liability' ? '信用卡' : '資產'}）
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <button
               type="button"
               disabled={parsing}
@@ -754,18 +1001,33 @@ export function PdfImportModal({
             </button>
 
             {rawLines.length > 0 && hasByokAi && !showRedactionPreview && (
-              <button
-                type="button"
-                disabled={aiParsing}
-                onClick={() => setShowRedactionPreview(true)}
-                title="送出至個人 AI 前會於本機自動遮蔽姓名、戶口／卡號、身份證、電話與地址"
-                className="lf-accent-bg flex w-full items-center justify-center gap-1.5 rounded-[14px] py-3 text-[13px] font-semibold"
-              >
-                <Eye className="h-4 w-4" />
-                {aiParsing
-                  ? '正在本機去敏並以 AI 精準解析...'
-                  : `預覽去敏文字並以 AI 精準解析（${rawLines.length} 行）`}
-              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={aiParsing}
+                  onClick={() => setShowRedactionPreview(true)}
+                  title="送出至個人 AI 前會於本機自動遮蔽姓名、戶口／卡號、身份證、電話與地址"
+                  className="lf-accent-bg flex flex-1 items-center justify-center gap-1.5 rounded-[14px] py-3 text-[13px] font-semibold"
+                >
+                  <Eye className="h-4 w-4" />
+                  {aiParsing
+                    ? (aiProgressText ?? '正在本機去敏並以 AI 精準解析...')
+                    : `預覽去敏文字並以 AI 精準解析（${rawLines.length} 行）`}
+                </button>
+                {aiParsing && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      aiAbortRef.current?.abort();
+                      setAiParsing(false);
+                      setAiProgressText(null);
+                    }}
+                    className="rounded-[14px] bg-[#FF3B30]/14 px-3.5 py-3 text-[12px] font-bold text-[#FF3B30] dark:bg-[#FF453A]/20 dark:text-[#FF453A]"
+                  >
+                    取消解析
+                  </button>
+                )}
+              </div>
             )}
           </div>
         ) : null}
@@ -1056,7 +1318,8 @@ export function PdfImportModal({
                 </span>
                 <select
                   value={targetAccountId}
-                  onChange={(e) => setTargetAccountId(e.target.value)}
+                  onChange={(e) => void handleTargetAccountChange(e.target.value)}
+                  aria-label="匯入至帳戶"
                   className="min-w-0 flex-1 rounded-xl bg-white px-2.5 py-1.5 text-[12px] font-semibold text-[#1D1D1F] dark:bg-[#1C1C1E] dark:text-white"
                 >
                   {paymentAccounts.map((acc) => (
@@ -1067,6 +1330,137 @@ export function PdfImportModal({
                 </select>
               </div>
             </div>
+
+            {/* P0-1: 缺帳戶提示卡（禁止靜默跌入 PayMe / 其他帳戶） */}
+            {(missingFileAccountHint || missingRowHints.length > 0) && (
+              <div className="space-y-2 rounded-2xl border border-[#FF9500]/40 bg-[#FF9500]/12 p-3 text-[11px] dark:border-[#FF9F0A]/35 dark:bg-[#FF9F0A]/16">
+                <p className="font-bold text-[#C93400] dark:text-[#FF9F0A]">
+                  ⚠️ 帳本未找到對應帳戶（已暫停自動歸帳，避免跌入錯帳戶）
+                </p>
+                {missingFileAccountHint && (
+                  <div className="space-y-1.5 rounded-xl bg-white/85 p-2.5 dark:bg-[#1C1C1E]">
+                    <p className="font-semibold text-[#1D1D1F] dark:text-white">
+                      此月結單辨識為「{missingFileAccountHint}」：
+                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={creatingHint === missingFileAccountHint}
+                        onClick={() =>
+                          void handleQuickCreateMissingAccount(missingFileAccountHint, 'file')
+                        }
+                        className="rounded-lg bg-[#007AFF] px-2.5 py-1 font-bold text-white disabled:opacity-50"
+                      >
+                        ＋ 一鍵建立「{getRecommendedAccountSpecForHint(missingFileAccountHint).name}」
+                      </button>
+                      <select
+                        value={missingPickByHint[`file:${missingFileAccountHint}`] ?? ''}
+                        onChange={(e) =>
+                          setMissingPickByHint((prev) => ({
+                            ...prev,
+                            [`file:${missingFileAccountHint}`]: e.target.value,
+                          }))
+                        }
+                        className="rounded-lg bg-[#F2F2F7] px-2 py-1 font-semibold text-[#1D1D1F] dark:bg-[#2C2C2E] dark:text-white"
+                      >
+                        <option value="">改揀現有帳戶...</option>
+                        {paymentAccounts.map((acc) => (
+                          <option key={acc.id} value={acc.id}>
+                            {acc.icon} {acc.name}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleBindExistingMissingAccount(
+                            missingFileAccountHint,
+                            missingPickByHint[`file:${missingFileAccountHint}`] ?? '',
+                            'file',
+                          )
+                        }
+                        className="rounded-lg bg-[#767680]/16 px-2 py-1 font-semibold text-[#1D1D1F] dark:text-white"
+                      >
+                        套用
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {missingRowHints.map((hint) => (
+                  <div
+                    key={hint}
+                    className="space-y-1.5 rounded-xl bg-white/85 p-2.5 dark:bg-[#1C1C1E]"
+                  >
+                    <p className="font-semibold text-[#1D1D1F] dark:text-white">
+                      交易涉及「{hint}」轉帳／增值，帳本尚未建立：
+                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={creatingHint === hint}
+                        onClick={() => void handleQuickCreateMissingAccount(hint, 'rows')}
+                        className="rounded-lg bg-[#007AFF] px-2.5 py-1 font-bold text-white disabled:opacity-50"
+                      >
+                        ＋ 一鍵建立「{getRecommendedAccountSpecForHint(hint).name}」並套用
+                      </button>
+                      <select
+                        value={missingPickByHint[`row:${hint}`] ?? ''}
+                        onChange={(e) =>
+                          setMissingPickByHint((prev) => ({
+                            ...prev,
+                            [`row:${hint}`]: e.target.value,
+                          }))
+                        }
+                        className="rounded-lg bg-[#F2F2F7] px-2 py-1 font-semibold text-[#1D1D1F] dark:bg-[#2C2C2E] dark:text-white"
+                      >
+                        <option value="">改揀現有帳戶...</option>
+                        {transferCandidates.map((acc) => (
+                          <option key={acc.id} value={acc.id}>
+                            {acc.icon} {acc.name}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleBindExistingMissingAccount(
+                            hint,
+                            missingPickByHint[`row:${hint}`] ?? '',
+                            'rows',
+                          )
+                        }
+                        className="rounded-lg bg-[#767680]/16 px-2 py-1 font-semibold text-[#1D1D1F] dark:text-white"
+                      >
+                        指定現有帳戶套用
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* 大額異常警告橫幅 */}
+            {hasLargeBatchWarning && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-2xl border border-[#FF9500]/45 bg-[#FF9500]/14 px-3.5 py-2.5 text-[11px] font-medium text-[#C93400] dark:border-[#FF9F0A]/40 dark:bg-[#FF9F0A]/18 dark:text-[#FF9F0A]"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>
+                  ⚠️ 大額異常提示：
+                  {selectedHighAmountRows.length > 0
+                    ? `預覽中有 ${selectedHighAmountRows.length} 筆單筆達 HK$100,000 以上`
+                    : ''}
+                  {selectedHighAmountRows.length > 0 && selectedTotalExpenseCents >= 20_000_000
+                    ? '，且'
+                    : ''}
+                  {selectedTotalExpenseCents >= 20_000_000
+                    ? `總支出高達 ${formatHkd(selectedTotalExpenseCents)}`
+                    : ''}
+                  ，請核對是否誤讀結餘或大額轉帳後再匯入。
+                </span>
+              </div>
+            )}
 
             {coveredFpsSkippedCount > 0 && (
               <div className="rounded-2xl border border-[#007AFF]/25 bg-[#007AFF]/8 px-3.5 py-2.5 text-[11px] text-[#007AFF] dark:border-[#0A84FF]/30 dark:bg-[#0A84FF]/14 dark:text-[#64D2FF]">
@@ -1315,13 +1709,19 @@ export function PdfImportModal({
                             : 'text-[#34C759] dark:text-[#30D158]'
                       }`}
                     >
-                      {row.txKind === 'expense' ? '-' : row.txKind === 'transfer' ? '⇄' : '+'}
+                      {row.txKind === 'expense'
+                        ? '-'
+                        : row.txKind === 'transfer'
+                          ? row.transferDirection === 'in'
+                            ? '⇄ +'
+                            : '⇄ -'
+                          : '+'}
                       {formatHkd(row.amountCents)}
                     </span>
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-1.5 pl-6">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() =>
@@ -1349,6 +1749,7 @@ export function PdfImportModal({
                                       transferCandidates[0]?.id ??
                                       null)
                                     : null,
+                                unmatchedAccountHint: null,
                               };
                             }),
                           )
@@ -1366,11 +1767,44 @@ export function PdfImportModal({
                         {row.txKind === 'expense'
                           ? '支出'
                           : row.txKind === 'transfer'
-                            ? '內部轉帳'
+                            ? row.transferDirection === 'in'
+                              ? '內部轉入'
+                              : '內部轉出'
                             : row.txKind === 'refund'
                               ? '退款/CR'
                               : '收入'}
                       </button>
+
+                      {row.amountCents >= 10_000_000 && (
+                        <span className="rounded-md bg-[#FF9500]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#C93400] dark:text-[#FF9F0A]">
+                          ⚠️ 大額
+                        </span>
+                      )}
+                      {row.semanticTag === 'paired_self_transfer' && (
+                        <span className="rounded-md bg-[#007AFF]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#007AFF] dark:text-[#64D2FF]">
+                          🔄 同額互轉淨額化
+                        </span>
+                      )}
+                      {row.semanticTag === 'topup' && (
+                        <span className="rounded-md bg-[#007AFF]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#007AFF] dark:text-[#64D2FF]">
+                          🚇 錢包增值
+                        </span>
+                      )}
+                      {row.semanticTag === 'atm' && (
+                        <span className="rounded-md bg-[#007AFF]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#007AFF] dark:text-[#64D2FF]">
+                          💵 ATM 提款
+                        </span>
+                      )}
+                      {row.semanticTag === 'card_payment' && (
+                        <span className="rounded-md bg-[#5856D6]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#5856D6] dark:text-[#A5A4FF]">
+                          💳 繳付卡數
+                        </span>
+                      )}
+                      {row.semanticTag === 'refund' && (
+                        <span className="rounded-md bg-[#34C759]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#248A3D] dark:text-[#30D158]">
+                          ↩️ 退款沖銷
+                        </span>
+                      )}
 
                       {row.sourceFileName && (
                         <span className="max-w-[110px] truncate rounded-md bg-black/[0.05] px-1.5 py-0.5 text-[10px] font-medium text-[#6E6E73] dark:bg-white/[0.08] dark:text-[#AEAEB2]">
@@ -1440,15 +1874,25 @@ export function PdfImportModal({
                         onChange={(e) =>
                           setRows((prev) =>
                             prev.map((r) =>
-                              r.id === row.id ? { ...r, counterAccountId: e.target.value } : r,
+                              r.id === row.id
+                                ? {
+                                    ...r,
+                                    counterAccountId: e.target.value || null,
+                                    unmatchedAccountHint: e.target.value ? null : r.unmatchedAccountHint,
+                                  }
+                                : r,
                             ),
                           )
                         }
                         className="rounded-lg bg-[#007AFF]/10 px-2 py-0.5 text-[11px] font-semibold text-[#007AFF] dark:bg-[#0A84FF]/18 dark:text-[#64D2FF]"
                       >
+                        {!row.counterAccountId && (
+                          <option value="">⚠️ 請選擇目標帳戶...</option>
+                        )}
                         {transferCandidates.map((acc) => (
                           <option key={acc.id} value={acc.id}>
-                            轉入：{acc.icon} {acc.name}
+                            {row.transferDirection === 'in' ? '轉自：' : '轉入：'}
+                            {acc.icon} {acc.name}
                           </option>
                         ))}
                       </select>
@@ -1499,7 +1943,9 @@ export function PdfImportModal({
               <Check className="h-4.5 w-4.5" />
               {committing
                 ? '正在批次匯入...'
-                : `確認匯入已選交易（${selectedRows.length} 筆）`}
+                : hasLargeBatchWarning && confirmedLargeBatchSig === largeBatchSig
+                  ? `確認無誤，仍要匯入（${selectedRows.length} 筆）`
+                  : `確認匯入已選交易（${selectedRows.length} 筆）`}
             </button>
           </div>
         )}

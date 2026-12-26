@@ -53,6 +53,7 @@ const SYNC_META_MAP_KEY = 'ledgerflow-drive-sync-meta-map-v3';
 const LEGACY_SYNC_META_KEY = 'ledgerflow-drive-sync-meta-v3';
 const GUEST_DISMISSED_KEY = 'ledgerflow-guest-mode-v3';
 const GOOGLE_SESSION_TOKEN_KEY = 'ledgerflow-google-session-token-v3';
+const GOOGLE_OAUTH_STATE_KEY = 'ledgerflow-google-oauth-state-v1';
 
 export interface GoogleUserProfile {
   sub: string;
@@ -264,12 +265,13 @@ function persistSessionToken(token: string | null, expiresAtMs: number, sub?: st
   try {
     if (!token || Date.now() >= expiresAtMs - 30_000) {
       window.sessionStorage.removeItem(GOOGLE_SESSION_TOKEN_KEY);
+      window.localStorage.removeItem(GOOGLE_SESSION_TOKEN_KEY);
       return;
     }
-    window.sessionStorage.setItem(
-      GOOGLE_SESSION_TOKEN_KEY,
-      JSON.stringify({ token, expiresAtMs, sub: sub ?? cachedUser?.sub ?? null }),
-    );
+    const serialized = JSON.stringify({ token, expiresAtMs, sub: sub ?? cachedUser?.sub ?? null });
+    window.sessionStorage.setItem(GOOGLE_SESSION_TOKEN_KEY, serialized);
+    // 手機 Safari / PWA 跳轉授權返回後保留短效 token 直至到期或登出
+    window.localStorage.setItem(GOOGLE_SESSION_TOKEN_KEY, serialized);
   } catch {
     // ignore
   }
@@ -278,7 +280,9 @@ function persistSessionToken(token: string | null, expiresAtMs: number, sub?: st
 function restoreSessionTokenForUser(expectedSub: string): boolean {
   if (typeof window === 'undefined') return false;
   try {
-    const raw = window.sessionStorage.getItem(GOOGLE_SESSION_TOKEN_KEY);
+    const raw =
+      window.sessionStorage.getItem(GOOGLE_SESSION_TOKEN_KEY) ??
+      window.localStorage.getItem(GOOGLE_SESSION_TOKEN_KEY);
     if (!raw) return false;
     const parsed = JSON.parse(raw) as { token?: string; expiresAtMs?: number; sub?: string | null };
     if (
@@ -293,10 +297,146 @@ function restoreSessionTokenForUser(expectedSub: string): boolean {
       return true;
     }
     window.sessionStorage.removeItem(GOOGLE_SESSION_TOKEN_KEY);
+    window.localStorage.removeItem(GOOGLE_SESSION_TOKEN_KEY);
   } catch {
     // ignore
   }
   return false;
+}
+
+export function isMobileRedirectPreferred(): boolean {
+  if (typeof window === 'undefined') return false;
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  if (/iPhone|iPad|iPod|Android/i.test(ua)) return true;
+  if (
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(display-mode: standalone)').matches
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function buildGoogleOAuthRedirectUrl(params?: {
+  clientId?: string;
+  redirectUri?: string;
+  state?: string;
+  loginHint?: string;
+}): string {
+  const clientId = params?.clientId ?? getGoogleClientId();
+  const redirectUri =
+    params?.redirectUri ??
+    (typeof window !== 'undefined'
+      ? `${window.location.origin}${window.location.pathname}`
+      : 'https://terrychow0515.github.io/ledgerflow/');
+  const state = params?.state ?? `lf_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  url.searchParams.set('client_id', clientId);
+  url.searchParams.set('redirect_uri', redirectUri);
+  url.searchParams.set('response_type', 'token');
+  url.searchParams.set('scope', GOOGLE_SCOPES);
+  url.searchParams.set('include_granted_scopes', 'true');
+  url.searchParams.set('prompt', 'select_account');
+  url.searchParams.set('state', state);
+  if (params?.loginHint) {
+    url.searchParams.set('login_hint', params.loginHint);
+  }
+  return url.toString();
+}
+
+export function consumeGoogleOAuthRedirectFromUrl(href?: string): {
+  status: 'none' | 'ok' | 'error';
+  accessToken?: string;
+  expiresInSec?: number;
+  errorMessage?: string;
+} {
+  if (!href && (typeof window === 'undefined' || !window.location?.href)) {
+    return { status: 'none' };
+  }
+  const rawHref = href ?? window.location.href;
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(rawHref);
+  } catch {
+    return { status: 'none' };
+  }
+
+  const hashParams = new URLSearchParams(parsedUrl.hash.replace(/^#/, ''));
+  const queryParams = parsedUrl.searchParams;
+  const tok = hashParams.get('access_token');
+  const errCode = hashParams.get('error') ?? queryParams.get('error');
+  if (!tok && !errCode) return { status: 'none' };
+
+  const returnedState = hashParams.get('state') ?? queryParams.get('state');
+  let expectedState: string | null = null;
+  if (typeof window !== 'undefined') {
+    try {
+      expectedState =
+        window.sessionStorage.getItem(GOOGLE_OAUTH_STATE_KEY) ??
+        window.localStorage.getItem(GOOGLE_OAUTH_STATE_KEY);
+      window.sessionStorage.removeItem(GOOGLE_OAUTH_STATE_KEY);
+      window.localStorage.removeItem(GOOGLE_OAUTH_STATE_KEY);
+      const cleanUrl = `${parsedUrl.pathname}${
+        queryParams.toString() && !queryParams.has('error') ? `?${queryParams.toString()}` : ''
+      }`;
+      window.history.replaceState(null, '', cleanUrl || '/');
+    } catch {
+      // ignore
+    }
+  }
+
+  if (expectedState && returnedState && returnedState !== expectedState) {
+    return {
+      status: 'error',
+      errorMessage: 'Google 授權驗證碼（state）不符，請重新登入以確保安全',
+    };
+  }
+
+  if (errCode) {
+    const desc =
+      hashParams.get('error_description') ?? queryParams.get('error_description') ?? '';
+    return {
+      status: 'error',
+      errorMessage:
+        errCode === 'access_denied'
+          ? '已取消 Google 授權，請點擊重試再試一次'
+          : `Google 授權失敗：${desc || errCode}`,
+    };
+  }
+
+  const expiresInSec = Number(hashParams.get('expires_in') ?? '3500');
+  return {
+    status: 'ok',
+    accessToken: tok ?? undefined,
+    expiresInSec: Number.isFinite(expiresInSec) && expiresInSec > 0 ? expiresInSec : 3500,
+  };
+}
+
+export function startGoogleOAuthRedirect(): void {
+  const clientId = getGoogleClientId();
+  if (!clientId) {
+    throw new Error('尚未設定 Google OAuth Client ID，請於「設定 → Google Drive 同步」貼入 Client ID');
+  }
+  const state = `lf_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  if (typeof window !== 'undefined') {
+    try {
+      window.sessionStorage.setItem(GOOGLE_OAUTH_STATE_KEY, state);
+      window.localStorage.setItem(GOOGLE_OAUTH_STATE_KEY, state);
+    } catch {
+      // ignore
+    }
+    const url = buildGoogleOAuthRedirectUrl({
+      clientId,
+      state,
+      loginHint: cachedUser?.email,
+    });
+    window.location.assign(url);
+  }
+}
+
+export function signInWithGoogleRedirect(): void {
+  lastError = null;
+  startGoogleOAuthRedirect();
 }
 
 function loadGsiScript(): Promise<void> {
@@ -553,13 +693,39 @@ export async function initGoogleDriveSync(): Promise<DriveSyncSnapshot> {
     restoreSessionTokenForUser(cachedUser.sub);
   }
 
-  currentStatus = cachedUser
-    ? typeof navigator !== 'undefined' && !navigator.onLine
-      ? 'offline'
-      : hasValidToken()
-        ? 'idle'
-        : 'needs_reauth'
-    : 'guest';
+  // 手機 Safari 全頁跳轉授權返回：立即消費 URL hash/error 並觸發背景同步
+  const redirectRes = consumeGoogleOAuthRedirectFromUrl();
+  if (redirectRes.status === 'ok' && redirectRes.accessToken) {
+    accessToken = redirectRes.accessToken;
+    tokenExpiresAtMs = Date.now() + (redirectRes.expiresInSec ?? 3500) * 1000;
+    persistSessionToken(accessToken, tokenExpiresAtMs, cachedUser?.sub);
+    currentStatus = 'syncing';
+    lastError = null;
+    void fetchGoogleProfile(accessToken)
+      .then(async (profile) => {
+        cachedUser = profile;
+        persistSessionToken(accessToken, tokenExpiresAtMs, profile.sub);
+        await nativePrefs.set(PROFILE_STORAGE_KEY, JSON.stringify(profile));
+        await setGuestModeChosen(false);
+        await syncWithGoogleDrive({ interactive: false });
+      })
+      .catch((err) => {
+        lastError = err instanceof Error ? err.message : 'Google 跳轉授權後讀取帳戶失敗，請重試';
+        currentStatus = 'error';
+        emitStatus();
+      });
+  } else if (redirectRes.status === 'error') {
+    lastError = redirectRes.errorMessage ?? 'Google 授權未完成，請重試';
+    currentStatus = 'error';
+  } else {
+    currentStatus = cachedUser
+      ? typeof navigator !== 'undefined' && !navigator.onLine
+        ? 'offline'
+        : hasValidToken()
+          ? 'idle'
+          : 'needs_reauth'
+      : 'guest';
+  }
 
   // 切換帳本時取消前一本帳本的防抖計時並重置狀態為目標帳本（SYNC-01）
   onActiveLedgerChanged(() => {
@@ -629,8 +795,16 @@ export async function initGoogleDriveSync(): Promise<DriveSyncSnapshot> {
   return getDriveSyncSnapshot();
 }
 
-export async function signInWithGoogleAndSync(): Promise<DriveSyncSnapshot> {
+export async function signInWithGoogleAndSync(options?: {
+  forceRedirect?: boolean;
+}): Promise<DriveSyncSnapshot> {
   lastError = null;
+  if (options?.forceRedirect || isMobileRedirectPreferred()) {
+    currentStatus = 'syncing';
+    emitStatus();
+    startGoogleOAuthRedirect();
+    return getDriveSyncSnapshot();
+  }
   currentStatus = 'syncing';
   emitStatus();
   try {

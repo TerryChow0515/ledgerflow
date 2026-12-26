@@ -103,6 +103,7 @@ export function computeAnnualMilestonesReport(
   const activeSinkingTotal = (vault.sinkingFunds ?? [])
     .filter((f) => f.isActive)
     .reduce((sum, f) => sum + Math.max(0, f.currentAmountCents), 0);
+  const realEntryCount = vault.entries.filter((e) => e.txKind !== 'adjustment').length;
   const totalCardDebt = vault.accounts
     .filter((a) => a.kind === 'liability' && a.isActive)
     .reduce((sum, a) => sum + Math.max(0, a.balanceCents), 0);
@@ -137,16 +138,16 @@ export function computeAnnualMilestonesReport(
       icon: '💳',
       title: '零卡數輕鬆族',
       subtitle: '帳本信用卡總結欠為 $0（無滾存卡數）',
-      unlocked: vault.entries.length > 0 && totalCardDebt === 0,
-      progressText: totalCardDebt === 0 ? '已清數' : '尚有結欠',
+      unlocked: realEntryCount > 0 && totalCardDebt === 0,
+      progressText: realEntryCount === 0 ? '待記首筆' : totalCardDebt === 0 ? '已清數' : '尚有結欠',
     },
     {
       id: 'steady_logger',
       icon: '📘',
       title: '穩健記帳達人',
       subtitle: '累積記錄 10 筆或以上真實收支分錄',
-      unlocked: vault.entries.length >= 10,
-      progressText: `${Math.min(10, vault.entries.length)} / 10 筆`,
+      unlocked: realEntryCount >= 10,
+      progressText: `${Math.min(10, realEntryCount)} / 10 筆`,
     },
   ];
 

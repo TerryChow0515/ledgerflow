@@ -27,6 +27,7 @@ import {
   requestNotificationPermissionIfNeeded,
   setDailyReminderEnabled,
 } from '../../lib/notifications';
+import { isCountUpEnabled, setCountUpEnabled as setGlobalCountUpEnabled } from '../../lib/useAnimatedCents';
 import { SinkingFundsSection } from '../SinkingFundsSection';
 
 interface SettingsGeneralTabProps {
@@ -72,7 +73,15 @@ export function SettingsGeneralTab({
   const [envelopeDrafts, setEnvelopeDrafts] = useState<Record<string, string>>({});
 
   const [exportScope, setExportScope] = useState<'all' | 'cycle'>('all');
-  const [anonymizeExport, setAnonymizeExport] = useState(false);
+  const [anonymizeExport, setAnonymizeExport] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem('ledgerflow-anonymize-export-v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [countUpEnabled, setCountUpEnabled] = useState<boolean>(() => isCountUpEnabled());
   const [exporting, setExporting] = useState<'csv' | 'json' | null>(null);
   const [cleaningOrphans, setCleaningOrphans] = useState(false);
   const [cleanupSummary, setCleanupSummary] = useState<string | null>(null);
@@ -437,7 +446,20 @@ export function SettingsGeneralTab({
               type="button"
               role="switch"
               aria-checked={anonymizeExport}
-              onClick={() => setAnonymizeExport((v) => !v)}
+              onClick={() =>
+                setAnonymizeExport((v) => {
+                  const next = !v;
+                  try {
+                    window.localStorage.setItem(
+                      'ledgerflow-anonymize-export-v1',
+                      next ? 'true' : 'false',
+                    );
+                  } catch {
+                    // ignore
+                  }
+                  return next;
+                })
+              }
               className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition ${
                 anonymizeExport
                   ? 'bg-[#34C759] dark:bg-[#30D158]'
@@ -447,6 +469,39 @@ export function SettingsGeneralTab({
               <span
                 className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-xs transition ${
                   anonymizeExport ? 'translate-x-5.5' : 'translate-x-0.5'
+                }`}
+              />
+            </button>
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-black/[0.06] pt-2 dark:border-white/[0.08]">
+            <div>
+              <p className="font-semibold text-[#1D1D1F] dark:text-white">
+                金額滾動動畫（Count-Up）
+              </p>
+              <p className="text-[10.5px] text-[#8E8E93]">
+                關閉後首頁金額即時切換，舊裝置更省電順暢
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={countUpEnabled}
+              onClick={() =>
+                setCountUpEnabled((v) => {
+                  const next = !v;
+                  setGlobalCountUpEnabled(next);
+                  return next;
+                })
+              }
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition ${
+                countUpEnabled
+                  ? 'bg-[#34C759] dark:bg-[#30D158]'
+                  : 'bg-[#767680]/30 dark:bg-[#39393D]'
+              }`}
+            >
+              <span
+                className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-xs transition ${
+                  countUpEnabled ? 'translate-x-5.5' : 'translate-x-0.5'
                 }`}
               />
             </button>

@@ -273,7 +273,8 @@ export function SettingsSharedSettlementPanel({
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-[11px]">
             <span className="font-medium text-[#6E6E73] dark:text-[#98989D]">
-              分攤比例：{partnerAName || '我'} {ratioA}% · {partnerBName || '另一半'} {100 - ratioA}%
+              分攤比例：{partnerAName || '我'} {hideAmounts ? '••%' : `${ratioA}%`} ·{' '}
+              {partnerBName || '另一半'} {hideAmounts ? '••%' : `${100 - ratioA}%`}
             </span>
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -288,7 +289,7 @@ export function SettingsSharedSettlementPanel({
                     : 'bg-[#F2F2F7] text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]'
                 }`}
               >
-                {p.label}
+                {hideAmounts ? '•• / ••' : p.label}
               </button>
             ))}
           </div>

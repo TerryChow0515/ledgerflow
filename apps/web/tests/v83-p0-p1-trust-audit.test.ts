@@ -104,6 +104,20 @@ describe('v8.3 P0 + 16-Row Classification Special Test + P1 State & Privacy Trus
       '2026-12-15,OPAQUE CORNER SHOP,-45.00,14671.50',
     ].join('\n');
 
+    // v8.4 P0-1: 未建立 AlipayHK 帳戶時禁止靜默跌入 PayMe，必須標記 unmatchedAccountHint
+    const preNoAlipay = await localPreviewCsvImport({ accountId: bank.id, csvText: csvRows16 });
+    const missingAlipayRow = preNoAlipay.rows.find((r) => r.merchantName === 'ALIPAYHK TOPUP')!;
+    expect(missingAlipayRow.counterAccountId).toBeNull();
+    expect(missingAlipayRow.unmatchedAccountHint).toBe('AlipayHK');
+
+    // 建立 AlipayHK 後，重新預覽與匯入 16 筆基準全數自動配對成功
+    await localCreateAccount({
+      name: 'AlipayHK',
+      kind: 'asset',
+      subType: 'ewallet',
+      icon: '💙',
+      initialBalanceCents: 0,
+    });
     const preview = await localPreviewCsvImport({ accountId: bank.id, csvText: csvRows16 });
     expect(preview.totalParsed).toBe(16);
 

@@ -411,53 +411,186 @@ export function parseHkReceiptOrScreenshotOcrText(
     }
   }
 
-  // 擷取金額候選：帶有「總計／實付／Total」關鍵字優先，其次帶 HK$ / 港元 / $ 符號，最後一般兩位小數
-  const candidates: Array<{ cents: number; score: number }> = [];
-  const moneyPattern =
+  // 擷取金額候選：支援兩位小數、OCR 斷開小數點、逗號誤辨及帶貨幣／TOTAL 關鍵字的整數金額（例 TOTAL HK$100 -> 10000）
+  const normalizeOcrMoneyLine = (raw: string) =>
+    raw
+      .replace(/\b20\d{2}[./-]\d{1,2}[./-]\d{1,2}\b/g, ' ')
+      .replace(/(\d)\s*\.\s*(\d{2})\b/g, '$1.$2')
+      .replace(/(\d{1,3}(?:,\d{3})*|\d+),(\d{2})(?!\d)/g, '$1.$2');
+
+  const decimalMoneyPattern =
     /(?:(港元|HKD|HK\$|\$|¥|JPY)\s*)?(\d{1,3}(?:,\d{3})*\.\d{2}|\d+\.\d{2})/gi;
+  const integerCurrencyPattern =
+    /(港元|HKD|HK\$|\$|¥|JPY)\s*(\d{1,3}(?:,\d{3})+|\d+)(?![.\d])/gi;
+  const totalIntegerPattern =
+    /(?:總計|合計|總額|實付|應付(?:金額)?|結帳金額|付款金額|消費金額|grand\s*total|total\s*amount|amount\s*paid|net\s*total|\btotal\b|\bpaid\b)\s*[:：]?\s*(?:(港元|HKD|HK\$|\$|¥|JPY)\s*)?(\d{1,3}(?:,\d{3})+|\d+)(?![.\d])/gi;
+  const trailingItemIntPattern = /\s(\d{1,4})\s*$/;
+
+  const firstTotalIdx = lines.findIndex((l) => TOTAL_KEYWORD_RE.test(l));
+  let lineItemSumCents = 0;
+  let lineItemCount = 0;
+  const itemLimitIdx = firstTotalIdx > 0 ? firstTotalIdx : lines.length;
+  for (let i = 0; i < itemLimitIdx; i++) {
+    const rawLine = lines[i]!;
+    if (
+      TOTAL_KEYWORD_RE.test(rawLine) ||
+      IGNORE_AMOUNT_LINE_RE.test(rawLine) ||
+      RECEIPT_NOISE_HEADER_RE.test(rawLine)
+    ) {
+      continue;
+    }
+    const cleaned = normalizeOcrMoneyLine(rawLine);
+    let itemCents: number | null = null;
+    if (!/[A-Za-z\u4e00-\u9fff]{2,}/.test(rawLine)) {
+      continue;
+    }
+    decimalMoneyPattern.lastIndex = 0;
+    const decMatches = Array.from(cleaned.matchAll(decimalMoneyPattern));
+    if (decMatches.length > 0) {
+      const last = decMatches[decMatches.length - 1]!;
+      try {
+        const c = parseHkdStringToCents(last[2]!.replace(/,/g, ''));
+        if (c > 0 && c <= 5_000_000) itemCents = c;
+      } catch {
+        // ignore
+      }
+    } else if (!parseDateFromTextLine(rawLine, hk.year)) {
+      const intM = trailingItemIntPattern.exec(cleaned);
+      if (intM) {
+        const val = Number(intM[1]);
+        if (Number.isInteger(val) && val > 0 && val <= 50_000) {
+          itemCents = val * 100;
+        }
+      }
+    }
+    if (itemCents !== null) {
+      lineItemSumCents += itemCents;
+      lineItemCount += 1;
+    }
+  }
+
+  const candidates: Array<{ cents: number; score: number; hasTotalKw: boolean }> = [];
+  const pushCandidate = (cents: number, score: number, hasTotalKw: boolean) => {
+    if (!Number.isSafeInteger(cents) || cents <= 0 || cents > 50_000_000) return;
+    candidates.push({ cents, score, hasTotalKw });
+  };
 
   lines.forEach((line, idx) => {
     if (IGNORE_AMOUNT_LINE_RE.test(line) && !TOTAL_KEYWORD_RE.test(line)) return;
-    // 避開日期字串如 2026.12.14
-    const cleanedForMoney = line.replace(/\b20\d{2}[./-]\d{1,2}[./-]\d{1,2}\b/g, ' ');
+    const cleanedForMoney = normalizeOcrMoneyLine(line);
     const hasTotalKw = TOTAL_KEYWORD_RE.test(line);
+    const bottomBonus = idx >= Math.floor(lines.length * 0.5) ? 12 : 0;
+
     let m: RegExpExecArray | null;
-    moneyPattern.lastIndex = 0;
-    while ((m = moneyPattern.exec(cleanedForMoney)) !== null) {
+    decimalMoneyPattern.lastIndex = 0;
+    while ((m = decimalMoneyPattern.exec(cleanedForMoney)) !== null) {
       const hasCurrency = Boolean(m[1]);
-      const numStr = m[2]!.replace(/,/g, '');
       try {
-        const cents = parseHkdStringToCents(numStr);
-        if (cents <= 0 || cents > 50_000_000) continue;
-        let score = 10;
-        if (hasTotalKw) score += 100;
+        const cents = parseHkdStringToCents(m[2]!.replace(/,/g, ''));
+        let score = 10 + bottomBonus;
+        if (hasTotalKw) score += 120;
         if (hasCurrency) score += 35;
-        // 收據底部總額通常靠後，錢包「付款成功」大字通常靠前
-        if (idx >= Math.floor(lines.length * 0.5)) score += 12;
-        candidates.push({ cents, score });
+        if (lineItemCount >= 2 && lineItemSumCents > 0) {
+          const diffRatio = Math.abs(cents - lineItemSumCents) / lineItemSumCents;
+          if (diffRatio <= 0.05) score += 90;
+        }
+        pushCandidate(cents, score, hasTotalKw);
       } catch {
         // ignore
+      }
+    }
+
+    integerCurrencyPattern.lastIndex = 0;
+    while ((m = integerCurrencyPattern.exec(cleanedForMoney)) !== null) {
+      try {
+        const cents = parseHkdStringToCents(m[2]!.replace(/,/g, ''));
+        let score = 15 + 35 + bottomBonus;
+        if (hasTotalKw) score += 120;
+        if (lineItemCount >= 2 && lineItemSumCents > 0) {
+          const diffRatio = Math.abs(cents - lineItemSumCents) / lineItemSumCents;
+          if (diffRatio <= 0.05) score += 90;
+        }
+        pushCandidate(cents, score, hasTotalKw);
+      } catch {
+        // ignore
+      }
+    }
+
+    if (hasTotalKw) {
+      totalIntegerPattern.lastIndex = 0;
+      while ((m = totalIntegerPattern.exec(cleanedForMoney)) !== null) {
+        try {
+          const cents = parseHkdStringToCents(m[2]!.replace(/,/g, ''));
+          let score = 130 + bottomBonus;
+          if (m[1]) score += 35;
+          if (lineItemCount >= 2 && lineItemSumCents > 0) {
+            const diffRatio = Math.abs(cents - lineItemSumCents) / lineItemSumCents;
+            if (diffRatio <= 0.05) score += 90;
+          }
+          pushCandidate(cents, score, true);
+        } catch {
+          // ignore
+        }
       }
     }
   });
 
   candidates.sort((a, b) => b.score - a.score || b.cents - a.cents);
-  const bestAmountCents =
+  let bestAmountCents =
     candidates[0]?.cents ?? bestBatch[0]?.amountCents ?? 0;
 
-  // 擷取商戶名稱：優先找「商戶 / Merchant / 收款方 / To:」，否則取頂部首行有意義店名
+  const warnings: string[] = [];
+  let amountAutoRepaired = false;
+  // 小數點移位交叉校驗：例如誤讀 HK$1.00（100 分）但行項目加總為 HK$100.00（10,000 分）
+  if (
+    lineItemCount >= 2 &&
+    lineItemSumCents >= 500 &&
+    bestAmountCents > 0 &&
+    bestAmountCents * 100 === lineItemSumCents
+  ) {
+    bestAmountCents = lineItemSumCents;
+    amountAutoRepaired = true;
+    warnings.push('偵測到小數點疑似偏移，已依收據項目加總自動校準總額，請核對確認。');
+  } else if (
+    lineItemCount >= 2 &&
+    lineItemSumCents >= 500 &&
+    bestAmountCents > 0 &&
+    Math.abs(bestAmountCents - lineItemSumCents) / lineItemSumCents > 0.25 &&
+    !candidates[0]?.hasTotalKw
+  ) {
+    warnings.push('總額與行項目加總差異較大，建議套用前手動確認總額。');
+  }
+
+  const isPlausibleMerchantLine = (raw: string): boolean => {
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.length < 2) return false;
+    if (RECEIPT_NOISE_HEADER_RE.test(trimmed)) return false;
+    if (TOTAL_KEYWORD_RE.test(trimmed) || IGNORE_AMOUNT_LINE_RE.test(trimmed)) return false;
+    if (/^(?:港元|HKD|HK\$|\$)?\s*[+-]?\d[\d,.]*$/i.test(trimmed)) return false;
+    if (parseDateFromTextLine(trimmed, hk.year) && trimmed.length <= 22) return false;
+    const alnumCjk = (trimmed.match(/[A-Za-z\u4e00-\u9fff]/g) ?? []).length;
+    if (alnumCjk < 2) return false;
+    const noiseChars = (trimmed.match(/[^A-Za-z0-9\u4e00-\u9fff\s&'.()\-/]/g) ?? []).length;
+    if (noiseChars / trimmed.length > 0.35) return false;
+    return true;
+  };
+
+  // 擷取商戶名稱：優先找明確標籤（要求 "to" 後必須有冒號，防止 "TOTAL" 被誤截為 "TAL"）
   let extractedMerchant = '';
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
+    if (TOTAL_KEYWORD_RE.test(line)) continue;
     const labeled =
-      /^(?:商戶名稱|商戶|店舖|收款人|收款方|merchant|paid\s*to|to)\s*[:：]?\s*(.*)$/i.exec(line);
+      /^(?:(?:商戶名稱|商戶|店舖|收款人|收款方|merchant|paid\s+to)\s*[:：]?\s*|to\s*[:：]\s*)(.*)$/i.exec(
+        line,
+      );
     if (labeled) {
       const inlineVal = labeled[1]?.trim();
-      if (inlineVal && inlineVal.length >= 2) {
+      if (inlineVal && isPlausibleMerchantLine(inlineVal)) {
         extractedMerchant = inlineVal;
         break;
       }
-      if (lines[i + 1] && !RECEIPT_NOISE_HEADER_RE.test(lines[i + 1]!)) {
+      if (lines[i + 1] && isPlausibleMerchantLine(lines[i + 1]!)) {
         extractedMerchant = lines[i + 1]!.trim();
         break;
       }
@@ -466,20 +599,19 @@ export function parseHkReceiptOrScreenshotOcrText(
 
   if (!extractedMerchant) {
     for (const line of lines.slice(0, 12)) {
-      if (RECEIPT_NOISE_HEADER_RE.test(line)) continue;
-      if (TOTAL_KEYWORD_RE.test(line) || IGNORE_AMOUNT_LINE_RE.test(line)) continue;
-      if (/^(?:港元|HKD|HK\$|\$)?\s*[+-]?\d[\d,.]*$/i.test(line)) continue;
-      if (parseDateFromTextLine(line, hk.year) && line.length <= 22) continue;
+      if (!isPlausibleMerchantLine(line)) continue;
       if (accountHint && line.toLowerCase() === accountHint.toLowerCase()) continue;
-      if (/[A-Za-z\u4e00-\u9fff]{2,}/.test(line)) {
-        extractedMerchant = cleanBankMerchantPrefix(line)
-          .replace(/\s*(?:港元|HKD|HK\$|\$)\s*\d[\d,.]*.*$/i, '')
-          .trim();
-        if (extractedMerchant.length >= 2) break;
+      const cleanedName = cleanBankMerchantPrefix(line)
+        .replace(/\s*(?:港元|HKD|HK\$|\$)\s*\d[\d,.]*.*$/i, '')
+        .trim();
+      if (isPlausibleMerchantLine(cleanedName)) {
+        extractedMerchant = cleanedName;
+        break;
       }
     }
   }
 
+  const merchantLowConfidence = !extractedMerchant;
   const finalMerchant = (
     extractedMerchant ||
     bestBatch[0]?.merchantName ||
@@ -494,10 +626,19 @@ export function parseHkReceiptOrScreenshotOcrText(
     options.learningMemory,
   );
 
-  const warnings: string[] = [];
   if (bestAmountCents <= 0) {
-    warnings.push('本機離線 OCR 未能清晰辨識總額，請套用至表單後手動確認金額。');
+    warnings.push('本機離線 OCR 未能清晰辨識總額，請手動輸入並確認金額。');
   }
+  if (merchantLowConfidence) {
+    warnings.push('未能清晰辨識商戶名稱，請套用至表單後手動確認商戶。');
+  }
+
+  const confidence: ReceiptOcrDraftDto['confidence'] =
+    bestAmountCents <= 0 || merchantLowConfidence
+      ? 'low'
+      : amountAutoRepaired || !candidates[0]?.hasTotalKw
+        ? 'medium'
+        : 'high';
 
   return {
     receiptKey: options.receiptKey,
@@ -505,16 +646,16 @@ export function parseHkReceiptOrScreenshotOcrText(
     merchantName: catInfo.canonicalMerchant || finalMerchant,
     occurredAt: detectedDateIso ?? bestBatch[0]?.occurredAt ?? fallbackIso,
     originalCurrency: 'HKD',
-    originalAmountCents: Math.max(100, bestAmountCents),
+    originalAmountCents: Math.max(0, bestAmountCents),
     fxRate: 1,
-    amountCents: Math.max(100, bestAmountCents),
+    amountCents: Math.max(0, bestAmountCents),
     suggestedExpenseAccountId: catInfo.categoryId,
     suggestedExpenseAccountName: catInfo.categoryName,
     suggestedSplits: [],
     accountHint,
     ocrEngine: 'local_ocr',
     note: '本機離線 OCR 讀單（免 API Key · 圖片未離開裝置）',
-    confidence: bestAmountCents > 0 && extractedMerchant ? 'high' : 'medium',
+    confidence,
     warnings,
   };
 }

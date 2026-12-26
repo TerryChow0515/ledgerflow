@@ -106,6 +106,7 @@ export function LedgerEntryList({
 }: LedgerEntryListProps) {
   const [swipedEntryId, setSwipedEntryId] = useState<string | null>(null);
   const [showAdjustments, setShowAdjustments] = useState(false);
+  const [visibleLimit, setVisibleLimit] = useState(60);
   const touchStartRef = useRef<{ x: number; y: number; id: string } | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
   const didLongPressRef = useRef(false);
@@ -114,10 +115,12 @@ export function LedgerEntryList({
   const hiddenAdjustmentCount = shouldCollapseAdjustments
     ? displayedEntries.filter((e) => e.txKind === 'adjustment').length
     : 0;
-  const visibleEntries =
+  const allVisibleEntries =
     shouldCollapseAdjustments && !showAdjustments
       ? displayedEntries.filter((e) => e.txKind !== 'adjustment')
       : displayedEntries;
+  const visibleEntries = allVisibleEntries.slice(0, visibleLimit);
+  const hasMoreInWindow = allVisibleEntries.length > visibleLimit;
 
   const clearLongPress = () => {
     if (longPressTimerRef.current !== null) {
@@ -136,7 +139,9 @@ export function LedgerEntryList({
           <p className="text-[11px] text-[#8E8E93]">
             {loadingFilter
               ? '正在搜尋篩選...'
-              : `顯示 ${displayedEntries.length} / 共 ${displayedTotalCount} 筆`}
+              : hiddenAdjustmentCount > 0 && !showAdjustments
+                ? `顯示 ${allVisibleEntries.length} 筆收支（另有 ${hiddenAdjustmentCount} 筆校準已收合）`
+                : `顯示 ${displayedEntries.length} / 共 ${displayedTotalCount} 筆`}
           </p>
         </div>
 
@@ -628,6 +633,19 @@ export function LedgerEntryList({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* 千筆效能：漸進式視窗載入（避免一次掛載大量 DOM 節點） */}
+      {hasMoreInWindow && (
+        <div className="mt-2.5 flex justify-center">
+          <button
+            type="button"
+            onClick={() => setVisibleLimit((prev) => prev + 60)}
+            className="rounded-xl bg-[#767680]/12 px-4 py-2 text-[12px] font-semibold text-[#1D1D1F] transition active:scale-[0.98] dark:bg-[#2C2C2E] dark:text-white"
+          >
+            顯示更多（尚餘 {allVisibleEntries.length - visibleLimit} 筆）
+          </button>
         </div>
       )}
 

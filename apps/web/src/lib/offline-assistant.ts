@@ -234,7 +234,10 @@ export function classifyOfflineIntent(
     scores.card_debt += 7;
   }
 
-  // --- 6. 週期收支與分類對比查詢（動態配對分類名）---
+  // --- 6. 週期收支與分類對比／最高開支查詢（動態配對分類名）---
+  if (/邊類|邊個分類|邊項|咩分類|邊度|邊間|最大開支|洗最多|使最多|用最多|花最多|消費排行|開支排行/i.test(msg)) {
+    scores.cycle_summary += 7;
+  }
   if (
     /上個週期|今個週期|今期|本月|呢個月|洗咗幾多|使咗幾多|用咗幾多|安全餘額|開支|支出|預算|差幾多|仲有幾多錢洗/i.test(
       msg,
@@ -531,8 +534,41 @@ export async function askOfflineLocalAssistant(
     };
   }
 
-  // 6. 本週期 vs 上週期開支與安全餘額查詢
+  // 6. 本週期 vs 上週期開支與安全餘額／最高消費分類排行查詢
   if (match.intent === 'cycle_summary') {
+    const isRankingQuery =
+      /邊類|邊個分類|邊項|咩分類|邊度|邊間|最大開支|洗最多|使最多|用最多|花最多|消費排行|開支排行/i.test(
+        message,
+      );
+    if (isRankingQuery) {
+      const rankedCats = curAnalytics.categoryBreakdown
+        .filter((c) => c.spentCents > 0)
+        .slice()
+        .sort((a, b) => b.spentCents - a.spentCents);
+      if (rankedCats.length === 0) {
+        return {
+          intent: 'qa_answer',
+          answer: `📊 **本週期（${curAnalytics.cycleLabel}）暫未有支出紀錄**\n等你記返一兩筆，我即刻幫你統計邊類使最多！`,
+          drafts: [],
+          requiresConfirmation: false,
+        };
+      }
+      const totalExp = Math.max(1, curAnalytics.totalExpenseCents);
+      const top3Lines = rankedCats.slice(0, 3).map((c, idx) => {
+        const pct = Math.round((c.spentCents / totalExp) * 100);
+        return `${idx + 1}. **${c.expenseAccountName}**：${formatHkd(c.spentCents)}（${pct}%）`;
+      });
+      const topMerchant = curAnalytics.topMerchants?.[0];
+      const merchantLine = topMerchant
+        ? `\n• 最花錢商戶：**${topMerchant.merchantName}**（${formatHkd(topMerchant.totalCents)}，${topMerchant.txCount} 次）`
+        : '';
+      return {
+        intent: 'qa_answer',
+        answer: `🏆 **本週期（${curAnalytics.cycleLabel}）開支最多分類**\n${top3Lines.join('\n')}\n• 本期總支出：${formatHkd(curAnalytics.totalExpenseCents)}${merchantLine}`,
+        drafts: [],
+        requiresConfirmation: false,
+      };
+    }
     const diff = curAnalytics.totalExpenseCents - prevAnalytics.totalExpenseCents;
     const diffSign = diff >= 0 ? `多咗 ${formatHkd(diff)}` : `少咗 ${formatHkd(Math.abs(diff))}`;
     const catHit = curAnalytics.categoryBreakdown.find((c) =>

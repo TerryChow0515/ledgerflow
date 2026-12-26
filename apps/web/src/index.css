@@ -185,37 +185,37 @@
   padding-bottom: max(env(safe-area-inset-bottom), 0.55rem);
 }
 
-/* Apple Vibrancy / Frosted Translucent Bar */
+/* Apple Vibrancy / Frosted Translucent Bar（v8.4 提高暗黑不透明度＋減輕 blur 降低 GPU 負擔並防止透字） */
 .ios-vibrancy {
-  background-color: rgba(242, 242, 247, 0.76);
-  backdrop-filter: saturate(210%) blur(28px);
-  -webkit-backdrop-filter: saturate(210%) blur(28px);
+  background-color: rgba(242, 242, 247, 0.94);
+  backdrop-filter: saturate(160%) blur(14px);
+  -webkit-backdrop-filter: saturate(160%) blur(14px);
 }
 
 .dark .ios-vibrancy {
-  background-color: rgba(0, 0, 0, 0.72);
+  background-color: rgba(0, 0, 0, 0.92);
 }
 
 .ios-tabbar {
-  background-color: rgba(255, 255, 255, 0.8);
-  backdrop-filter: saturate(220%) blur(32px);
-  -webkit-backdrop-filter: saturate(220%) blur(32px);
+  background-color: rgba(255, 255, 255, 0.94);
+  backdrop-filter: saturate(160%) blur(14px);
+  -webkit-backdrop-filter: saturate(160%) blur(14px);
   border-top: 0.5px solid var(--ios-separator);
   box-shadow: 0 -4px 24px -12px rgba(0, 0, 0, 0.08);
 }
 
 .dark .ios-tabbar {
-  background-color: rgba(24, 24, 26, 0.82);
+  background-color: rgba(20, 20, 22, 0.94);
   box-shadow:
     inset 0 0.5px 0 rgba(255, 255, 255, 0.08),
     0 -8px 28px -12px rgba(0, 0, 0, 0.75);
 }
 
-/* v7.0 Single-Layer Floating Glass Tab Island */
+/* v7.0 / v8.4 Single-Layer Floating Glass Tab Island（提高不透明度避免底部滾動文字干擾閱讀） */
 .lf-floating-island {
-  background-color: rgba(255, 255, 255, 0.84);
-  backdrop-filter: saturate(220%) blur(32px);
-  -webkit-backdrop-filter: saturate(220%) blur(32px);
+  background-color: rgba(255, 255, 255, 0.94);
+  backdrop-filter: saturate(160%) blur(14px);
+  -webkit-backdrop-filter: saturate(160%) blur(14px);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.92),
     0 14px 32px -10px rgba(0, 0, 0, 0.16),
@@ -224,7 +224,7 @@
 }
 
 .dark .lf-floating-island {
-  background-color: rgba(28, 28, 30, 0.84);
+  background-color: rgba(24, 24, 26, 0.94);
   box-shadow:
     inset 0 0.5px 0 rgba(255, 255, 255, 0.14),
     0 18px 36px -10px rgba(0, 0, 0, 0.82),

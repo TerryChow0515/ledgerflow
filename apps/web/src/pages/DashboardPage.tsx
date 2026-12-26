@@ -232,7 +232,15 @@ export function DashboardPage({
 
   const groupedRecent = useMemo(() => {
     const todayKey = summary?.asOfHkDate;
-    const sliced = recentEntries.filter((e) => e.txKind !== 'adjustment').slice(0, 5);
+    const nonAdj = recentEntries.filter((e) => e.txKind !== 'adjustment');
+    // 將已發生／當日交易置頂，未來排程交易獨立排於後方以免蓋過今日紀錄
+    const pastOrToday = todayKey
+      ? nonAdj.filter((e) => getHkDateKey(e.occurredAt) <= todayKey)
+      : nonAdj;
+    const futureScheduled = todayKey
+      ? nonAdj.filter((e) => getHkDateKey(e.occurredAt) > todayKey)
+      : [];
+    const sliced = [...pastOrToday, ...futureScheduled].slice(0, 5);
     const groups = new Map<string, { items: JournalEntryDto[]; netSpendCents: number }>();
     for (const entry of sliced) {
       const key = getHkDateKey(entry.occurredAt);
@@ -246,7 +254,10 @@ export function DashboardPage({
     }
     return Array.from(groups.entries()).map(([dateKey, bucket]) => ({
       dateKey,
-      label: formatHkDayGroupLabel(dateKey, todayKey),
+      label:
+        todayKey && dateKey > todayKey
+          ? `⏳ 預定排程 · ${formatHkDayGroupLabel(dateKey, todayKey)}`
+          : formatHkDayGroupLabel(dateKey, todayKey),
       items: bucket.items,
       netSpendCents: bucket.netSpendCents,
     }));

@@ -338,7 +338,8 @@ export function TripBudgetSection({
 
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                   <span className="font-semibold tabular-nums text-[#1D1D1F] dark:text-white">
-                    已花 {fmt(p.spentHkdCents)} / {fmt(p.trip.budgetHkdCents)}（{p.progressPct}%）
+                    已花 {fmt(p.spentHkdCents)} / {fmt(p.trip.budgetHkdCents)}（
+                    {hideAmounts ? '••%' : `${p.progressPct}%`}）
                     {p.spentOriginalCents > 0 && p.trip.currency !== 'HKD' && !hideAmounts
                       ? ` · ${formatForeignAmount(p.spentOriginalCents, p.trip.currency)}`
                       : ''}

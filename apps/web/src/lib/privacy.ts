@@ -1,13 +1,80 @@
+import { useSyncExternalStore } from 'react';
 import { formatHkd } from '@ledgerflow/shared';
 
 const PRIVACY_KEY = 'ledgerflow-hide-amounts';
+const privacyListeners = new Set<() => void>();
+let cachedPrivacyState: boolean | null = null;
+let storageBound = false;
+
+function readStoragePrivacy(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(PRIVACY_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function emitPrivacyChange(): void {
+  for (const cb of privacyListeners) {
+    try {
+      cb();
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function bindStorageListener(): void {
+  if (storageBound || typeof window === 'undefined') return;
+  storageBound = true;
+  window.addEventListener('storage', (e) => {
+    if (e.key !== PRIVACY_KEY) return;
+    cachedPrivacyState = readStoragePrivacy();
+    emitPrivacyChange();
+  });
+}
 
 export function getSavedPrivacyMode(): boolean {
-  return window.localStorage.getItem(PRIVACY_KEY) === 'true';
+  if (cachedPrivacyState === null) {
+    cachedPrivacyState = readStoragePrivacy();
+  }
+  return cachedPrivacyState;
 }
 
 export function savePrivacyMode(hidden: boolean): void {
-  window.localStorage.setItem(PRIVACY_KEY, hidden ? 'true' : 'false');
+  cachedPrivacyState = hidden;
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(PRIVACY_KEY, hidden ? 'true' : 'false');
+    } catch {
+      // ignore
+    }
+  }
+  emitPrivacyChange();
+}
+
+export function togglePrivacyMode(): boolean {
+  const next = !getSavedPrivacyMode();
+  savePrivacyMode(next);
+  return next;
+}
+
+export function subscribePrivacyMode(cb: () => void): () => void {
+  bindStorageListener();
+  privacyListeners.add(cb);
+  return () => {
+    privacyListeners.delete(cb);
+  };
+}
+
+export function usePrivacyMode(): [boolean, () => void, (next: boolean) => void] {
+  const hidden = useSyncExternalStore(
+    subscribePrivacyMode,
+    getSavedPrivacyMode,
+    () => false,
+  );
+  return [hidden, togglePrivacyMode, savePrivacyMode];
 }
 
 export function displayHkd(

@@ -221,7 +221,12 @@ export function redactPiiText(input: string): { text: string; redactions: number
     '[ADDRESS]',
   );
   replaceCount(
-    /\b(?:flat|room|rm\.?|unit|suite)\s+[a-z0-9-]+(?:\s*,\s*[^,\n\r]{2,45}){1,4}/gi,
+    /\b(?:flat|room|rm\.?|unit|suite)\s+[a-z0-9-]+(?:\s+(?:block|blk\.?|tower|\d{1,2}\s*\/\s*f|[a-z][a-z.'-]*)){0,6}(?:\s*,\s*(?:hong\s*kong|kowloon|new\s*territories|kln|hk|n\.?t\.?|central|admiralty|wan\s*chai|causeway\s*bay|mong\s*kok|tsim\s*sha\s*tsui|sha\s*tin|kwun\s*tong|tsuen\s*wan|tuen\s*mun|yuen\s*long|tai\s*po|tseung\s*kwan\s*o|[^,\n\r]{2,40})){0,3}/gi,
+    '[ADDRESS]',
+    '[ADDRESS]',
+  );
+  replaceCount(
+    /\b\d{1,2}\s*\/\s*f\s+[a-z][a-z0-9\s.'-]{2,36}(?:court|mansion|building|bldg\.?|garden|gardens|house|plaza|heights|villa|residence|estate|tower)\b(?:\s*,\s*(?:hong\s*kong|kowloon|new\s*territories|kln|hk|n\.?t\.?|[a-z\s]{2,22}))?/gi,
     '[ADDRESS]',
     '[ADDRESS]',
   );

@@ -437,33 +437,6 @@ export function LedgerAccountsSection({
                         )}
                       </div>
                     )}
-                    {/* v8.5: 信用卡信用額度、可用額度與使用率（隱藏金額模式自動遮蔽） */}
-                    {isCard && acc.creditLimitCents && acc.creditLimitCents > 0 && (() => {
-                      const usedCents = Math.max(0, acc.balanceCents);
-                      const availCents = Math.max(0, acc.creditLimitCents - usedCents);
-                      const utilPct = Math.round((usedCents / acc.creditLimitCents) * 100);
-                      return (
-                        <div className="mt-1 flex flex-wrap items-center gap-1">
-                          <span className="rounded-md bg-[#767680]/12 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]">
-                            額度 {displayHkd(acc.creditLimitCents, hideAmounts, { hideZeroCents: true })}
-                          </span>
-                          <span className="rounded-md bg-[#007AFF]/10 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-[#007AFF] dark:bg-[#0A84FF]/18 dark:text-[#64D2FF]">
-                            可用 {displayHkd(availCents, hideAmounts, { hideZeroCents: true })}
-                          </span>
-                          <span
-                            className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
-                              !hideAmounts && utilPct >= 70
-                                ? 'bg-[#FF3B30]/14 text-[#D70015] dark:bg-[#FF453A]/20 dark:text-[#FF453A]'
-                                : !hideAmounts && utilPct >= 30
-                                  ? 'bg-[#FF9500]/14 text-[#C93400] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]'
-                                  : 'bg-[#767680]/12 text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]'
-                            }`}
-                          >
-                            使用率 {hideAmounts ? '••%' : `${utilPct}%`}
-                          </span>
-                        </div>
-                      );
-                    })()}
                     {/* v3.6: 信用卡本期已賺回贈標籤 */}
                     {cardReward && (
                       <div className="mt-1 flex flex-wrap items-center gap-1">
@@ -571,9 +544,15 @@ export function LedgerAccountsSection({
                   </div>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1.5">
+                <div
+                  className={`flex shrink-0 ${
+                    !manageAccountsMode && isCard && acc.balanceCents > 0
+                      ? 'flex-col items-end gap-1'
+                      : 'items-center gap-1.5'
+                  }`}
+                >
                   <span
-                    className={`text-[14px] font-semibold tabular-nums ${
+                    className={`whitespace-nowrap text-[14px] font-semibold tabular-nums ${
                       isCard
                         ? 'text-[#FF3B30] dark:text-[#FF453A]'
                         : 'text-[#1D1D1F] dark:text-white'
@@ -581,55 +560,85 @@ export function LedgerAccountsSection({
                   >
                     {displayHkd(acc.balanceCents, hideAmounts)}
                   </span>
-                  {!manageAccountsMode && isCard && acc.balanceCents > 0 && onRepayCreditCard && (
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => onRepayCreditCard(acc.id, acc.balanceCents)}
-                      className="inline-flex items-center gap-1 rounded-full bg-[#34C759]/14 px-2.5 py-1 text-[11px] font-semibold text-[#248A3D] transition active:opacity-70 dark:bg-[#30D158]/22 dark:text-[#30D158]"
-                    >
-                      還卡數
-                    </button>
-                  )}
-                  {!manageAccountsMode &&
-                    tdMetrics &&
-                    acc.balanceCents > 0 &&
-                    (tdMetrics.isMatured || tdMetrics.isMaturingSoon) &&
-                    liquidBanks.length > 0 && (
+                  <div className="flex items-center gap-1">
+                    {!manageAccountsMode && isCard && acc.balanceCents > 0 && onRepayCreditCard && (
                       <button
                         type="button"
-                        onClick={() => {
-                          if (settlingTdId === acc.id) {
-                            setSettlingTdId(null);
-                          } else {
-                            setSettlingTdId(acc.id);
-                            setSettleTargetBankId(liquidBanks[0]!.id);
-                            setSettleInterestText(
-                              centsToDecimalString(tdMetrics.estimatedInterestCents),
-                            );
-                          }
-                        }}
-                        className="inline-flex items-center rounded-full bg-[#34C759]/14 px-2.5 py-1 text-[11px] font-semibold text-[#248A3D] transition active:opacity-70 dark:bg-[#30D158]/22 dark:text-[#30D158]"
+                        disabled={isBusy}
+                        onClick={() => onRepayCreditCard(acc.id, acc.balanceCents)}
+                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#34C759]/14 px-2.5 py-1 text-[11px] font-semibold text-[#248A3D] transition active:opacity-70 dark:bg-[#30D158]/22 dark:text-[#30D158]"
                       >
-                        到期轉回
+                        還卡數
                       </button>
                     )}
-                  {!manageAccountsMode && (
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => onReconcile(acc)}
-                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition active:opacity-70 ${
-                        isNonLiquid
-                          ? 'bg-[#5856D6]/14 text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]'
-                          : 'bg-[#007AFF]/10 text-[#007AFF] dark:bg-[#0A84FF]/18 dark:text-[#0A84FF]'
-                      }`}
-                    >
-                      {isNonLiquid ? '更新市值' : '校準'}
-                    </button>
-                  )}
+                    {!manageAccountsMode &&
+                      tdMetrics &&
+                      acc.balanceCents > 0 &&
+                      (tdMetrics.isMatured || tdMetrics.isMaturingSoon) &&
+                      liquidBanks.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (settlingTdId === acc.id) {
+                              setSettlingTdId(null);
+                            } else {
+                              setSettlingTdId(acc.id);
+                              setSettleTargetBankId(liquidBanks[0]!.id);
+                              setSettleInterestText(
+                                centsToDecimalString(tdMetrics.estimatedInterestCents),
+                              );
+                            }
+                          }}
+                          className="inline-flex items-center whitespace-nowrap rounded-full bg-[#34C759]/14 px-2.5 py-1 text-[11px] font-semibold text-[#248A3D] transition active:opacity-70 dark:bg-[#30D158]/22 dark:text-[#30D158]"
+                        >
+                          到期轉回
+                        </button>
+                      )}
+                    {!manageAccountsMode && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => onReconcile(acc)}
+                        className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold transition active:opacity-70 ${
+                          isNonLiquid
+                            ? 'bg-[#5856D6]/14 text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]'
+                            : 'bg-[#007AFF]/10 text-[#007AFF] dark:bg-[#0A84FF]/18 dark:text-[#0A84FF]'
+                        }`}
+                      >
+                        {isNonLiquid ? '更新市值' : '校準'}
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
+
+              {/* v8.5: 信用卡信用額度、可用額度與使用率獨立整行（避免 390px 窄屏擠壓卡名） */}
+              {isCard && acc.creditLimitCents && acc.creditLimitCents > 0 && (() => {
+                const usedCents = Math.max(0, acc.balanceCents);
+                const availCents = Math.max(0, acc.creditLimitCents - usedCents);
+                const utilPct = Math.round((usedCents / acc.creditLimitCents) * 100);
+                return (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1 pl-[46px]">
+                    <span className="whitespace-nowrap rounded-md bg-[#767680]/12 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]">
+                      額度 {displayHkd(acc.creditLimitCents, hideAmounts, { hideZeroCents: true })}
+                    </span>
+                    <span className="whitespace-nowrap rounded-md bg-[#007AFF]/10 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-[#007AFF] dark:bg-[#0A84FF]/18 dark:text-[#64D2FF]">
+                      可用 {displayHkd(availCents, hideAmounts, { hideZeroCents: true })}
+                    </span>
+                    <span
+                      className={`whitespace-nowrap rounded-md px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
+                        !hideAmounts && utilPct >= 70
+                          ? 'bg-[#FF3B30]/14 text-[#D70015] dark:bg-[#FF453A]/20 dark:text-[#FF453A]'
+                          : !hideAmounts && utilPct >= 30
+                            ? 'bg-[#FF9500]/14 text-[#C93400] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]'
+                            : 'bg-[#767680]/12 text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]'
+                      }`}
+                    >
+                      使用率 {hideAmounts ? '••%' : `${utilPct}%`}
+                    </span>
+                  </div>
+                );
+              })()}
 
               {settlingTdId === acc.id && (
                 <div className="mt-2 space-y-2 rounded-2xl bg-[#34C759]/10 p-3 animate-fade-in dark:bg-[#30D158]/14">

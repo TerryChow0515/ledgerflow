@@ -543,39 +543,41 @@ export function ScreenshotAccountSetupPanel({
                     )}
                   </div>
 
-                  {/* 名稱 + 類型 + 幣種 */}
-                  <div className="mt-2 grid grid-cols-12 gap-1.5">
+                  {/* 名稱 + 類型 + 幣種（手機窄屏雙行排版避免截斷） */}
+                  <div className="mt-2 space-y-1.5">
                     <input
                       type="text"
                       value={d.name}
                       maxLength={40}
                       onChange={(e) => updateDraft(d.id, { name: e.target.value })}
                       placeholder="帳戶名稱（例如 HSBC One）"
-                      className="col-span-6 rounded-lg border border-black/[0.08] bg-[#F2F2F7] px-2.5 py-1.5 text-[12px] font-semibold text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#1C1C1E] dark:text-white"
+                      className="w-full rounded-lg border border-black/[0.08] bg-[#F2F2F7] px-2.5 py-1.5 text-[12px] font-semibold text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#1C1C1E] dark:text-white"
                     />
-                    <select
-                      value={d.subType}
-                      onChange={(e) =>
-                        handleSubTypeChange(d, e.target.value as EditableAccountSubType)
-                      }
-                      className="col-span-4 rounded-lg border border-black/[0.08] bg-[#F2F2F7] px-1.5 py-1.5 text-[11px] font-medium text-[#1D1D1F] outline-none dark:border-white/[0.1] dark:bg-[#1C1C1E] dark:text-white"
-                    >
-                      {SUBTYPE_META.map((m) => (
-                        <option key={m.value} value={m.value}>
-                          {m.icon} {m.label}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="text"
-                      value={d.currency}
-                      maxLength={3}
-                      onChange={(e) =>
-                        updateDraft(d.id, { currency: e.target.value.toUpperCase() })
-                      }
-                      aria-label="幣種"
-                      className="col-span-2 rounded-lg border border-black/[0.08] bg-[#F2F2F7] px-1 py-1.5 text-center text-[11px] font-bold uppercase text-[#1D1D1F] outline-none dark:border-white/[0.1] dark:bg-[#1C1C1E] dark:text-white"
-                    />
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        value={d.subType}
+                        onChange={(e) =>
+                          handleSubTypeChange(d, e.target.value as EditableAccountSubType)
+                        }
+                        className="min-w-0 flex-1 rounded-lg border border-black/[0.08] bg-[#F2F2F7] px-2 py-1.5 text-[11px] font-medium text-[#1D1D1F] outline-none dark:border-white/[0.1] dark:bg-[#1C1C1E] dark:text-white"
+                      >
+                        {SUBTYPE_META.map((m) => (
+                          <option key={m.value} value={m.value}>
+                            {m.icon} {m.label}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        value={d.currency}
+                        maxLength={3}
+                        onChange={(e) =>
+                          updateDraft(d.id, { currency: e.target.value.toUpperCase() })
+                        }
+                        aria-label="幣種"
+                        className="w-20 shrink-0 rounded-lg border border-black/[0.08] bg-[#F2F2F7] px-2 py-1.5 text-center text-[11px] font-bold uppercase text-[#1D1D1F] outline-none dark:border-white/[0.1] dark:bg-[#1C1C1E] dark:text-white"
+                      />
+                    </div>
                   </div>
 
                   {/* 金額區：資產顯示「現有結餘」；信用卡嚴格分開「未還欠款／已用」＋「總信用額度」 */}

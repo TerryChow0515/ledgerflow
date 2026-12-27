@@ -105,15 +105,34 @@ describe('v9.3 Seal Release — Zero-Bill Guard Fix & Global Preview Privacy Mas
       expect(src, `${rel} must not contain raw formatHkd(`).not.toContain('formatHkd(');
     }
 
-    // v9.4: OCR 預覽修正提示與備註亦須遮蔽內嵌金額（例：「已自動修正為 HK$100.00」）
+    // v9.4 + v9.5: OCR 預覽修正提示、備註、原文數字與 QuickEntryModal 全流程金額皆須遮蔽
     const ocrSrc = readFileSync(
       resolve(__dirname, '../src/components/ReceiptOcrPreview.tsx'),
       'utf8',
     );
     expect(ocrSrc).toContain('maskAmountsInText(draft.note, hideAmounts)');
     expect(ocrSrc).toContain('maskAmountsInText(w, hideAmounts)');
-    const maskedWarn = maskAmountsInText('已自動修正為 HK$100.00', true);
-    expect(maskedWarn).toContain('HK$••••');
-    expect(maskedWarn).not.toContain('100');
+    const maskedRepair = maskAmountsInText(
+      'OCR 疑漏讀小數點（原文 10000），已自動修正為 HK$100.00，請核對確認。',
+      true,
+    );
+    expect(maskedRepair).toContain('原文 ••••');
+    expect(maskedRepair).toContain('HK$••••');
+    expect(maskedRepair).not.toContain('10000');
+    expect(maskedRepair).not.toContain('100');
+
+    const maskedInt = maskAmountsInText(
+      'OCR 辨識為無千分位整數「10000」，請核對是否漏讀小數點。',
+      true,
+    );
+    expect(maskedInt).toContain('整數「••••」');
+    expect(maskedInt).not.toContain('10000');
+
+    const qeSrc = readFileSync(
+      resolve(__dirname, '../src/components/QuickEntryModal.tsx'),
+      'utf8',
+    );
+    expect(qeSrc).toContain('usePrivacyMode');
+    expect(qeSrc).not.toContain('formatHkd(');
   });
 });

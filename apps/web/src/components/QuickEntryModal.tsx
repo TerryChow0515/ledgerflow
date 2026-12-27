@@ -19,7 +19,6 @@ import {
 import {
   convertForeignCentsToHkdCents,
   DEFAULT_FX_RATES_TO_HKD,
-  formatHkd,
   fromHkDateTimeLocalValue,
   getCurrencyInfo,
   getHkDateKey,
@@ -69,6 +68,7 @@ import {
 } from '../lib/calculator';
 import { compressReceiptImage } from '../lib/image';
 import { captureReceiptNativeFile, isNativeApp, triggerHaptic } from '../lib/native';
+import { displayHkd, maskAmountsInText, usePrivacyMode } from '../lib/privacy';
 import { useToast } from '../lib/useToast';
 import { parseCantoneseVoiceInput } from '../lib/voice';
 import { ModalSheet } from './ModalSheet';
@@ -258,6 +258,8 @@ export function QuickEntryModal({
   }, [autoTriggerReceipt, open]);
 
   const [submitting, setSubmitting] = useState(false);
+  const [hideAmounts] = usePrivacyMode();
+  const [revealAppliedAmount, setRevealAppliedAmount] = useState(false);
   const [pendingGuardConfirm, setPendingGuardConfirm] = useState<{
     keepOpen: boolean;
     amountCents: number;
@@ -324,6 +326,7 @@ export function QuickEntryModal({
 
     setError(null);
     setPendingGuardConfirm(null);
+    setRevealAppliedAmount(false);
     clearToast();
     setOcrDraft(null);
     setParsingOcr(false);
@@ -421,6 +424,7 @@ export function QuickEntryModal({
     setTxKind(nextKind);
     setError(null);
     setPendingGuardConfirm(null);
+    setRevealAppliedAmount(false);
     clearToast();
     setOcrDraft(null);
     setPreserveCurrentBalance(false);
@@ -996,6 +1000,7 @@ export function QuickEntryModal({
       bankHint: draft.accountHint ?? null,
     };
     setOcrDraft(null);
+    setRevealAppliedAmount(false);
     showBriefToast('已將 AI 讀單結果套用至表單，請檢查後按完成');
   }
 
@@ -1219,7 +1224,7 @@ export function QuickEntryModal({
         setTags([]);
         setAaOpen(false);
         setAaDraftRows([]);
-        showBriefToast(`已確認入帳 ${draft.merchantName} ${formatHkd(draft.amountCents)}！`);
+        showBriefToast(`已確認入帳 ${draft.merchantName} ${displayHkd(draft.amountCents, hideAmounts)}！`);
       } else {
         onClose();
       }
@@ -1333,6 +1338,7 @@ export function QuickEntryModal({
 
   function handleKeyPress(key: string) {
     setError(null);
+    setRevealAppliedAmount(true);
     if (key === 'AC') {
       setExpr('');
       return;
@@ -1484,7 +1490,7 @@ export function QuickEntryModal({
         }
         if (splitSumCents !== amountCents) {
           setError(
-            `拆帳總和 (${formatHkd(splitSumCents)}) 與交易總額 (${formatHkd(amountCents)}) 不符，可按「自動補齊餘額」`,
+            `拆帳總和 (${displayHkd(splitSumCents, hideAmounts)}) 與交易總額 (${displayHkd(amountCents, hideAmounts)}) 不符，可按「自動補齊餘額」`,
           );
           return;
         }
@@ -1732,7 +1738,7 @@ export function QuickEntryModal({
       onSuccess();
 
       if (keepOpen) {
-        resetContinuousFields(`已記帳 ${finalMerchant} ${formatHkd(amountCents)}！請繼續下一筆`);
+        resetContinuousFields(`已記帳 ${finalMerchant} ${displayHkd(amountCents, hideAmounts)}！請繼續下一筆`);
       } else {
         onClose();
       }
@@ -1900,27 +1906,44 @@ export function QuickEntryModal({
                           : 'text-[#1D1D1F] dark:text-white'
                   }`}
                 >
-                  {isForeign ? `${curInfo.symbol}` : ''}
-                  {expr
-                    ? formatCalculatorExpressionWithCommas(expr)
-                    : splitMode && splitSumCents > 0
-                      ? formatCalculatorExpressionWithCommas(centsToInputStr(splitSumCents))
-                      : '0.00'}
+                  {hideAmounts && !revealAppliedAmount && (expr || (splitMode && splitSumCents > 0))
+                    ? 'HK$••••'
+                    : (
+                      <>
+                        {isForeign ? `${curInfo.symbol}` : ''}
+                        {expr
+                          ? formatCalculatorExpressionWithCommas(expr)
+                          : splitMode && splitSumCents > 0
+                            ? formatCalculatorExpressionWithCommas(centsToInputStr(splitSumCents))
+                            : '0.00'}
+                      </>
+                    )}
                 </p>
-                {showEvalPreview && enteredCents !== null && (
+                {hideAmounts && !revealAppliedAmount && (expr || (splitMode && splitSumCents > 0)) && (
+                  <button
+                    type="button"
+                    onClick={() => setRevealAppliedAmount(true)}
+                    className="mt-0.5 rounded-full bg-[#767680]/12 px-2 py-0.5 text-[10px] font-semibold text-[#6E6E73] dark:bg-[#767680]/28 dark:text-[#AEAEB2]"
+                  >
+                    顯示金額
+                  </button>
+                )}
+                {showEvalPreview && enteredCents !== null && !(hideAmounts && !revealAppliedAmount) && (
                   <p className="text-[12px] font-semibold tabular-nums text-[#007AFF] dark:text-[#0A84FF]">
-                    = {formatHkd(enteredCents)}
+                    = {displayHkd(enteredCents, hideAmounts)}
                   </p>
                 )}
                 {hasExcessDecimalPrecision(expr, evalValue) && enteredCents !== null && (
                   <p className="mt-0.5 text-[10px] font-semibold tabular-nums text-[#C93400] dark:text-[#FF9F0A]">
                     已自動四捨五入至兩位小數（
-                    {isForeign
-                      ? `${curInfo.symbol}${(enteredCents / 100).toLocaleString('en-US', {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2,
-                        })}`
-                      : formatHkd(enteredCents)}
+                    {hideAmounts && !revealAppliedAmount
+                      ? 'HK$••••'
+                      : isForeign
+                        ? `${curInfo.symbol}${(enteredCents / 100).toLocaleString('en-US', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}`
+                        : displayHkd(enteredCents, hideAmounts)}
                     ）
                   </p>
                 )}
@@ -1934,7 +1957,7 @@ export function QuickEntryModal({
                     className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#007AFF]/12 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-[#007AFF] transition active:scale-95 dark:bg-[#0A84FF]/20 dark:text-[#64D2FF]"
                   >
                     <Sparkles className="h-3 w-3" />
-                    帶入上次 {formatHkd(suggestedLastAmountCents, { hideZeroCents: true })}
+                    帶入上次 {displayHkd(suggestedLastAmountCents, hideAmounts, { hideZeroCents: true })}
                   </button>
                 )}
               </div>
@@ -1954,7 +1977,7 @@ export function QuickEntryModal({
                   <span>HKD</span>
                 </label>
                 <span className="font-bold tabular-nums text-[#007AFF] dark:text-[#0A84FF]">
-                  {convertedHkdCents !== null ? `≈ ${formatHkd(convertedHkdCents)}` : '輸入外幣金額'}
+                  {convertedHkdCents !== null ? `≈ ${displayHkd(convertedHkdCents, hideAmounts)}` : '輸入外幣金額'}
                 </span>
               </div>
             )}
@@ -2024,7 +2047,7 @@ export function QuickEntryModal({
               <div className="space-y-2 rounded-2xl bg-white p-3 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:bg-[#2C2C2E]">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="font-semibold text-[#007AFF] dark:text-[#0A84FF]">
-                    單筆多分類拆帳（已填 {formatHkd(splitSumCents)}）
+                    單筆多分類拆帳（已填 {displayHkd(splitSumCents, hideAmounts)}）
                   </span>
                   {enteredCents !== null && splitDiffCents !== 0 && (
                     <button
@@ -2122,7 +2145,7 @@ export function QuickEntryModal({
                     >
                       {splitDiffCents === 0
                         ? '已完全平帳 ✓'
-                        : `尚差 ${formatHkd(splitDiffCents)}`}
+                        : `尚差 ${displayHkd(splitDiffCents, hideAmounts)}`}
                     </span>
                   )}
                 </div>
@@ -2173,10 +2196,10 @@ export function QuickEntryModal({
                         <span className="truncate">
                           {isSelectedBest
                             ? `最佳卡：${top.accountName}（${formatBpsAsPercent(top.rateBps)}${
-                                hasEnteredAmt ? ` · +${formatHkd(top.estimatedRewardCents)}` : ''
+                                hasEnteredAmt ? ` · +${displayHkd(top.estimatedRewardCents, hideAmounts)}` : ''
                               }${graceSuffix}）`
                             : `改用「${top.accountName}」更抵（${formatBpsAsPercent(top.rateBps)}${
-                                hasEnteredAmt ? ` · +${formatHkd(top.estimatedRewardCents)}` : ''
+                                hasEnteredAmt ? ` · +${displayHkd(top.estimatedRewardCents, hideAmounts)}` : ''
                               }${graceSuffix}）`}
                         </span>
                       </span>
@@ -2694,7 +2717,7 @@ export function QuickEntryModal({
             <div className="flex items-center justify-between gap-2 rounded-xl border border-[#FF9500]/30 bg-[#FF9500]/12 px-3 py-2 text-[11px] dark:border-[#FF9F0A]/30 dark:bg-[#FF9F0A]/16">
               <div className="min-w-0 flex-1">
                 <p className="font-bold text-[#C93400] dark:text-[#FF9F0A]">
-                  疑似重複付款（同金額 {formatHkd(possibleDuplicate.amountCents)}）
+                  疑似重複付款（同金額 {displayHkd(possibleDuplicate.amountCents, hideAmounts)}）
                 </p>
                 <p className="truncate text-[#6E6E73] dark:text-[#EBEBF5]/80">
                   已有記錄：{possibleDuplicate.merchantName}
@@ -2714,7 +2737,7 @@ export function QuickEntryModal({
             <div className="space-y-2 rounded-2xl border border-[#FF9500]/45 bg-[#FF9500]/12 p-3 text-[12px] dark:border-[#FF9F0A]/45 dark:bg-[#FF9F0A]/18">
               {pendingGuardConfirm.isLarge && (
                 <p className="font-bold text-[#C93400] dark:text-[#FF9F0A]">
-                  ⚠️ 大額入帳二次確認：即將儲存 {formatHkd(pendingGuardConfirm.amountCents)}，請確認千分位與小數點無誤。
+                  ⚠️ 大額入帳二次確認：即將儲存 {displayHkd(pendingGuardConfirm.amountCents, hideAmounts)}，請確認千分位與小數點無誤。
                 </p>
               )}
               {pendingGuardConfirm.isFuture && (
@@ -2747,7 +2770,7 @@ export function QuickEntryModal({
           )}
           {error && (
             <div className="rounded-xl bg-[#FF3B30]/12 px-3 py-1.5 text-center text-xs font-medium text-[#FF3B30] dark:bg-[#FF453A]/18 dark:text-[#FF453A]">
-              {error}
+              {maskAmountsInText(error, hideAmounts)}
             </div>
           )}
         </div>

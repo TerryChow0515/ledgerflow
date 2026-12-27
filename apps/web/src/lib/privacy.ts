@@ -111,6 +111,10 @@ export function maskAmountsInText(text: string, hidden: boolean): string {
       /[+-]?\d[\d,]*(?:\.\d+)?\s*(?:港元|港幣|HKD|蚊|元)/gi,
       'HK$••••',
     )
+    .replace(
+      /((?:原文|整數|金額|總額|差額|餘額|結餘|應付|實付|合計|尚差|待扣|目標|上限|帶入上次)\s*[：:「『]?\s*)[+-]?\d[\d,]*(?:\.\d+)?/g,
+      '$1••••',
+    )
     .replace(/\b\d+(?:\.\d+)?\s*\/\s*\d+(?:\.\d+)?\s*個月/g, '•• / • 個月')
     .replace(/(?:約\s*)?\d+(?:\.\d+)?\s*年/g, '約 •• 年')
     .replace(/\b\d+(?:\.\d+)?\s*個月/g, '•• 個月')

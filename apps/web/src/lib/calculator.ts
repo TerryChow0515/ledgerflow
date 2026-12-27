@@ -94,3 +94,29 @@ export function evaluateCalculatorExpression(expr: string): number | null {
 export function hasCalculatorOperator(expr: string): boolean {
   return /[+\-×÷]/.test(expr.slice(1));
 }
+
+/**
+ * 為輸入中或含四則運算符號的金額算式加上千分位逗號，同時保留小數點及末尾輸入中的零。
+ */
+export function formatCalculatorExpressionWithCommas(expr: string): string {
+  if (!expr) return '';
+  return expr.replace(/\d+(?:\.\d*)?/g, (num) => {
+    const dotIdx = num.indexOf('.');
+    const intPart = dotIdx >= 0 ? num.slice(0, dotIdx) : num;
+    const decPart = dotIdx >= 0 ? num.slice(dotIdx) : '';
+    const formattedInt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return `${formattedInt}${decPart}`;
+  });
+}
+
+/**
+ * 偵測輸入算式或運算結果是否超過兩位小數（例如 12.345 或 10÷3 = 3.3333...），以便提示自動四捨五入。
+ */
+export function hasExcessDecimalPrecision(expr: string, evalValue: number | null): boolean {
+  if (/\.\d{3,}/.test(expr)) return true;
+  if (evalValue !== null && Number.isFinite(evalValue)) {
+    const scaled = evalValue * 100;
+    if (Math.abs(scaled - Math.round(scaled)) > 1e-6) return true;
+  }
+  return false;
+}

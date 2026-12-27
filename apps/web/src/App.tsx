@@ -56,6 +56,7 @@ import {
 import { subscribeNativeAppUrlOpen, subscribeNativeLifecycle, triggerHaptic } from './lib/native';
 import { notifyPendingSummaryOnce, syncAppBadgeCount } from './lib/notifications';
 import { displayHkd, usePrivacyMode } from './lib/privacy';
+import { formatFriendlyErrorMessage } from './lib/error-i18n';
 import {
   applyPwaUpdate,
   dismissPwaUpdateBanner,
@@ -475,7 +476,7 @@ export function App() {
       setSettings(setRes);
       settingsStaleRef.current = false;
     } catch (err) {
-      setError(err instanceof Error ? err.message : '無法載入設定資料');
+      setError(formatFriendlyErrorMessage(err, '無法載入設定資料'));
     } finally {
       setSettingsLoading(false);
     }
@@ -498,7 +499,7 @@ export function App() {
       setAnalytics(res);
       analyticsStaleRef.current = false;
     } catch (err) {
-      setError(err instanceof Error ? err.message : '無法載入報表分析');
+      setError(formatFriendlyErrorMessage(err, '無法載入報表分析'));
     } finally {
       setAnalyticsLoading(false);
     }
@@ -580,7 +581,7 @@ export function App() {
           setAnalyticsRefreshNonce((n) => n + 1);
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : '無法讀取本機帳本資料');
+        setError(formatFriendlyErrorMessage(err, '無法讀取本機帳本資料'));
       } finally {
         setLoading(false);
       }

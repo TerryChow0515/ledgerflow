@@ -495,70 +495,91 @@ export function AnalyticsPage({
         onSelectMerchant={onSelectMerchant}
       />
 
-      {/* 2. 三欄 Bento 2.0 收支摘要卡 */}
-      <section className="lf-card-rise lf-stagger-2 grid grid-cols-3 gap-2.5">
-        <div className="lf-bento-tile p-3.5">
-          <p className="text-[11px] font-medium text-[#8E8E93]">本期支出</p>
-          <p className="mt-1 truncate text-[16px] font-bold tracking-tight tabular-nums text-[#1D1D1F] dark:text-white">
-            {displayHkd(analytics.totalExpenseCents, hideAmounts, {
-              showPrefix: false,
-              hideZeroCents: true,
-            })}
-          </p>
-          <div className="mt-1 flex items-center gap-0.5 text-[10px] font-semibold tabular-nums">
-            {analytics.expenseDeltaPercent !== null ? (
-              <span
-                className={`inline-flex items-center gap-0.5 ${
-                  deltaUp
-                    ? 'text-[#FF3B30] dark:text-[#FF453A]'
-                    : deltaDown
-                      ? 'text-[#34C759] dark:text-[#30D158]'
-                      : 'text-[#8E8E93]'
+      {/* 2. 三欄 Bento 2.0 收支摘要卡（自適應字級避免 390px 截斷大額數字） */}
+      {(() => {
+        const expText = displayHkd(analytics.totalExpenseCents, hideAmounts, {
+          showPrefix: false,
+          hideZeroCents: true,
+        });
+        const incText = displayHkd(analytics.totalIncomeCents, hideAmounts, {
+          showPrefix: false,
+          hideZeroCents: true,
+        });
+        const netText = displayHkd(analytics.netCashflowCents, hideAmounts, {
+          showPrefix: false,
+          showSign: true,
+          hideZeroCents: true,
+        });
+        const metricSizeCls = (txt: string) =>
+          txt.length >= 13
+            ? 'text-[11px] leading-snug break-all'
+            : txt.length >= 10
+              ? 'text-[13px] leading-snug'
+              : 'text-[16px] leading-tight';
+
+        return (
+          <section className="lf-card-rise lf-stagger-2 grid grid-cols-3 gap-2.5">
+            <div className="lf-bento-tile p-3.5">
+              <p className="text-[11px] font-medium text-[#8E8E93]">本期支出</p>
+              <p
+                title={hideAmounts ? undefined : expText}
+                className={`mt-1 font-bold tracking-tight tabular-nums text-[#1D1D1F] dark:text-white ${metricSizeCls(expText)}`}
+              >
+                {expText}
+              </p>
+              <div className="mt-1 flex items-center gap-0.5 text-[10px] font-semibold tabular-nums">
+                {analytics.expenseDeltaPercent !== null ? (
+                  <span
+                    className={`inline-flex items-center gap-0.5 ${
+                      deltaUp
+                        ? 'text-[#FF3B30] dark:text-[#FF453A]'
+                        : deltaDown
+                          ? 'text-[#34C759] dark:text-[#30D158]'
+                          : 'text-[#8E8E93]'
+                    }`}
+                  >
+                    {deltaUp ? (
+                      <TrendingUp className="h-3 w-3" />
+                    ) : deltaDown ? (
+                      <TrendingDown className="h-3 w-3" />
+                    ) : null}
+                    {deltaUp ? '+' : ''}
+                    {hideAmounts ? '••%' : `${analytics.expenseDeltaPercent}%`}
+                  </span>
+                ) : (
+                  <span className="text-[#8E8E93]">上期無紀錄</span>
+                )}
+              </div>
+            </div>
+
+            <div className="lf-bento-tile p-3.5">
+              <p className="text-[11px] font-medium text-[#8E8E93]">本期收入</p>
+              <p
+                title={hideAmounts ? undefined : incText}
+                className={`mt-1 font-bold tracking-tight tabular-nums text-[#34C759] dark:text-[#30D158] ${metricSizeCls(incText)}`}
+              >
+                {incText}
+              </p>
+              <p className="mt-1 text-[10px] text-[#8E8E93]">已計入收支</p>
+            </div>
+
+            <div className="lf-bento-tile p-3.5">
+              <p className="text-[11px] font-medium text-[#8E8E93]">淨現金流</p>
+              <p
+                title={hideAmounts ? undefined : netText}
+                className={`mt-1 font-bold tracking-tight tabular-nums ${metricSizeCls(netText)} ${
+                  analytics.netCashflowCents >= 0
+                    ? 'text-[#34C759] dark:text-[#30D158]'
+                    : 'text-[#FF3B30] dark:text-[#FF453A]'
                 }`}
               >
-                {deltaUp ? (
-                  <TrendingUp className="h-3 w-3" />
-                ) : deltaDown ? (
-                  <TrendingDown className="h-3 w-3" />
-                ) : null}
-                {deltaUp ? '+' : ''}
-                {hideAmounts ? '••%' : `${analytics.expenseDeltaPercent}%`}
-              </span>
-            ) : (
-              <span className="text-[#8E8E93]">上期無紀錄</span>
-            )}
-          </div>
-        </div>
-
-        <div className="lf-bento-tile p-3.5">
-          <p className="text-[11px] font-medium text-[#8E8E93]">本期收入</p>
-          <p className="mt-1 truncate text-[16px] font-bold tracking-tight tabular-nums text-[#34C759] dark:text-[#30D158]">
-            {displayHkd(analytics.totalIncomeCents, hideAmounts, {
-              showPrefix: false,
-              hideZeroCents: true,
-            })}
-          </p>
-          <p className="mt-1 text-[10px] text-[#8E8E93]">已計入收支</p>
-        </div>
-
-        <div className="lf-bento-tile p-3.5">
-          <p className="text-[11px] font-medium text-[#8E8E93]">淨現金流</p>
-          <p
-            className={`mt-1 truncate text-[16px] font-bold tracking-tight tabular-nums ${
-              analytics.netCashflowCents >= 0
-                ? 'text-[#34C759] dark:text-[#30D158]'
-                : 'text-[#FF3B30] dark:text-[#FF453A]'
-            }`}
-          >
-            {displayHkd(analytics.netCashflowCents, hideAmounts, {
-              showPrefix: false,
-              showSign: true,
-              hideZeroCents: true,
-            })}
-          </p>
-          <p className="mt-1 text-[10px] text-[#8E8E93]">收入 − 支出</p>
-        </div>
-      </section>
+                {netText}
+              </p>
+              <p className="mt-1 text-[10px] text-[#8E8E93]">收入 − 支出</p>
+            </div>
+          </section>
+        );
+      })()}
 
       {/* 3. Apple Health 風格分類圓餅圖 */}
       <div className="lf-card-rise lf-stagger-3">

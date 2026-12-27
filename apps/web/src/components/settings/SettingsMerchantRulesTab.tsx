@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Cloud,
   Download,
@@ -8,6 +8,7 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import type {
   AccountDto,
@@ -19,6 +20,13 @@ import type {
   SettingsResponseDto,
 } from '@ledgerflow/shared';
 import { api, type RefreshScope } from '../../lib/api';
+import { formatFriendlyErrorMessage } from '../../lib/error-i18n';
+import {
+  applyRulePackToVault,
+  HK_BUILTIN_RULE_PACKS,
+  parseImportedRulePackJson,
+  type HkRulePack,
+} from '../../lib/hk-rule-packs';
 import {
   exportDeidentifiedLearningJson,
   getLearningSyncConfig,
@@ -122,6 +130,8 @@ export function SettingsMerchantRulesTab({
   const [syncUrlError, setSyncUrlError] = useState<string | null>(null);
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncResult, setSyncResult] = useState<LearningSyncResult | null>(null);
+  const [packBusyId, setPackBusyId] = useState<string | null>(null);
+  const rulePackFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const visibleExpenseAccounts = settings.expenseAccounts.filter((a) => a.name !== '待分類');
 
@@ -455,8 +465,107 @@ export function SettingsMerchantRulesTab({
         learningMemory.totalFeedbackEvents > 0),
   );
 
+  async function handleApplyBuiltinPack(pack: HkRulePack) {
+    if (packBusyId || saving) return;
+    setError(null);
+    setPackBusyId(pack.id);
+    try {
+      const res = await applyRulePackToVault(pack.rules);
+      onUpdated('accounts');
+      showToast(
+        `已載入「${pack.title}」：新增 ${res.addedCount} 條規則，略過 ${res.skippedExistingCount} 條已有規則`,
+      );
+    } catch (err) {
+      setError(formatFriendlyErrorMessage(err, '載入香港商戶規則包失敗'));
+    } finally {
+      setPackBusyId(null);
+    }
+  }
+
+  async function handleImportRulePackFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || packBusyId || saving) return;
+    setError(null);
+    setPackBusyId('import');
+    try {
+      const text = await file.text();
+      const parsed = parseImportedRulePackJson(text);
+      if (parsed.rules.length === 0) {
+        setError('此規則包內沒有可用的去敏商戶規則');
+        return;
+      }
+      const res = await applyRulePackToVault(parsed.rules);
+      onUpdated('accounts');
+      const piiNote = parsed.skippedPiiCount > 0 ? `（已攔截 ${parsed.skippedPiiCount} 條疑似敏感項）` : '';
+      showToast(
+        `已匯入「${parsed.packName}」：新增 ${res.addedCount} 條，略過 ${res.skippedExistingCount} 條已有規則${piiNote}`,
+      );
+    } catch (err) {
+      setError(formatFriendlyErrorMessage(err, '匯入去敏規則包失敗'));
+    } finally {
+      setPackBusyId(null);
+    }
+  }
+
   return (
     <div className="space-y-4 animate-tab-enter">
+      {/* 0. v8.7 香港商戶規則包（學規則唔學數據：100% 離線冪等套用） */}
+      <section className="ios-card space-y-3 p-4">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <h3 className="flex items-center gap-1.5 text-[15px] font-semibold text-[#1D1D1F] dark:text-white">
+              <Sparkles className="h-4 w-4 text-[#007AFF] dark:text-[#0A84FF]" />
+              香港商戶規則包（學規則唔學數據）
+            </h3>
+            <p className="mt-0.5 text-[11px] text-[#6E6E73] dark:text-[#98989D]">
+              純離線內置常用商戶分類關鍵字，一鍵載入且不覆寫你的手動規則、不含任何個人財務數據。
+            </p>
+          </div>
+          <input
+            ref={rulePackFileInputRef}
+            type="file"
+            accept=".json,application/json"
+            onChange={(e) => void handleImportRulePackFile(e)}
+            className="hidden"
+            aria-label="匯入去敏規則包 JSON"
+          />
+          <button
+            type="button"
+            disabled={Boolean(packBusyId) || saving}
+            onClick={() => rulePackFileInputRef.current?.click()}
+            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#007AFF]/12 px-3 py-1.5 text-[11px] font-semibold text-[#007AFF] transition active:scale-95 disabled:opacity-50 dark:bg-[#0A84FF]/20 dark:text-[#64D2FF]"
+          >
+            <Upload className="h-3 w-3" />
+            {packBusyId === 'import' ? '匯入中...' : '匯入 .json'}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          {HK_BUILTIN_RULE_PACKS.map((pack) => (
+            <button
+              key={pack.id}
+              type="button"
+              disabled={Boolean(packBusyId) || saving}
+              onClick={() => void handleApplyBuiltinPack(pack)}
+              className="flex flex-col items-start justify-between rounded-xl border border-black/[0.06] bg-[#F2F2F7]/80 p-2.5 text-left transition active:scale-[0.98] disabled:opacity-50 dark:border-white/[0.08] dark:bg-[#2C2C2E]"
+            >
+              <div>
+                <p className="text-[12px] font-bold text-[#1D1D1F] dark:text-white">
+                  {pack.icon} {pack.title}
+                </p>
+                <p className="mt-0.5 text-[10px] leading-snug text-[#8E8E93]">
+                  {pack.description}
+                </p>
+              </div>
+              <span className="mt-2 inline-flex items-center rounded-md bg-white px-2 py-0.5 text-[10px] font-semibold text-[#007AFF] shadow-xs dark:bg-[#1C1C1E] dark:text-[#64D2FF]">
+                {packBusyId === pack.id ? '載入中...' : `一鍵載入（${pack.rules.length} 條）`}
+              </span>
+            </button>
+          ))}
+        </div>
+      </section>
+
       {/* 1. 顯式商戶自動分類字典 */}
       <section className="ios-card space-y-3 p-4">
         <div className="flex items-center justify-between">

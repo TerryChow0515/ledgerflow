@@ -11,6 +11,7 @@ import {
   type ReceiptOcrDraftDto,
 } from '@ledgerflow/shared';
 import { lookupLearningSuggestion } from './learning-memory';
+import { formatFriendlyErrorMessage } from './error-i18n';
 import {
   isLocalDataUnlocked,
   isLocalEnvelope,
@@ -546,7 +547,7 @@ export async function callByokJson<T>(
     if (timedOut || (err instanceof DOMException && err.name === 'AbortError')) {
       throw new Error('AI 回應逾時，請稍後再試');
     }
-    throw err;
+    throw new Error(formatFriendlyErrorMessage(err, 'AI 服務連線失敗，請檢查網絡或稍後再試'));
   } finally {
     window.clearTimeout(timer);
     externalSignal?.removeEventListener('abort', onExternalAbort);

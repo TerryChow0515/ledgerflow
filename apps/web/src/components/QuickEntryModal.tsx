@@ -60,7 +60,12 @@ import {
   toEpochMs,
   type LedgerVaultData,
 } from '../lib/local-engine/vault-store';
-import { evaluateCalculatorExpression, hasCalculatorOperator } from '../lib/calculator';
+import {
+  evaluateCalculatorExpression,
+  formatCalculatorExpressionWithCommas,
+  hasCalculatorOperator,
+  hasExcessDecimalPrecision,
+} from '../lib/calculator';
 import { compressReceiptImage } from '../lib/image';
 import { captureReceiptNativeFile, isNativeApp, triggerHaptic } from '../lib/native';
 import { useToast } from '../lib/useToast';
@@ -1850,11 +1855,27 @@ export function QuickEntryModal({
                   }`}
                 >
                   {isForeign ? `${curInfo.symbol}` : ''}
-                  {expr || (splitMode && splitSumCents > 0 ? centsToInputStr(splitSumCents) : '0.00')}
+                  {expr
+                    ? formatCalculatorExpressionWithCommas(expr)
+                    : splitMode && splitSumCents > 0
+                      ? formatCalculatorExpressionWithCommas(centsToInputStr(splitSumCents))
+                      : '0.00'}
                 </p>
                 {showEvalPreview && enteredCents !== null && (
                   <p className="text-[12px] font-semibold tabular-nums text-[#007AFF] dark:text-[#0A84FF]">
                     = {formatHkd(enteredCents)}
+                  </p>
+                )}
+                {hasExcessDecimalPrecision(expr, evalValue) && enteredCents !== null && (
+                  <p className="mt-0.5 text-[10px] font-semibold tabular-nums text-[#C93400] dark:text-[#FF9F0A]">
+                    已自動四捨五入至兩位小數（
+                    {isForeign
+                      ? `${curInfo.symbol}${(enteredCents / 100).toLocaleString('en-US', {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}`
+                      : formatHkd(enteredCents)}
+                    ）
                   </p>
                 )}
                 {!expr && !splitMode && !isForeign && suggestedLastAmountCents && suggestedLastAmountCents > 0 && (

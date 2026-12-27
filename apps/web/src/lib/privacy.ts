@@ -111,5 +111,9 @@ export function maskAmountsInText(text: string, hidden: boolean): string {
       /[+-]?\d[\d,]*(?:\.\d+)?\s*(?:港元|港幣|HKD|蚊|元)/gi,
       'HK$••••',
     )
+    .replace(/\b\d+(?:\.\d+)?\s*\/\s*\d+(?:\.\d+)?\s*個月/g, '•• / • 個月')
+    .replace(/(?:約\s*)?\d+(?:\.\d+)?\s*年/g, '約 •• 年')
+    .replace(/\b\d+(?:\.\d+)?\s*個月/g, '•• 個月')
+    .replace(/\b\d+(?:\.\d+)?x\b/gi, '••x')
     .replace(/\b\d+(?:\.\d+)?%/g, '••%');
 }

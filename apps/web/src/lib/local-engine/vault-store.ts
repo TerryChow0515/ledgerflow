@@ -197,6 +197,17 @@ export interface StoredReceiptRecord {
 export const SYSTEM_UNCAT_NAME = '待分類';
 export const SYSTEM_EQUITY_NAME = '開帳及校準';
 export const SYSTEM_REVENUE_NAME = '薪金收入';
+export const DEFAULT_REVENUE_CATEGORIES: ReadonlyArray<{
+  name: string;
+  icon: string;
+  sortOrder: number;
+}> = [
+  { name: SYSTEM_REVENUE_NAME, icon: '💰', sortOrder: 10 },
+  { name: '獎金／花紅', icon: '🎁', sortOrder: 20 },
+  { name: '股息／利息', icon: '📈', sortOrder: 30 },
+  { name: '兼職／副業', icon: '💼', sortOrder: 40 },
+  { name: '其他收入', icon: '🏷️', sortOrder: 50 },
+];
 export const DEFAULT_PAYDAY = 7;
 
 const IDB_NAME = 'ledgerflow-vault-v3';
@@ -532,7 +543,9 @@ export function createStarterVault(now = new Date()): LedgerVaultData {
   const catOther = mkAcc('其他支出', 'expense', 'general', '📌', 70);
   const catUncat = mkAcc(SYSTEM_UNCAT_NAME, 'expense', 'general', '❓', 999);
 
-  const revSalary = mkAcc(SYSTEM_REVENUE_NAME, 'revenue', 'general', '💰', 10);
+  const revAccounts = DEFAULT_REVENUE_CATEGORIES.map((r) =>
+    mkAcc(r.name, 'revenue', 'general', r.icon, r.sortOrder),
+  );
   const eqOpening = mkAcc(SYSTEM_EQUITY_NAME, 'equity', 'adjustment', '⚖️', 10);
 
   const accounts: AccountDto[] = [
@@ -549,7 +562,7 @@ export function createStarterVault(now = new Date()): LedgerVaultData {
     catHealth,
     catOther,
     catUncat,
-    revSalary,
+    ...revAccounts,
     eqOpening,
   ];
 
@@ -810,6 +823,36 @@ export function isEntryEffectiveForBalance(
   return true;
 }
 
+function ensureDefaultRevenueAccounts(vault: LedgerVaultData): boolean {
+  const existingNames = new Set(
+    vault.accounts
+      .filter((a) => a.kind === 'revenue')
+      .map((a) => a.name.trim().toLowerCase()),
+  );
+  let changed = false;
+  const nowIso = new Date().toISOString();
+  for (const spec of DEFAULT_REVENUE_CATEGORIES) {
+    if (existingNames.has(spec.name.toLowerCase())) continue;
+    vault.accounts.push({
+      id: nextUuid(),
+      name: spec.name,
+      kind: 'revenue',
+      subType: 'general',
+      currency: 'HKD',
+      icon: spec.icon,
+      sortOrder: spec.sortOrder,
+      balanceCents: 0,
+      isActive: true,
+      statementDay: null,
+      paymentDueDay: null,
+      createdAt: nowIso,
+    });
+    existingNames.add(spec.name.toLowerCase());
+    changed = true;
+  }
+  return changed;
+}
+
 export async function loadVault(): Promise<LedgerVaultData> {
   const ledgerId = getActiveLedgerId();
   if (cachedVault && cachedVaultLedgerId === ledgerId) return cachedVault;
@@ -819,6 +862,7 @@ export async function loadVault(): Promise<LedgerVaultData> {
     if (!stored.warranties || typeof stored.warranties !== 'object') stored.warranties = {};
     if (!Array.isArray(stored.tripBudgets)) stored.tripBudgets = [];
     stored.learningMemory = normalizeLearningMemory(stored.learningMemory);
+    ensureDefaultRevenueAccounts(stored);
     recomputeAllAccountBalances(stored);
     if (getActiveLedgerId() === ledgerId) {
       cachedVault = stored;

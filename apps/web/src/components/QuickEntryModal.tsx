@@ -176,6 +176,7 @@ export function QuickEntryModal({
   const [accountId, setAccountId] = useState('');
   const [counterAccountId, setCounterAccountId] = useState('');
   const [expenseAccountId, setExpenseAccountId] = useState('');
+  const [revenueAccountId, setRevenueAccountId] = useState('');
   const [includeInBudget, setIncludeInBudget] = useState(true);
   const [continuousMode, setContinuousMode] = useState(false);
 
@@ -303,6 +304,7 @@ export function QuickEntryModal({
     setInlineApiKey('');
     manualAccountOverrideRef.current = Boolean(initialDraft?.accountId);
     manualCategoryOverrideRef.current = Boolean(initialDraft?.expenseAccountId);
+    setRevenueAccountId(revenueAccounts[0]?.id ?? '');
     void loadVault().then(setVaultSnapshot).catch(() => null);
 
     if (initialDraft) {
@@ -1595,7 +1597,8 @@ export function QuickEntryModal({
         !useSplits && (txKind === 'expense' || txKind === 'refund')
           ? expenseAccountId
           : undefined,
-      revenueAccountId: txKind === 'income' ? revenueAccounts[0]?.id : undefined,
+      revenueAccountId:
+        txKind === 'income' ? (revenueAccountId || revenueAccounts[0]?.id) : undefined,
       note: note.trim() ? note.trim() : null,
       isRecurring: false,
       excludeFromBudget: txKind === 'expense' || txKind === 'refund' ? !includeInBudget : false,
@@ -1889,6 +1892,34 @@ export function QuickEntryModal({
               </div>
             )}
           </div>
+
+          {/* 收入分類快選（v8.6：支援薪金、獎金、股息、兼職、其他收入） */}
+          {txKind === 'income' && revenueAccounts.length > 0 && (
+            <div className="space-y-1">
+              <p className="px-0.5 text-[10px] font-semibold text-[#8E8E93]">收入分類</p>
+              <div className="flex flex-wrap gap-1.5">
+                {revenueAccounts.map((rev) => {
+                  const selectedId = revenueAccountId || revenueAccounts[0]?.id;
+                  const active = selectedId === rev.id;
+                  return (
+                    <button
+                      key={rev.id}
+                      type="button"
+                      onClick={() => setRevenueAccountId(rev.id)}
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-semibold transition active:scale-95 ${
+                        active
+                          ? 'bg-[#34C759]/16 text-[#248A3D] ring-1.5 ring-[#34C759] dark:bg-[#30D158]/24 dark:text-[#30D158] dark:ring-[#30D158]'
+                          : 'bg-white text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:bg-[#2C2C2E] dark:text-[#EBEBF5]'
+                      }`}
+                    >
+                      <span>{rev.icon || '💰'}</span>
+                      <span>{rev.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* 5 欄分類圖示網格 或 內嵌多分類拆帳編輯器（支出 / AA 退款） */}
           {(txKind === 'expense' || txKind === 'refund') &&

@@ -135,7 +135,7 @@ export function EmergencyFireCard({ hideAmounts, refreshNonce = 0 }: EmergencyFi
           <div className="h-2 w-full overflow-hidden rounded-full bg-[#F2F2F7] dark:bg-[#2C2C2E]">
             <div
               className={`h-full rounded-full transition-all ${levelMeta.bar}`}
-              style={{ width: `${emergencyBarPct}%` }}
+              style={{ width: hideAmounts ? '0%' : `${emergencyBarPct}%` }}
             />
           </div>
           <div className="flex items-center justify-between text-[10px] tabular-nums text-[#8E8E93]">
@@ -164,7 +164,11 @@ export function EmergencyFireCard({ hideAmounts, refreshNonce = 0 }: EmergencyFi
           <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#F2F2F7] dark:bg-[#2C2C2E]">
             <div
               className="h-full rounded-full bg-[#5856D6] transition-all dark:bg-[#5E5CE6]"
-              style={{ width: `${Math.max(metrics.fireProgressPct > 0 ? 2 : 0, metrics.fireProgressPct)}%` }}
+              style={{
+                width: hideAmounts
+                  ? '0%'
+                  : `${Math.max(metrics.fireProgressPct > 0 ? 2 : 0, metrics.fireProgressPct)}%`,
+              }}
             />
           </div>
 
@@ -178,7 +182,9 @@ export function EmergencyFireCard({ hideAmounts, refreshNonce = 0 }: EmergencyFi
               {metrics.estimatedYearsToFire === 0
                 ? '已達標'
                 : metrics.estimatedYearsToFire !== null
-                  ? `按月均儲蓄 + 5% 年回報估算：約 ${metrics.estimatedYearsToFire} 年`
+                  ? hideAmounts
+                    ? '已隱藏預計達標年數'
+                    : `按月均儲蓄 + 5% 年回報估算：約 ${metrics.estimatedYearsToFire} 年`
                   : '累積收支紀錄後即可估算年數'}
             </span>
           </div>

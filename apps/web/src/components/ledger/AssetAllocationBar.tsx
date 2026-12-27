@@ -96,32 +96,39 @@ export function AssetAllocationBar({
         {debtRatioPct !== null && (
           <span
             className={`font-semibold tabular-nums ${
-              debtRatioPct >= 30
+              !hideAmounts && debtRatioPct >= 30
                 ? 'text-[#FF3B30] dark:text-[#FF453A]'
                 : 'text-[#8E8E93]'
             }`}
           >
-            負債資產比 {debtRatioPct}%
+            負債資產比 {hideAmounts ? '••%' : `${debtRatioPct}%`}
           </span>
         )}
       </div>
 
       <div className="flex h-2 w-full overflow-hidden rounded-full bg-[#767680]/15 dark:bg-[#767680]/30">
-        {slices.map((s) => (
-          <div
-            key={s.key}
-            className={`${s.colorClass} h-full transition-all duration-300`}
-            style={{ width: `${s.pct}%` }}
-            title={`${s.label} ${s.pct}% (${displayHkd(s.amountCents, hideAmounts)})`}
-          />
-        ))}
+        {hideAmounts ? (
+          <div className="h-full w-full bg-[#767680]/25 dark:bg-[#767680]/40" />
+        ) : (
+          slices.map((s) => (
+            <div
+              key={s.key}
+              className={`${s.colorClass} h-full transition-all duration-300`}
+              style={{ width: `${s.pct}%` }}
+              title={`${s.label} ${s.pct}% (${displayHkd(s.amountCents, false)})`}
+            />
+          ))
+        )}
       </div>
 
       <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] tabular-nums text-[#6E6E73] dark:text-[#AEAEB2]">
         {slices.map((s) => (
           <span key={s.key} className="inline-flex items-center gap-1">
             <span className={`h-2 w-2 rounded-full ${s.dotClass}`} />
-            {s.label} <strong className="font-semibold text-[#1D1D1F] dark:text-white">{s.pct}%</strong>
+            {s.label}{' '}
+            <strong className="font-semibold text-[#1D1D1F] dark:text-white">
+              {hideAmounts ? '••%' : `${s.pct}%`}
+            </strong>
           </span>
         ))}
       </div>

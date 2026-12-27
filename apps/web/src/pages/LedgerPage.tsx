@@ -683,7 +683,13 @@ export function LedgerPage({
             <p className="text-[11px] font-medium text-[#8E8E93]">
               {(ledger.nonLiquidAssetsCents ?? 0) > 0 ? '總資產淨值' : '淨流動資產'}
             </p>
-            <p className="mt-0.5 text-[20px] font-bold leading-tight tracking-[-0.02em] tabular-nums text-[#1D1D1F] dark:text-white">
+            <p
+              className={`mt-0.5 text-[20px] font-bold leading-tight tracking-[-0.02em] tabular-nums ${
+                ledger.netWorthCents < 0
+                  ? 'text-[#FF3B30] dark:text-[#FF453A]'
+                  : 'text-[#1D1D1F] dark:text-white'
+              }`}
+            >
               {displayHkd(ledger.netWorthCents, hideAmounts)}
             </p>
           </div>
@@ -727,7 +733,13 @@ export function LedgerPage({
               <p className="text-[13px] font-semibold text-[#6E6E73] dark:text-[#98989D]">
                 {(ledger.nonLiquidAssetsCents ?? 0) > 0 ? '總資產淨值' : '淨流動資產'}
               </p>
-              <p className="mt-1 text-[30px] font-bold leading-tight tracking-[-0.03em] tabular-nums text-[#1D1D1F] dark:text-white">
+              <p
+                className={`mt-1 text-[30px] font-bold leading-tight tracking-[-0.03em] tabular-nums ${
+                  ledger.netWorthCents < 0
+                    ? 'text-[#FF3B30] dark:text-[#FF453A]'
+                    : 'text-[#1D1D1F] dark:text-white'
+                }`}
+              >
                 {displayHkd(ledger.netWorthCents, hideAmounts)}
               </p>
             </div>
@@ -742,7 +754,13 @@ export function LedgerPage({
                   <Wallet className="h-3 w-3 text-[#34C759] dark:text-[#30D158]" />
                   流動資產
                 </div>
-                <p className="mt-0.5 text-[14px] font-semibold tabular-nums text-[#1D1D1F] dark:text-white">
+                <p
+                  className={`mt-0.5 text-[14px] font-semibold tabular-nums ${
+                    ledger.liquidAssetsCents < 0
+                      ? 'text-[#FF3B30] dark:text-[#FF453A]'
+                      : 'text-[#1D1D1F] dark:text-white'
+                  }`}
+                >
                   {displayHkd(ledger.liquidAssetsCents, hideAmounts, { hideZeroCents: (ledger.nonLiquidAssetsCents ?? 0) > 0 })}
                 </p>
               </div>

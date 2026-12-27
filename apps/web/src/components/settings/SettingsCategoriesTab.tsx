@@ -50,6 +50,7 @@ export function SettingsCategoriesTab({
   const [editCatBudget, setEditCatBudget] = useState('0.00');
   const [editCatEssential, setEditCatEssential] = useState(false);
 
+  const [pendingDeleteConfirm, setPendingDeleteConfirm] = useState<AccountDto | null>(null);
   const [deleteResolution, setDeleteResolution] = useState<{
     category: AccountDto;
     usageCount: number;
@@ -389,7 +390,7 @@ export function SettingsCategoriesTab({
                       <button
                         type="button"
                         disabled={saving}
-                        onClick={() => void handleSafeDeleteCategory(cat)}
+                        onClick={() => setPendingDeleteConfirm(cat)}
                         aria-label={`刪除 ${cat.name}`}
                         className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg border border-black/[0.08] p-2 text-[#8E8E93] hover:border-[#FF3B30]/30 hover:bg-[#FF3B30]/10 hover:text-[#FF3B30] dark:border-white/[0.1] dark:hover:bg-[#FF453A]/15 dark:hover:text-[#FF453A]"
                       >
@@ -478,6 +479,63 @@ export function SettingsCategoriesTab({
       </section>
 
       {/* 安全刪除分類解決方案彈窗 */}
+      {/* v8.6: 刪除分類前二次確認彈窗（對齊帳本刪除體驗） */}
+      <ModalSheet
+        open={Boolean(pendingDeleteConfirm)}
+        onClose={() => setPendingDeleteConfirm(null)}
+        ariaLabel="確認刪除分類"
+        panelClassName="space-y-4 p-5"
+      >
+        {pendingDeleteConfirm && (
+          <>
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-5 w-5 shrink-0 text-[#FF3B30] dark:text-[#FF453A]" />
+                <div>
+                  <h4 className="text-base font-bold text-[#1D1D1F] dark:text-white">
+                    確定要刪除分類「{pendingDeleteConfirm.icon ? `${pendingDeleteConfirm.icon} ` : ''}
+                    {pendingDeleteConfirm.name}」？
+                  </h4>
+                  <p className="mt-0.5 text-xs text-[#6E6E73] dark:text-[#98989D]">
+                    若此分類尚無交易會永久移除；若已有歷史交易，下一步可選擇停用或安全轉移至其他分類。
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingDeleteConfirm(null)}
+                aria-label="關閉確認視窗"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#767680]/14 text-[#6E6E73] dark:bg-[#767680]/28 dark:text-[#AEAEB2]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setPendingDeleteConfirm(null)}
+                className="rounded-xl bg-[#767680]/14 px-4 py-2 text-xs font-semibold text-[#1D1D1F] transition active:opacity-75 dark:bg-[#2C2C2E] dark:text-white"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => {
+                  const target = pendingDeleteConfirm;
+                  setPendingDeleteConfirm(null);
+                  void handleSafeDeleteCategory(target);
+                }}
+                className="rounded-xl bg-[#FF3B30] px-4 py-2 text-xs font-semibold text-white transition active:opacity-80 disabled:opacity-50 dark:bg-[#FF453A]"
+              >
+                {saving ? '處理中...' : '確認刪除'}
+              </button>
+            </div>
+          </>
+        )}
+      </ModalSheet>
+
       <ModalSheet
         open={Boolean(deleteResolution)}
         onClose={() => setDeleteResolution(null)}

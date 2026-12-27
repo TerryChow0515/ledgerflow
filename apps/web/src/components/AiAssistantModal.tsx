@@ -23,6 +23,7 @@ import { api } from '../lib/api';
 import { buildAiAssistantContextObject, readByokAiSettingsSync } from '../lib/byok-ai';
 import { displayHkd, maskAmountsInText } from '../lib/privacy';
 import { ModalSheet } from './ModalSheet';
+import { SafeMarkdownText } from './SafeMarkdownText';
 
 export interface AiAssistantModalProps {
   open: boolean;
@@ -419,9 +420,7 @@ export function AiAssistantModal({
                       週期 {resp.referencedCycleLabel}
                     </span>
                   )}
-                  <p className="whitespace-pre-wrap">
-                    {maskAmountsInText(turn.content, hideAmounts)}
-                  </p>
+                  <SafeMarkdownText text={turn.content} hideAmounts={hideAmounts} />
                 </div>
 
                 {drafts.length > 0 && (

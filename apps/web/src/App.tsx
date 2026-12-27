@@ -343,12 +343,130 @@ export function App() {
     toggleHideAmounts();
   }, [toggleHideAmounts]);
 
-  // 切換分頁時立即捲回頂部，避免從長頁面切回總覽時停在底部空白
+  // v8.6: 瀏覽器／手機返回鍵逐頁關閉彈窗與回退分頁（避免誤直接離開 PWA）
+  const tabHistoryRef = useRef<TabKey[]>(['dashboard']);
+  const suppressHistoryPushRef = useRef(false);
+  const lastPushedTabRef = useRef<TabKey>('dashboard');
+  const modalPushedRef = useRef(false);
+  const anyBackModalOpen =
+    quickModalOpen ||
+    voiceModalOpen ||
+    aiAssistantOpen ||
+    csvImportOpen ||
+    pdfImportOpen ||
+    gmailImportOpen ||
+    onboardingOpen ||
+    Boolean(editTarget) ||
+    Boolean(reconcileTarget) ||
+    fabQuickMenuOpen;
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (anyBackModalOpen && !modalPushedRef.current) {
+      modalPushedRef.current = true;
+      window.history.pushState({ lfNav: true, modal: true }, '', window.location.href);
+    } else if (!anyBackModalOpen) {
+      modalPushedRef.current = false;
+    }
+  }, [anyBackModalOpen]);
+
+  // 切換分頁時立即捲回頂部，並記錄歷史堆疊供返回鍵逐頁回退
   useEffect(() => {
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+      if (lastPushedTabRef.current !== activeTab) {
+        if (suppressHistoryPushRef.current) {
+          suppressHistoryPushRef.current = false;
+        } else {
+          tabHistoryRef.current.push(activeTab);
+          if (tabHistoryRef.current.length > 20) {
+            tabHistoryRef.current = tabHistoryRef.current.slice(-20);
+          }
+          window.history.pushState({ lfNav: true, tab: activeTab }, '', window.location.href);
+        }
+        lastPushedTabRef.current = activeTab;
+      }
     }
   }, [activeTab]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePopState = () => {
+      if (fabQuickMenuOpen) {
+        modalPushedRef.current = false;
+        setFabQuickMenuOpen(false);
+        return;
+      }
+      if (editTarget) {
+        modalPushedRef.current = false;
+        setEditTarget(null);
+        return;
+      }
+      if (reconcileTarget) {
+        modalPushedRef.current = false;
+        setReconcileTarget(null);
+        return;
+      }
+      if (quickModalOpen) {
+        modalPushedRef.current = false;
+        setQuickModalOpen(false);
+        return;
+      }
+      if (voiceModalOpen) {
+        modalPushedRef.current = false;
+        setVoiceModalOpen(false);
+        return;
+      }
+      if (aiAssistantOpen) {
+        modalPushedRef.current = false;
+        setAiAssistantOpen(false);
+        return;
+      }
+      if (csvImportOpen) {
+        modalPushedRef.current = false;
+        setCsvImportOpen(false);
+        return;
+      }
+      if (pdfImportOpen) {
+        modalPushedRef.current = false;
+        setPdfImportOpen(false);
+        return;
+      }
+      if (gmailImportOpen) {
+        modalPushedRef.current = false;
+        setGmailImportOpen(false);
+        return;
+      }
+      if (onboardingOpen) {
+        modalPushedRef.current = false;
+        setOnboardingOpen(false);
+        return;
+      }
+      if (activeTab !== 'dashboard') {
+        const hist = tabHistoryRef.current;
+        if (hist.length > 0 && hist[hist.length - 1] === activeTab) {
+          hist.pop();
+        }
+        const prevTab = hist.length > 0 ? hist[hist.length - 1]! : 'dashboard';
+        suppressHistoryPushRef.current = true;
+        setActiveTab(prevTab);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [
+    activeTab,
+    aiAssistantOpen,
+    csvImportOpen,
+    editTarget,
+    fabQuickMenuOpen,
+    gmailImportOpen,
+    onboardingOpen,
+    pdfImportOpen,
+    quickModalOpen,
+    reconcileTarget,
+    voiceModalOpen,
+  ]);
 
   const loadSettings = useCallback(async () => {
     setSettingsLoading(true);
@@ -1545,6 +1663,12 @@ export function App() {
           </div>
         </div>
       )}
+
+      {/* v8.6: 底部漸層襯底，防止深色模式捲動文字從懸浮膠囊下方縫隙微露 */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-20 h-20 bg-gradient-to-t from-[#F2F2F7] via-[#F2F2F7]/90 to-transparent dark:from-[#000000] dark:via-[#000000]/92 dark:to-transparent"
+      />
 
       {/* v7.0 + v7.7 單層懸浮毛玻璃導覽島（點擊記帳，長按彈出語音／掃單／PDF／AI 快捷選單） */}
       <nav

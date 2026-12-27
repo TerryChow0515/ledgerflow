@@ -400,7 +400,13 @@ export function DashboardPage({
         >
           <div>
             <p className="text-[11px] font-medium text-[#8E8E93]">流動資產</p>
-            <p className="mt-0.5 text-[14px] font-semibold tabular-nums text-[#1D1D1F] dark:text-white">
+            <p
+              className={`mt-0.5 text-[14px] font-semibold tabular-nums ${
+                safeToSpend.liquidAssetsCents < 0
+                  ? 'text-[#FF3B30] dark:text-[#FF453A]'
+                  : 'text-[#1D1D1F] dark:text-white'
+              }`}
+            >
               {displayHkd(safeToSpend.liquidAssetsCents, hideAmounts, {
                 hideZeroCents: (safeToSpend.nonLiquidAssetsCents ?? 0) > 0,
               })}
@@ -440,7 +446,7 @@ export function DashboardPage({
               <span
                 className={`rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums ${pacingStyle.pillClass}`}
               >
-                {pacingStyle.text} · {pacing.pacingIndex.toFixed(2)}x
+                {pacingStyle.text} · {hideAmounts ? '••x' : `${pacing.pacingIndex.toFixed(2)}x`}
               </span>
             </div>
             <span className="text-[11px] font-medium tabular-nums text-[#6E6E73] dark:text-[#98989D]">
@@ -460,7 +466,7 @@ export function DashboardPage({
           <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-[#767680]/15 dark:bg-[#767680]/30">
             <div
               className={`h-full rounded-full transition-all duration-300 ${pacingStyle.barColor}`}
-              style={{ width: `${spendPercent}%` }}
+              style={{ width: hideAmounts ? '0%' : `${spendPercent}%` }}
             />
             <div
               className="absolute top-0 h-full w-0.5 bg-[#1D1D1F]/70 dark:bg-white/85"
@@ -496,7 +502,13 @@ export function DashboardPage({
           <div className="mt-3 space-y-2 rounded-2xl bg-[#F2F2F7]/90 p-3.5 text-[12px] animate-fade-in dark:bg-black/40">
             <div className="flex justify-between">
               <span className="text-[#6E6E73] dark:text-[#98989D]">流動資產總額</span>
-              <span className="font-semibold tabular-nums text-[#34C759] dark:text-[#30D158]">
+              <span
+                className={`font-semibold tabular-nums ${
+                  safeToSpend.liquidAssetsCents < 0
+                    ? 'text-[#FF3B30] dark:text-[#FF453A]'
+                    : 'text-[#34C759] dark:text-[#30D158]'
+                }`}
+              >
                 {displayHkd(safeToSpend.liquidAssetsCents, hideAmounts)}
               </span>
             </div>
@@ -534,7 +546,7 @@ export function DashboardPage({
               <span>帳期 {summary.cycleLabel}</span>
               <span className="tabular-nums">
                 第 {pacing.elapsedDays} / {pacing.totalDaysInMonth} 天（時間 {timePercent}% · 支出{' '}
-                {spendPercent}%）
+                {hideAmounts ? '••%' : `${spendPercent}%`}）
               </span>
             </div>
           </div>
@@ -924,7 +936,7 @@ export function DashboardPage({
                     : 'text-[#1D1D1F] dark:text-white'
                 }`}
               >
-                已用 {spendPercent}%
+                已用 {hideAmounts ? '••%' : `${spendPercent}%`}
               </p>
               <p className="mt-1 truncate text-[11px] text-[#8E8E93]">
                 {visibleEnvelopes.length === 0
@@ -943,7 +955,9 @@ export function DashboardPage({
                       ? 'bg-[#FF9500] dark:bg-[#FF9F0A]'
                       : 'bg-[#007AFF] dark:bg-[#0A84FF]'
                 }`}
-                style={{ width: `${Math.min(100, Math.max(0, spendPercent))}%` }}
+                style={{
+                  width: hideAmounts ? '0%' : `${Math.min(100, Math.max(0, spendPercent))}%`,
+                }}
               />
             </div>
           </button>
@@ -979,14 +993,20 @@ export function DashboardPage({
               </p>
               <p className="mt-1 truncate text-[11px] text-[#8E8E93]">
                 {activeFunds.length > 0
-                  ? `${activeFunds.length} 個目標${fundsOverallPct !== null ? ` · ${fundsOverallPct}%` : ''}`
+                  ? `${activeFunds.length} 個目標${
+                      fundsOverallPct !== null
+                        ? ` · ${hideAmounts ? '••%' : `${fundsOverallPct}%`}`
+                        : ''
+                    }`
                   : '預留交稅／旅行'}
               </p>
             </div>
             <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#767680]/15 dark:bg-[#767680]/30">
               <div
                 className="h-full rounded-full bg-[#34C759] transition-all duration-300 dark:bg-[#30D158]"
-                style={{ width: `${Math.min(100, Math.max(0, fundsOverallPct ?? 0))}%` }}
+                style={{
+                  width: hideAmounts ? '0%' : `${Math.min(100, Math.max(0, fundsOverallPct ?? 0))}%`,
+                }}
               />
             </div>
           </button>

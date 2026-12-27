@@ -123,7 +123,9 @@ export function computeUpcomingBillGuard(
   items.sort((a, b) => a.daysUntilDue - b.daysUntilDue || b.amountCents - a.amountCents);
   const upcomingTotalCents = items.reduce((sum, it) => sum + it.amountCents, 0);
   const surplusAfterBillsCents = liquidBalanceCents - upcomingTotalCents;
-  const shortfallCents = Math.max(0, -surplusAfterBillsCents);
+  // v9.3: 未來 14 日內無任何待扣帳單時，唔應該因為活期負數而誤報「尚差」
+  const shortfallCents =
+    upcomingTotalCents === 0 ? 0 : Math.max(0, -surplusAfterBillsCents);
 
   return {
     horizonDays,

@@ -8,8 +8,9 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { formatForeignAmount, formatHkd, type AccountDto } from '@ledgerflow/shared';
+import { formatForeignAmount, type AccountDto } from '@ledgerflow/shared';
 import { formatFriendlyErrorMessage } from '../lib/error-i18n';
+import { displayHkd, usePrivacyMode } from '../lib/privacy';
 import {
   parseHkBankSmsBatch,
   type ParsedHkSmsTransaction,
@@ -63,6 +64,7 @@ export function SmsImportModal({
   expenseAccounts,
   onImported,
 }: SmsImportModalProps) {
+  const [hideAmounts] = usePrivacyMode();
   const [rawText, setRawText] = useState('');
   const [rows, setRows] = useState<ParsedHkSmsTransaction[]>([]);
   const [skippedOtpCount, setSkippedOtpCount] = useState(0);
@@ -305,11 +307,11 @@ export function SmsImportModal({
                     </label>
                     <div className="text-right tabular-nums">
                       <span className="text-[13px] font-bold text-[#1D1D1F] dark:text-white">
-                        {formatHkd(row.amountCents)}
+                        {displayHkd(row.amountCents, hideAmounts)}
                       </span>
                       {row.originalCurrency !== 'HKD' && (
                         <p className="text-[10px] text-[#8E8E93]">
-                          原幣 {formatForeignAmount(row.originalAmountCents, row.originalCurrency)}
+                          原幣 {hideAmounts ? '••••' : formatForeignAmount(row.originalAmountCents, row.originalCurrency)}
                         </p>
                       )}
                     </div>

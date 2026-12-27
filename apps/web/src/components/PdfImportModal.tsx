@@ -12,11 +12,11 @@ import {
   X,
 } from 'lucide-react';
 import {
-  formatHkd,
   getHkDateKey,
   normalizeMerchantName,
   type AccountDto,
 } from '@ledgerflow/shared';
+import { displayHkd, usePrivacyMode } from '../lib/privacy';
 import { api } from '../lib/api';
 import { parseBankStatementWithByokAi, readByokAiSettingsSync } from '../lib/byok-ai';
 import { findFpsPassThroughMatches } from '../lib/fps-passthrough';
@@ -101,6 +101,7 @@ export function PdfImportModal({
   onInitialFilesConsumed,
 }: PdfImportModalProps) {
   const [createdAccounts, setCreatedAccounts] = useState<AccountDto[]>([]);
+  const [hideAmounts] = usePrivacyMode();
   const effectiveAssetAccounts = useMemo(() => {
     const map = new Map<string, AccountDto>();
     for (const a of assetAccounts) map.set(a.id, a);
@@ -1475,7 +1476,7 @@ export function PdfImportModal({
                     ? '，且'
                     : ''}
                   {selectedTotalExpenseCents >= 20_000_000
-                    ? `總支出高達 ${formatHkd(selectedTotalExpenseCents)}`
+                    ? `總支出高達 ${displayHkd(selectedTotalExpenseCents, hideAmounts)}`
                     : ''}
                   ，請核對是否誤讀結餘或大額轉帳後再匯入。
                 </span>
@@ -1692,7 +1693,7 @@ export function PdfImportModal({
               <span className="text-[12px] font-bold tabular-nums text-[#1D1D1F] dark:text-white">
                 已選 {selectedRows.length} 筆
                 {selectedTransferCount > 0 ? `（含 ${selectedTransferCount} 轉帳）` : ''} · 支出{' '}
-                {formatHkd(selectedTotalExpenseCents)}
+                {displayHkd(selectedTotalExpenseCents, hideAmounts)}
               </span>
             </div>
 
@@ -1751,7 +1752,7 @@ export function PdfImportModal({
                             ? '⇄ +'
                             : '⇄ -'
                           : '+'}
-                      {formatHkd(row.amountCents)}
+                      {displayHkd(row.amountCents, hideAmounts)}
                     </span>
                   </div>
 

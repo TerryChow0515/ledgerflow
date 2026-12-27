@@ -9,13 +9,13 @@ import {
 } from 'lucide-react';
 import {
   formatHkDateTime,
-  formatHkd,
   type AccountDto,
   type CsvColumnMappingDto,
   type CsvImportPreviewResponseDto,
   type CsvImportPreviewRowDto,
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
+import { displayHkd, usePrivacyMode } from '../lib/privacy';
 import {
   inspectCsvColumns,
   saveCsvLayoutFingerprint,
@@ -59,6 +59,7 @@ export function CsvImportModal({
   onInitialFileConsumed,
 }: CsvImportModalProps) {
   const [createdAccounts, setCreatedAccounts] = useState<AccountDto[]>([]);
+  const [hideAmounts] = usePrivacyMode();
   const paymentAccounts = useMemo(() => {
     const map = new Map<string, AccountDto>();
     for (const a of [...assetAccounts, ...liabilityAccounts]) map.set(a.id, a);
@@ -771,7 +772,7 @@ export function CsvImportModal({
                             : row.txKind === 'expense'
                               ? '-'
                               : '+'}
-                          {formatHkd(row.amountCents)}
+                          {displayHkd(row.amountCents, hideAmounts)}
                         </span>
                       </div>
 

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Check, Mail, RefreshCw, ShieldCheck, Upload, X } from 'lucide-react';
-import { formatHkd, type AccountDto } from '@ledgerflow/shared';
+import type { AccountDto } from '@ledgerflow/shared';
 import { api } from '../lib/api';
+import { displayHkd, usePrivacyMode } from '../lib/privacy';
 import { scanGmailBankAlerts, type ParsedGmailAlertRow } from '../lib/gmail-alerts';
 import { loadVault } from '../lib/local-engine/vault-store';
 import { parseOfflineEmailReceipts } from '../lib/offline-email-import';
@@ -36,6 +37,7 @@ export function GmailImportModal({
   );
 
   const [mode, setMode] = useState<'offline' | 'oauth'>('offline');
+  const [hideAmounts] = usePrivacyMode();
   const [offlineText, setOfflineText] = useState('');
   const [revenueAccounts, setRevenueAccounts] = useState<AccountDto[]>([]);
   const emlInputRef = useRef<HTMLInputElement | null>(null);
@@ -458,7 +460,7 @@ export function GmailImportModal({
                       }`}
                     >
                       {row.txKind === 'expense' ? '-' : '+'}
-                      {formatHkd(row.amountCents)}
+                      {displayHkd(row.amountCents, hideAmounts)}
                     </span>
                   </div>
 

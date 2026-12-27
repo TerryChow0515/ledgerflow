@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { CheckCircle2, ChevronDown, ChevronUp, Scale, AlertTriangle } from 'lucide-react';
-import { formatHkd, parseHkdStringToCents } from '@ledgerflow/shared';
+import { parseHkdStringToCents } from '@ledgerflow/shared';
+import { displayHkd, maskAmountsInText, usePrivacyMode } from '../lib/privacy';
 import {
   computeStatementReconciliation,
   type ReconcileCheckRow,
@@ -24,6 +25,7 @@ function tryParseSignedHkdCents(raw: string): number | null {
 }
 
 export function StatementReconcileBar({ isCreditCard, rows }: StatementReconcileBarProps) {
+  const [hideAmounts] = usePrivacyMode();
   const [expanded, setExpanded] = useState(false);
   const [openingText, setOpeningText] = useState('');
   const [closingText, setClosingText] = useState('');
@@ -59,7 +61,11 @@ export function StatementReconcileBar({ isCreditCard, rows }: StatementReconcile
                   : 'bg-[#FF9500]/16 text-[#C93400] dark:bg-[#FF9F0A]/22 dark:text-[#FF9F0A]'
               }`}
             >
-              {result.isBalanced ? '✓ 差額 HK$0.00' : `差額 ${formatHkd(result.diffCents)}`}
+              {result.isBalanced
+                ? hideAmounts
+                  ? '✓ 已對平'
+                  : '✓ 差額 HK$0.00'
+                : `差額 ${displayHkd(result.diffCents, hideAmounts)}`}
             </span>
           )}
         </span>
@@ -132,10 +138,16 @@ export function StatementReconcileBar({ isCreditCard, rows }: StatementReconcile
                   <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                 )}
                 {result.isBalanced
-                  ? '✓ 月結單完全對平 · 差額 HK$0.00'
-                  : `驗算差額 ${formatHkd(result.diffCents)}（已勾選 ${formatHkd(result.selectedNetDeltaCents)} vs 應為 ${formatHkd(result.expectedNetDeltaCents)}）`}
+                  ? hideAmounts
+                    ? '✓ 月結單完全對平'
+                    : '✓ 月結單完全對平 · 差額 HK$0.00'
+                  : `驗算差額 ${displayHkd(result.diffCents, hideAmounts)}（已勾選 ${displayHkd(result.selectedNetDeltaCents, hideAmounts)} vs 應為 ${displayHkd(result.expectedNetDeltaCents, hideAmounts)}）`}
               </p>
-              {result.hint && <p className="mt-0.5 text-[10.5px] opacity-90">{result.hint}</p>}
+              {result.hint && (
+                <p className="mt-0.5 text-[10.5px] opacity-90">
+                  {maskAmountsInText(result.hint, hideAmounts)}
+                </p>
+              )}
             </div>
           )}
         </div>

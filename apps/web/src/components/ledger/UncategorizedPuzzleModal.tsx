@@ -13,10 +13,10 @@ import {
 } from 'lucide-react';
 import {
   formatHkDateTime,
-  formatHkd,
   type AccountDto,
 } from '@ledgerflow/shared';
 import { api } from '../../lib/api';
+import { displayHkd, usePrivacyMode } from '../../lib/privacy';
 import { compressReceiptImage } from '../../lib/image';
 import { loadVault, type LedgerVaultData } from '../../lib/local-engine/vault-store';
 import { parseHkReceiptOrScreenshotOcrText } from '../../lib/local-ocr';
@@ -45,6 +45,7 @@ export function UncategorizedPuzzleModal({
   onClose,
   onResolved,
 }: UncategorizedPuzzleModalProps) {
+  const [hideAmounts] = usePrivacyMode();
   const [tab, setTab] = useState<'puzzle' | 'clues'>('puzzle');
   const [vault, setVault] = useState<LedgerVaultData | null>(null);
   const [pieces, setPieces] = useState<PuzzlePiece[]>([]);
@@ -685,7 +686,7 @@ export function UncategorizedPuzzleModal({
                         <span className="text-[10.5px] text-[#8E8E93]">{prop.matchReason}</span>
                       </label>
                       <span className="shrink-0 text-[13px] font-bold tabular-nums text-[#1D1D1F] dark:text-white">
-                        -{formatHkd(prop.targetEntry.amountCents)}
+                        -{displayHkd(prop.targetEntry.amountCents, hideAmounts)}
                       </span>
                     </div>
 
@@ -729,7 +730,7 @@ export function UncategorizedPuzzleModal({
                           />
                           {prop.pieces.length > 1 && (
                             <span className="text-[11px] font-semibold tabular-nums text-[#6E6E73] dark:text-[#AEAEB2]">
-                              {formatHkd(piece.amountCents)}
+                              {displayHkd(piece.amountCents, hideAmounts)}
                             </span>
                           )}
                           <select
@@ -808,7 +809,7 @@ export function UncategorizedPuzzleModal({
                     </p>
                   </div>
                   <span className="shrink-0 text-[14px] font-bold tabular-nums text-[#1D1D1F] dark:text-white">
-                    -{formatHkd(item.entry.amountCents)}
+                    -{displayHkd(item.entry.amountCents, hideAmounts)}
                   </span>
                 </div>
 

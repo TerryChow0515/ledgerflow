@@ -14,10 +14,10 @@ import {
 } from 'lucide-react';
 import {
   centsToDecimalString,
-  formatHkd,
   parseHkdStringToCents,
   type AccountDto,
 } from '@ledgerflow/shared';
+import { displayHkd, usePrivacyMode } from '../lib/privacy';
 import {
   applyScreenshotAccountSetupBatch,
   mergeAccountScreenshotDrafts,
@@ -66,6 +66,7 @@ export function ScreenshotAccountSetupPanel({
   onApplied,
   onPendingDraftsChange,
 }: ScreenshotAccountSetupPanelProps) {
+  const [hideAmounts] = usePrivacyMode();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -623,7 +624,7 @@ export function ScreenshotAccountSetupPanel({
                       </div>
                       {liveAvailPreview !== null && (
                         <p className="text-right text-[10px] tabular-nums text-[#8E8E93]">
-                          預計可用信用額：{formatHkd(liveAvailPreview)}
+                          預計可用信用額：{displayHkd(liveAvailPreview, hideAmounts)}
                         </p>
                       )}
                     </div>

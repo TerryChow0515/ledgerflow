@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Check, CopyCheck, Paperclip, X } from 'lucide-react';
-import { formatHkd, formatHkDateTime, type JournalEntryDto } from '@ledgerflow/shared';
+import { formatHkDateTime, type JournalEntryDto } from '@ledgerflow/shared';
 import { api } from '../../lib/api';
+import { displayHkd, usePrivacyMode } from '../../lib/privacy';
 import { triggerHaptic } from '../../lib/native';
 import type { SamePaymentDuplicateGroup } from '../../lib/duplicate-entries';
 import { ModalSheet } from '../ModalSheet';
@@ -30,6 +31,7 @@ export function DuplicateMergeModal({
   onClose,
   onMerged,
 }: DuplicateMergeModalProps) {
+  const [hideAmounts] = usePrivacyMode();
   const [keepByGroupId, setKeepByGroupId] = useState<Record<string, string>>({});
   const [mergingId, setMergingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -162,7 +164,7 @@ export function DuplicateMergeModal({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[13px] font-bold text-[#1D1D1F] dark:text-white">
-                    {formatHkd(group.amountCents)} · {group.entries.length} 筆疑似重複
+                    {displayHkd(group.amountCents, hideAmounts)} · {group.entries.length} 筆疑似重複
                   </span>
                   <span className="text-[11px] text-[#8E8E93]">
                     相距 {group.gapHours} 小時

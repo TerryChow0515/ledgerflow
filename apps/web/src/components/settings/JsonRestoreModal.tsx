@@ -2,10 +2,10 @@ import { useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, FileJson, Upload, X } from 'lucide-react';
 import {
   formatHkDateTime,
-  formatHkd,
   type BackupRestorePreviewDto,
 } from '@ledgerflow/shared';
 import { api } from '../../lib/api';
+import { displayHkd, usePrivacyMode } from '../../lib/privacy';
 import { ModalSheet } from '../ModalSheet';
 
 interface JsonRestoreModalProps {
@@ -21,6 +21,7 @@ export function JsonRestoreModal({
   onRestored,
   onSuccessToast,
 }: JsonRestoreModalProps) {
+  const [hideAmounts] = usePrivacyMode();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [fileName, setFileName] = useState<string>('');
   const [parsedPayload, setParsedPayload] = useState<unknown>(null);
@@ -190,13 +191,13 @@ export function JsonRestoreModal({
                 <div className="flex justify-between">
                   <span>快照流動資產</span>
                   <span className="font-semibold tabular-nums text-[#34C759] dark:text-[#30D158]">
-                    {formatHkd(preview.totalLiquidAssetsCents)}
+                    {displayHkd(preview.totalLiquidAssetsCents, hideAmounts)}
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span>快照未還卡數</span>
                   <span className="font-semibold tabular-nums text-[#FF3B30] dark:text-[#FF453A]">
-                    {formatHkd(preview.totalCreditDebtCents)}
+                    {displayHkd(preview.totalCreditDebtCents, hideAmounts)}
                   </span>
                 </div>
               </div>

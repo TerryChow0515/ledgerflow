@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Mic, MicOff, Sparkles, Trash2, X } from 'lucide-react';
 import {
-  formatHkd,
   parseHkdStringToCents,
   type AccountDto,
   type ManualTransactionInput,
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
+import { displayHkd, usePrivacyMode } from '../lib/privacy';
 import { triggerHaptic } from '../lib/native';
 import { parseCantoneseVoiceBatch, type ParsedVoiceBatchItem } from '../lib/voice';
 import { ModalSheet } from './ModalSheet';
@@ -44,6 +44,7 @@ export function VoiceQuickEntryModal({
   expenseAccounts,
   revenueAccounts,
 }: VoiceQuickEntryModalProps) {
+  const [hideAmounts] = usePrivacyMode();
   const paymentAccounts = useMemo(
     () => [...assetAccounts, ...liabilityAccounts],
     [assetAccounts, liabilityAccounts],
@@ -303,7 +304,7 @@ export function VoiceQuickEntryModal({
                 已辨識 {drafts.length} 筆交易（可微調後一鍵入帳）
               </span>
               <span className="text-[12px] font-bold tabular-nums lf-accent-text">
-                合計 {formatHkd(drafts.reduce((s, d) => s + d.amountCents, 0))}
+                合計 {displayHkd(drafts.reduce((s, d) => s + d.amountCents, 0), hideAmounts)}
               </span>
             </div>
 

@@ -3,7 +3,6 @@ import { AlertTriangle, ArrowLeftRight, CheckCircle2, ShieldCheck, Sparkles, X, 
 import {
   formatForeignAmount,
   formatHkDateTime,
-  formatHkd,
   getHkDateKey,
   normalizeMerchantName,
   type AccountDto,
@@ -12,6 +11,7 @@ import {
   type ReceiptOcrDraftDto,
 } from '@ledgerflow/shared';
 import { findFpsPassThroughMatches } from '../lib/fps-passthrough';
+import { displayHkd, usePrivacyMode } from '../lib/privacy';
 
 interface ReceiptOcrPreviewProps {
   draft: ReceiptOcrDraftDto;
@@ -116,6 +116,7 @@ export function ReceiptOcrPreview({
   onOpenAiKeySetup,
   onDismiss,
 }: ReceiptOcrPreviewProps) {
+  const [hideAmounts] = usePrivacyMode();
   const existingFingerprints = useMemo(() => {
     const exact = new Set<string>();
     const dateAmount = new Set<string>();
@@ -289,7 +290,7 @@ export function ReceiptOcrPreview({
                   }`}
                 >
                   {row.txKind === 'expense' ? '-' : '+'}
-                  {formatHkd(row.amountCents)}
+                  {displayHkd(row.amountCents, hideAmounts)}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2 pl-6">
@@ -356,12 +357,13 @@ export function ReceiptOcrPreview({
           </div>
           <div className="shrink-0 text-right">
             <p className="text-[16px] font-bold tabular-nums text-[#1D1D1F] dark:text-white">
-              {formatHkd(draft.amountCents)}
+              {displayHkd(draft.amountCents, hideAmounts)}
             </p>
             {isForeign && (
               <p className="text-[10px] font-medium tabular-nums text-[#007AFF] dark:text-[#0A84FF]">
-                {formatForeignAmount(draft.originalAmountCents, draft.originalCurrency)} ×{' '}
-                {draft.fxRate}
+                {hideAmounts
+                  ? '••••'
+                  : `${formatForeignAmount(draft.originalAmountCents, draft.originalCurrency)} × ${draft.fxRate}`}
               </p>
             )}
           </div>
@@ -383,7 +385,7 @@ export function ReceiptOcrPreview({
                 <span className="ml-1.5 text-[#8E8E93]">({item.expenseAccountName})</span>
               </div>
               <span className="shrink-0 font-semibold tabular-nums text-[#1D1D1F] dark:text-white">
-                {formatHkd(item.amountCents)}
+                {displayHkd(item.amountCents, hideAmounts)}
               </span>
             </div>
           ))}
@@ -428,7 +430,7 @@ export function ReceiptOcrPreview({
         <div className="space-y-1.5 rounded-xl border border-[#007AFF]/30 bg-[#007AFF]/8 p-2.5 dark:border-[#0A84FF]/35 dark:bg-[#0A84FF]/14">
           <p className="flex items-center gap-1.5 text-[11.5px] font-bold text-[#007AFF] dark:text-[#64D2FF]">
             <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" />
-            偵測到同額銀行「{singleFpsMatch.merchantName}」({formatHkd(singleFpsMatch.amountCents)}) 待分類紀錄
+            偵測到同額銀行「{singleFpsMatch.merchantName}」({displayHkd(singleFpsMatch.amountCents, hideAmounts)}) 待分類紀錄
           </p>
           <button
             type="button"

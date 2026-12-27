@@ -312,4 +312,125 @@ describe('v8.5 Screenshot Onboarding Auto-Account Setup', () => {
     expect(alipay.balanceCents).toBe(4_700);
     expect(alipay.confidence).not.toBe('low');
   });
+
+  it('Test 9: PayMe home screen ignores shortcut buttons, lai see, discount voucher, and referral promos', async () => {
+    const vault = await loadVault();
+    const rawOcr = [
+      '20:15 5G 88%',
+      'PayMe',
+      '銀包餘額',
+      'HK$865.50',
+      '掃描付款 收款 增值 轉賬至銀行',
+      '搶利是 派利是',
+      '折扣券 HK$50',
+      '推薦朋友賺 HK$100',
+    ].join('\n');
+
+    const { drafts } = parseAccountBalancesFromOcrText(rawOcr, {
+      sourceLabel: 'PayMe 截圖',
+      existingAccounts: vault.accounts,
+    });
+
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]!.name).toBe('PayMe');
+    expect(drafts[0]!.kind).toBe('asset');
+    expect(drafts[0]!.subType).toBe('ewallet');
+    expect(drafts[0]!.balanceCents).toBe(86_550);
+  });
+
+  it('Test 10: WeChat Pay HK home screen ignores card-repayment shortcut, coupons, and e-lai-see', async () => {
+    const vault = await loadVault();
+    const rawOcr = [
+      'WeChat Pay HK',
+      '餘額 HK$1,230.00',
+      '信用卡還款 跨境匯款 內地消費',
+      '狂歡減 $20',
+      '領取 HK$38 優惠',
+      '電子利是',
+    ].join('\n');
+
+    const { drafts } = parseAccountBalancesFromOcrText(rawOcr, {
+      sourceLabel: 'WeChat Pay HK 截圖',
+      existingAccounts: vault.accounts,
+    });
+
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]!.name).toBe('WeChat Pay HK');
+    expect(drafts[0]!.kind).toBe('asset');
+    expect(drafts[0]!.subType).toBe('ewallet');
+    expect(drafts[0]!.balanceCents).toBe(123_000);
+  });
+
+  it('Test 11: Octopus App home screen ignores auto-top-up, transport subsidy, and reward promos', async () => {
+    const vault = await loadVault();
+    const rawOcr = [
+      '八達通 Octopus',
+      '餘額 HK$184.60',
+      '自動增值 $500',
+      '公共交通費用補貼',
+      '好賞嘟',
+      '賺取 $50 獎賞',
+      '轉數快增值',
+    ].join('\n');
+
+    const { drafts } = parseAccountBalancesFromOcrText(rawOcr, {
+      sourceLabel: '八達通截圖',
+      existingAccounts: vault.accounts,
+    });
+
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]!.name).toBe('八達通');
+    expect(drafts[0]!.kind).toBe('asset');
+    expect(drafts[0]!.subType).toBe('octopus');
+    expect(drafts[0]!.balanceCents).toBe(18_460);
+  });
+
+  it('Test 12: HSBC / BOC home screen ignores instalment loan, cashback up to $8,888, card apply, and referral banner', async () => {
+    const vault = await loadVault();
+    const rawOcr = [
+      'HSBC 滙豐',
+      '港元儲蓄戶口',
+      '可用餘額 HK$48,920.30',
+      '分期萬應錢 實際年利率 1.68%',
+      '現金回贈高達 HK$8,888',
+      '申請信用卡',
+      '推薦親友賺 HK$1,000',
+    ].join('\n');
+
+    const { drafts } = parseAccountBalancesFromOcrText(rawOcr, {
+      sourceLabel: 'HSBC 首頁截圖',
+      existingAccounts: vault.accounts,
+    });
+
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]!.name).toContain('HSBC');
+    expect(drafts[0]!.kind).toBe('asset');
+    expect(drafts[0]!.subType).toBe('bank');
+    expect(drafts[0]!.balanceCents).toBe(4_892_030);
+  });
+
+  it('Test 13: ZA Bank home screen ignores million-dollar loan, high-APR promo, time-deposit promo, and lucky draw', async () => {
+    const vault = await loadVault();
+    const rawOcr = [
+      'ZA Bank',
+      '港元活期',
+      '可用餘額 HK$18,750.80',
+      'ZA Loan 貸款高達 HK$1,000,000',
+      '活期年利率高達 3.5%',
+      '推薦碼賺 HK$200',
+      '開立定期賞 HK$500',
+      '扭蛋抽獎',
+    ].join('\n');
+
+    const { drafts } = parseAccountBalancesFromOcrText(rawOcr, {
+      sourceLabel: 'ZA Bank 首頁截圖',
+      existingAccounts: vault.accounts,
+    });
+
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]!.name).toContain('ZA');
+    expect(drafts[0]!.kind).toBe('asset');
+    expect(drafts[0]!.subType).toBe('bank');
+    expect(drafts[0]!.balanceCents).toBe(1_875_080);
+  });
 });

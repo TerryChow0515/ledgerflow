@@ -28,12 +28,10 @@ import {
   resolveCategoryIcon,
   SUPPORTED_CURRENCIES,
   toHkDateTimeLocalValue,
-  type AaReceivableInlineInput,
   type AccountDto,
   type AiTransactionDraftItemDto,
   type EnvelopeDto,
   type JournalEntryDto,
-  type ManualTransactionInput,
   type QuickTemplateDto,
   type ReceiptOcrBatchItemDto,
   type ReceiptOcrDraftDto,
@@ -69,6 +67,7 @@ import {
 import { compressReceiptImage } from '../lib/image';
 import { captureReceiptNativeFile, isNativeApp, triggerHaptic } from '../lib/native';
 import { displayHkd, maskAmountsInText, usePrivacyMode } from '../lib/privacy';
+import { prepareQuickEntrySubmission } from '../lib/quick-entry-draft';
 import { useToast } from '../lib/useToast';
 import { parseCantoneseVoiceInput } from '../lib/voice';
 import { ModalSheet } from './ModalSheet';
@@ -1428,237 +1427,51 @@ export function QuickEntryModal({
   async function submitEntry(keepOpen: boolean, bypassGuard = false) {
     setError(null);
 
-    let occurredAtIso: string | undefined;
-    if (datePreset === 'yesterday') {
-      occurredAtIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-    } else if (datePreset === 'custom') {
-      try {
-        occurredAtIso = fromHkDateTimeLocalValue(customDateTimeLocal);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : '請選擇有效的香港日期時間');
-        return;
-      }
-    }
+    const prepared = prepareQuickEntrySubmission({
+      txKind,
+      expr,
+      merchantName,
+      note,
+      accountId,
+      counterAccountId,
+      expenseAccountId,
+      revenueAccountId,
+      includeInBudget,
+      datePreset,
+      customDateTimeLocal,
+      currency,
+      isForeign,
+      parsedFxRate,
+      receiptKey,
+      splitMode,
+      splitRows,
+      parsedSplitAmounts,
+      hasInvalidSplitRow,
+      splitSumCents,
+      tags,
+      aaDraftRows,
+      visibleExpenseAccounts,
+      revenueAccounts,
+      hideAmounts,
+      bypassGuard,
+      clientDedupeKey: `qm_${nextUuid()}`,
+    });
 
-    let amountCents: number;
-    let originalAmountCents: number | undefined;
-    let finalFxRate: number | undefined;
-    let splitsPayload:
-      | Array<{ expenseAccountId: string; amountCents: number; note?: string | null }>
-      | undefined;
-
-    const useSplits = !isForeign && splitMode && (txKind === 'expense' || txKind === 'refund');
-
-    if (useSplits) {
-      if (splitRows.length < 2) {
-        setError('拆帳至少需要 2 個分類分項');
-        return;
-      }
-      if (hasInvalidSplitRow) {
-        setError('請確認所有拆帳分項均輸入有效的港幣金額');
-        return;
-      }
-      const resolvedSplits: Array<{
-        expenseAccountId: string;
-        amountCents: number;
-        note?: string | null;
-      }> = [];
-      for (let i = 0; i < splitRows.length; i += 1) {
-        const row = splitRows[i]!;
-        const amt = parsedSplitAmounts[i] ?? 0;
-        if (!row.expenseAccountId) {
-          setError(`第 ${i + 1} 項尚未選擇分類`);
-          return;
-        }
-        if (amt <= 0) {
-          setError(`第 ${i + 1} 項拆帳金額必須大於 HK$0.00`);
-          return;
-        }
-        resolvedSplits.push({
-          expenseAccountId: row.expenseAccountId,
-          amountCents: amt,
-          note: row.note.trim() ? row.note.trim() : null,
-        });
-      }
-
-      const computed = evaluateCalculatorExpression(expr);
-      if (computed !== null && computed > 0) {
-        try {
-          amountCents = parseHkdStringToCents(computed);
-        } catch (err) {
-          setError(err instanceof Error ? err.message : '金額格式無效');
-          return;
-        }
-        if (splitSumCents !== amountCents) {
-          setError(
-            `拆帳總和 (${displayHkd(splitSumCents, hideAmounts)}) 與交易總額 (${displayHkd(amountCents, hideAmounts)}) 不符，可按「自動補齊餘額」`,
-          );
-          return;
-        }
-      } else {
-        amountCents = splitSumCents;
-      }
-      splitsPayload = resolvedSplits;
-    } else {
-      const computed = evaluateCalculatorExpression(expr);
-      if (computed === null || computed <= 0) {
-        setError('請輸入大於 0 的有效金額');
-        return;
-      }
-      try {
-        const rawCents = parseHkdStringToCents(computed);
-        if (rawCents <= 0) throw new Error('金額必須大於 0');
-        if (isForeign) {
-          if (!Number.isFinite(parsedFxRate) || parsedFxRate <= 0) {
-            throw new Error('請輸入有效的外幣匯率');
-          }
-          originalAmountCents = rawCents;
-          finalFxRate = parsedFxRate;
-          amountCents = convertForeignCentsToHkdCents(rawCents, parsedFxRate);
-        } else {
-          amountCents = rawCents;
-        }
-      } catch (err) {
-        setError(err instanceof Error ? err.message : '金額格式無效');
-        return;
-      }
-    }
-
-    const selectedCategory = visibleExpenseAccounts.find((a) => a.id === expenseAccountId);
-    const defaultLabel =
-      txKind === 'transfer'
-        ? '內部轉帳 / 還卡數'
-        : useSplits
-          ? txKind === 'refund'
-            ? '多分類 AA 退款'
-            : '多分類拆帳消費'
-          : txKind === 'refund'
-            ? `${selectedCategory?.name ?? ''} AA 夾錢`.trim()
-            : txKind === 'income'
-              ? '薪金 / 收入'
-              : selectedCategory?.name ?? '一般消費';
-
-    const finalMerchant = merchantName.trim() || defaultLabel;
-
-    if (!accountId) {
-      setError('請選擇付款／入帳帳戶');
+    if (!prepared.ok) {
+      setError(prepared.error);
       return;
     }
 
-    if (txKind === 'transfer') {
-      if (!counterAccountId) {
-        setError('轉帳或還卡數必須指定轉入帳戶');
-        return;
-      }
-      if (counterAccountId === accountId) {
-        setError('轉出與轉入帳戶不可相同');
-        return;
-      }
-    }
-
-    if (!useSplits && (txKind === 'expense' || txKind === 'refund') && !expenseAccountId) {
-      setError('請選擇支出分類');
-      return;
-    }
-
-    let aaReceivablesPayload: AaReceivableInlineInput[] | undefined;
-    if (txKind === 'expense' && aaDraftRows.length > 0) {
-      const activeAaRows = aaDraftRows.filter(
-        (r) =>
-          r.counterpartyName.trim() !== '' ||
-          r.amountStr.trim() !== '' ||
-          r.note.trim() !== '',
-      );
-      if (activeAaRows.length > 0) {
-        if (activeAaRows.length > 20) {
-          setError('單筆交易最多建立 20 筆 AA 待收款');
-          return;
-        }
-        const parsedAa: AaReceivableInlineInput[] = [];
-        let aaSum = 0;
-        for (let i = 0; i < activeAaRows.length; i += 1) {
-          const row = activeAaRows[i]!;
-          const name = row.counterpartyName.trim();
-          if (!name) {
-            setError(`請輸入第 ${i + 1} 位 AA 對象名稱`);
-            return;
-          }
-          if (name.length > 60) {
-            setError(`第 ${i + 1} 位 AA 對象名稱最多 60 字元`);
-            return;
-          }
-          let aaCents: number;
-          try {
-            aaCents = parseHkdStringToCents(row.amountStr);
-            if (aaCents <= 0) throw new Error('金額必須大於 HK$0.00');
-          } catch (err) {
-            setError(
-              `第 ${i + 1} 筆 AA 待收金額無效：${err instanceof Error ? err.message : '格式錯誤'}`,
-            );
-            return;
-          }
-          aaSum += aaCents;
-          parsedAa.push({
-            counterpartyName: name,
-            amountCents: aaCents,
-            note: row.note.trim() ? row.note.trim() : null,
-          });
-        }
-        if (aaSum > amountCents) {
-          setError('AA 待收款總金額不可超過交易總金額');
-          return;
-        }
-        aaReceivablesPayload = parsedAa;
-      }
-    }
-
-    const frozenOccurredAt = occurredAtIso ?? new Date().toISOString();
-    const entryHkDateKey = getHkDateKey(frozenOccurredAt);
-    const todayHkDateKey = getHkDateKey(new Date().toISOString());
-    const isLargeAmount = amountCents >= 10_000_000;
-    const isFutureDate = entryHkDateKey > todayHkDateKey;
-
-    // v8.3 保護：彈窗內建視覺二次確認（支援 iOS PWA / WebView / 自動測試，清晰顯示千分位金額與未來預定待扣說明）
-    if (!bypassGuard && (isLargeAmount || isFutureDate)) {
+    if (prepared.needsGuardConfirm) {
       setPendingGuardConfirm({
         keepOpen,
-        amountCents,
-        dateKey: entryHkDateKey,
-        isLarge: isLargeAmount,
-        isFuture: isFutureDate,
+        ...prepared.guard,
       });
       return;
     }
     setPendingGuardConfirm(null);
 
-    const clientDedupeKey = `qm_${nextUuid()}`;
-    const normalizedTags = normalizeTags(tags);
-
-    const payload: ManualTransactionInput = {
-      txKind,
-      merchantName: finalMerchant,
-      amountCents,
-      originalCurrency: currency,
-      originalAmountCents: isForeign ? originalAmountCents : undefined,
-      fxRate: isForeign ? finalFxRate : undefined,
-      receiptKey: receiptKey ?? undefined,
-      accountId,
-      counterAccountId: txKind === 'transfer' ? counterAccountId : undefined,
-      expenseAccountId:
-        !useSplits && (txKind === 'expense' || txKind === 'refund')
-          ? expenseAccountId
-          : undefined,
-      revenueAccountId:
-        txKind === 'income' ? (revenueAccountId || revenueAccounts[0]?.id) : undefined,
-      note: note.trim() ? note.trim() : null,
-      isRecurring: false,
-      excludeFromBudget: txKind === 'expense' || txKind === 'refund' ? !includeInBudget : false,
-      occurredAt: frozenOccurredAt,
-      clientDedupeKey,
-      tags: normalizedTags.length > 0 ? normalizedTags : undefined,
-      aaReceivables: aaReceivablesPayload,
-      splits: splitsPayload,
-    };
+    const { payload, amountCents, finalMerchant, useSplits, isBackfillDate } = prepared;
 
     const resetContinuousFields = (toastMessage: string) => {
       manualAccountOverrideRef.current = false;
@@ -1678,11 +1491,6 @@ export function QuickEntryModal({
       }
       showBriefToast(toastMessage);
     };
-
-    const isBackfillDate =
-      datePreset === 'yesterday' ||
-      (datePreset === 'custom' &&
-        getHkDateKey(frozenOccurredAt) < getHkDateKey(new Date().toISOString()));
 
     setSubmitting(true);
     try {

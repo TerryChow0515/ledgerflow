@@ -92,20 +92,21 @@ describe('v8.9 Muse v8.8 QA Fixes Suite', () => {
     const v0 = await loadVault();
     const bank = v0.accounts.find((a) => a.name === '銀行戶口')!;
     const food = v0.accounts.find((a) => a.name === '餐飲')!;
-    const now = new Date('2026-12-27T04:00:00Z');
-
-    // Reconcile bank to HK$12,264 (creates an adjustment entry)
+    // Reconcile bank to HK$12,264 (creates an adjustment entry and balance anchor)
     await localReconcileAccount(bank.id, {
       actualBalanceCents: 1_226_400,
       mode: 'adjustment',
       note: '初始化校準',
     });
+    const postAnchorTime = new Date(Date.now() + 1000);
+    const futureIso = new Date(postAnchorTime.getTime() + 180 * 86400_000).toISOString();
     // Real post-anchor income +HK$15,000, real post-anchor expense -HK$836 => net real flow +HK$14,164
     await localCreateManualTransaction({
       txKind: 'income',
       merchantName: '12 月出糧',
       amountCents: 1_500_000,
       accountId: bank.id,
+      occurredAt: postAnchorTime.toISOString(),
     });
     await localCreateManualTransaction({
       txKind: 'expense',
@@ -113,19 +114,23 @@ describe('v8.9 Muse v8.8 QA Fixes Suite', () => {
       amountCents: 83_600,
       accountId: bank.id,
       expenseAccountId: food.id,
+      occurredAt: postAnchorTime.toISOString(),
     });
-    // Future 2027 expense -HK$3,000 must NOT affect current balance or historical trend delta
+    // Future expense -HK$3,000 must NOT affect current balance or historical trend delta
     await localCreateManualTransaction({
       txKind: 'expense',
       merchantName: '2027 預定機票',
       amountCents: 300_000,
       accountId: bank.id,
       expenseAccountId: food.id,
-      occurredAt: '2027-06-15T12:00:00+08:00',
+      occurredAt: futureIso,
     });
 
     const v1 = await loadVault();
-    const report = computeNetWorthTrend(v1, { months: 6, now });
+    const report = computeNetWorthTrend(v1, {
+      months: 6,
+      now: new Date(postAnchorTime.getTime() + 1000),
+    });
     expect(report.currentNetWorthCents).toBe(2_642_800); // 12,264 + 14,164
     expect(report.periodDeltaCents).toBe(1_416_400); // real flow only, NOT +26,428!
   });

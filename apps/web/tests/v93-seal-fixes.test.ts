@@ -37,6 +37,7 @@ describe('v9.3 Seal Release — Zero-Bill Guard Fix & Global Preview Privacy Mas
       fxRate: 1,
       excludeFromBudget: false,
       isRecurring: false,
+      occurredAt: '2026-12-27T02:00:00Z',
     });
 
     // 同名訂閱已付 -> 未來 14 日無待扣項目

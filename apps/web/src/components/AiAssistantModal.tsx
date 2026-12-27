@@ -21,7 +21,7 @@ import {
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
 import { buildAiAssistantContextObject, readByokAiSettingsSync } from '../lib/byok-ai';
-import { displayHkd, maskAmountsInJsonValue, maskAmountsInText } from '../lib/privacy';
+import { displayHkd, maskAmountsInText } from '../lib/privacy';
 import { ModalSheet } from './ModalSheet';
 import { SafeMarkdownText } from './SafeMarkdownText';
 
@@ -365,9 +365,14 @@ export function AiAssistantModal({
           </div>
 
           {showPayloadPreview && payloadPreviewObj && (
-            <pre className="max-h-36 overflow-y-auto whitespace-pre-wrap rounded-xl bg-[#F2F2F7] p-2.5 font-mono text-[10px] leading-relaxed text-[#1D1D1F] dark:bg-[#1C1C1E] dark:text-[#EBEBF5]">
-              {JSON.stringify(maskAmountsInJsonValue(payloadPreviewObj, hideAmounts), null, 2)}
-            </pre>
+            <div className="space-y-1.5">
+              <div className="rounded-xl bg-[#FF9500]/12 px-2.5 py-1.5 text-[10.5px] font-medium leading-relaxed text-[#C93400] dark:bg-[#FF9F0A]/16 dark:text-[#FF9F0A]">
+                以下係將會傳送俾 AI 嘅真實金額，遮罩模式唔適用於此預覽（未按「傳送」不會發送至外部 AI）。
+              </div>
+              <pre className="max-h-36 overflow-y-auto whitespace-pre-wrap rounded-xl bg-[#F2F2F7] p-2.5 font-mono text-[10px] leading-relaxed text-[#1D1D1F] dark:bg-[#1C1C1E] dark:text-[#EBEBF5]">
+                {JSON.stringify(payloadPreviewObj, null, 2)}
+              </pre>
+            </div>
           )}
         </div>
         {turns.length === 0 ? (

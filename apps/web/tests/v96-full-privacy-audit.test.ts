@@ -175,26 +175,43 @@ describe('v9.6 full privacy mask sweep & duplicate alert date fix', () => {
     expect(puzzle).toContain('maskAmountsInText(item.lookupGuide, hideAmounts)');
 
     const aiModal = read('components/AiAssistantModal.tsx');
-    expect(aiModal).toContain('maskAmountsInJsonValue(payloadPreviewObj, hideAmounts)');
+    expect(aiModal).toContain('以下係將會傳送俾 AI 嘅真實金額，遮罩模式唔適用於此預覽');
+    expect(aiModal).toContain('JSON.stringify(payloadPreviewObj, null, 2)');
+
+    const privacyInput = read('components/PrivacyAmountInput.tsx');
+    expect(privacyInput).toContain("type={hideAmounts && !editing ? 'password' : type}");
 
     for (const rel of [
       'components/PaydaySplitModal.tsx',
       'components/settings/SettingsHkTaxPanel.tsx',
       'components/settings/SettingsRecurringTab.tsx',
-      'components/CsvImportModal.tsx',
       'components/ReconcileModal.tsx',
       'components/ledger/BatchReconcileModal.tsx',
       'components/ledger/BatchMarketValueModal.tsx',
+      'components/settings/SettingsCategoriesTab.tsx',
+      'components/settings/SettingsGeneralTab.tsx',
+      'components/SinkingFundModal.tsx',
+      'components/edit-entry/EntrySplitEditor.tsx',
     ]) {
-      expect(read(rel), `${rel} should use privacyInputClass`).toContain('privacyInputClass(');
+      expect(read(rel), `${rel} should use PrivacyAmountInput`).toContain('<PrivacyAmountInput');
     }
+
+    const csvModal = read('components/CsvImportModal.tsx');
+    expect(csvModal).toContain('blurCsvRaw');
+
+    const sinkingSection = read('components/SinkingFundsSection.tsx');
+    expect(sinkingSection).toContain('displayPercent(');
+    expect(sinkingSection).toContain("width: hideAmounts ? '0%'");
+
+    const quickEntry = read('components/QuickEntryModal.tsx');
+    expect(quickEntry).toContain('displayHkd(tpl.amountCents, hideAmounts');
 
     for (const rel of [
       'components/ledger/ReceiptGalleryView.tsx',
       'components/edit-entry/EntryReceiptSection.tsx',
       'components/QuickEntryModal.tsx',
     ]) {
-      expect(read(rel), `${rel} should blur receipt images in hidden mode`).toContain('blur-md');
+      expect(read(rel), `${rel} should support optional receipt blur`).toContain('blur-md');
     }
   });
 });

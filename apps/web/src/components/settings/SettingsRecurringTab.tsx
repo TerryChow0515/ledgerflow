@@ -9,7 +9,8 @@ import {
 import { api, type RefreshScope } from '../../lib/api';
 import { localListInstallmentPlans } from '../../lib/local-engine/vault-core';
 import { loadVault, type InstallmentPlanRecord } from '../../lib/local-engine/vault-store';
-import { displayHkd, privacyInputClass } from '../../lib/privacy';
+import { displayHkd } from '../../lib/privacy';
+import { PrivacyAmountInput } from '../PrivacyAmountInput';
 import {
   computeSubscriptionRadar,
   detectUndiscoveredSubscriptions,
@@ -416,13 +417,14 @@ export function SettingsRecurringTab({
                     placeholder="名稱"
                     className="rounded-lg border border-black/[0.08] bg-white px-2.5 py-1.5 text-xs text-[#1D1D1F] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white"
                   />
-                  <input
+                  <PrivacyAmountInput
+                    hideAmounts={hideAmounts}
                     type="text"
                     inputMode="decimal"
                     value={editRecAmount}
                     onChange={(e) => setEditRecAmount(e.target.value)}
                     placeholder="金額 HK$"
-                    className={`rounded-lg border border-black/[0.08] bg-white px-2.5 py-1.5 text-right text-xs font-semibold tabular-nums text-[#1D1D1F] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white ${privacyInputClass(hideAmounts)}`}
+                    className="rounded-lg border border-black/[0.08] bg-white px-2.5 py-1.5 text-right text-xs font-semibold tabular-nums text-[#1D1D1F] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white"
                   />
                   <input
                     type="text"
@@ -503,13 +505,14 @@ export function SettingsRecurringTab({
           onChange={(e) => setRecTitle(e.target.value)}
           className="rounded-xl border border-black/[0.08] bg-[#F2F2F7]/60 px-2.5 py-2 text-xs text-[#1D1D1F] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white"
         />
-        <input
+        <PrivacyAmountInput
+          hideAmounts={hideAmounts}
           type="text"
           inputMode="decimal"
           placeholder="金額 HK$"
           value={recAmount}
           onChange={(e) => setRecAmount(e.target.value)}
-          className={`rounded-xl border border-black/[0.08] bg-[#F2F2F7]/60 px-2.5 py-2 text-xs tabular-nums text-[#1D1D1F] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white ${privacyInputClass(hideAmounts)}`}
+          className="rounded-xl border border-black/[0.08] bg-[#F2F2F7]/60 px-2.5 py-2 text-xs tabular-nums text-[#1D1D1F] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white"
         />
         <input
           type="text"

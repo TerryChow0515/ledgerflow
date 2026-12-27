@@ -8,8 +8,9 @@ import {
   computePaydaySplitPlan,
   PAYDAY_SPLIT_PRESETS,
 } from '../lib/payday-split';
-import { displayHkd, privacyInputClass } from '../lib/privacy';
+import { displayHkd } from '../lib/privacy';
 import { ModalSheet } from './ModalSheet';
+import { PrivacyAmountInput } from './PrivacyAmountInput';
 
 interface PaydaySplitModalProps {
   open: boolean;
@@ -140,13 +141,14 @@ export function PaydaySplitModal({
             <label className="mb-1 block text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
               本月出糧／實收薪金（HK$）
             </label>
-            <input
+            <PrivacyAmountInput
+              hideAmounts={hideAmounts}
               type="text"
               inputMode="decimal"
               value={incomeStr}
               onChange={(e) => setIncomeStr(e.target.value)}
               placeholder="例如 25000"
-              className={`w-full rounded-xl bg-white px-3 py-2 text-[15px] font-bold tabular-nums text-[#1D1D1F] outline-none dark:bg-[#1C1C1E] dark:text-white ${privacyInputClass(hideAmounts)}`}
+              className="w-full rounded-xl bg-white px-3 py-2 text-[15px] font-bold tabular-nums text-[#1D1D1F] outline-none dark:bg-[#1C1C1E] dark:text-white"
             />
           </div>
 

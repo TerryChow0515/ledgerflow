@@ -20,7 +20,8 @@ import {
   type SettingsResponseDto,
 } from '@ledgerflow/shared';
 import { api, type RefreshScope } from '../../lib/api';
-import { displayHkd, privacyInputClass, usePrivacyMode } from '../../lib/privacy';
+import { displayHkd, usePrivacyMode } from '../../lib/privacy';
+import { PrivacyAmountInput } from '../PrivacyAmountInput';
 import { getDisplayAppVersion } from '../../lib/pwa-update';
 import { VaultHealthCard } from './VaultHealthCard';
 import {
@@ -300,12 +301,13 @@ export function SettingsGeneralTab({
             <label className="mb-1 block text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
               每月儲蓄目標 (HK$)
             </label>
-            <input
+            <PrivacyAmountInput
+              hideAmounts={hideAmounts}
               type="text"
               inputMode="decimal"
               value={savingsGoal}
               onChange={(e) => setSavingsGoal(e.target.value)}
-              className={`w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7]/60 px-3 py-2 text-[14px] font-medium tabular-nums text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF] ${privacyInputClass(hideAmounts)}`}
+              className="w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7]/60 px-3 py-2 text-[14px] font-medium tabular-nums text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF]"
             />
           </div>
         </div>
@@ -336,12 +338,13 @@ export function SettingsGeneralTab({
             <label className="mb-1 block text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
               預留基金 (HK$)
             </label>
-            <input
+            <PrivacyAmountInput
+              hideAmounts={hideAmounts}
               type="text"
               inputMode="decimal"
               value={reservedFund}
               onChange={(e) => setReservedFund(e.target.value)}
-              className={`w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7]/60 px-3 py-2 text-[14px] font-medium tabular-nums text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF] ${privacyInputClass(hideAmounts)}`}
+              className="w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7]/60 px-3 py-2 text-[14px] font-medium tabular-nums text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF]"
             />
           </div>
         )}

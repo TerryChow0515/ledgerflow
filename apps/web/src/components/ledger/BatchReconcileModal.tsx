@@ -3,8 +3,9 @@ import { CheckCircle2, Scale, ShieldCheck, X } from 'lucide-react';
 import { parseHkdStringToCents, type AccountDto } from '@ledgerflow/shared';
 import { api } from '../../lib/api';
 import { triggerHaptic } from '../../lib/native';
-import { displayHkd, privacyInputClass, usePrivacyMode } from '../../lib/privacy';
+import { displayHkd, usePrivacyMode } from '../../lib/privacy';
 import { ModalSheet } from '../ModalSheet';
+import { PrivacyAmountInput } from '../PrivacyAmountInput';
 
 interface BatchReconcileModalProps {
   open: boolean;
@@ -161,7 +162,8 @@ export function BatchReconcileModal({
                     </p>
                   </div>
                   <div className="w-32 shrink-0">
-                    <input
+                    <PrivacyAmountInput
+                      hideAmounts={hideAmounts}
                       type="text"
                       inputMode="decimal"
                       aria-label={`${acc.name} 實際餘額`}
@@ -169,7 +171,7 @@ export function BatchReconcileModal({
                       onChange={(e) =>
                         setInputs((prev) => ({ ...prev, [acc.id]: e.target.value }))
                       }
-                      className={`w-full rounded-xl border px-2.5 py-1.5 text-right text-[14px] font-bold tabular-nums outline-none transition ${privacyInputClass(hideAmounts)} ${
+                      className={`w-full rounded-xl border px-2.5 py-1.5 text-right text-[14px] font-bold tabular-nums outline-none transition ${
                         change?.invalid
                           ? 'border-[#FF3B30] bg-[#FF3B30]/8 text-[#FF3B30] dark:border-[#FF453A] dark:text-[#FF453A]'
                           : change

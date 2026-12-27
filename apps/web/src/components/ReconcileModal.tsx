@@ -7,8 +7,9 @@ import {
   type AccountDto,
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
-import { displayHkd, privacyInputClass, usePrivacyMode } from '../lib/privacy';
+import { displayHkd, usePrivacyMode } from '../lib/privacy';
 import { ModalSheet } from './ModalSheet';
+import { PrivacyAmountInput } from './PrivacyAmountInput';
 
 interface ReconcileModalProps {
   account: AccountDto | null;
@@ -129,13 +130,14 @@ export function ReconcileModal({
             <label className="mb-1 block text-xs font-medium text-[#6E6E73] dark:text-[#98989D]">
               {account.kind === 'liability' ? '輸入真實未還欠款 (HKD)' : '輸入真實結餘 (HKD)'}
             </label>
-            <input
+            <PrivacyAmountInput
+              hideAmounts={hideAmounts}
               type="text"
               inputMode="decimal"
               value={actualText}
               onChange={(e) => setActualText(e.target.value)}
               autoFocus
-              className={`w-full rounded-xl border border-black/[0.08] bg-white px-3.5 py-2.5 text-lg font-bold tabular-nums text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF] ${privacyInputClass(hideAmounts)}`}
+              className="w-full rounded-xl border border-black/[0.08] bg-white px-3.5 py-2.5 text-lg font-bold tabular-nums text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF]"
             />
             {previewDiff !== null && (
               <p className="mt-1.5 text-xs text-[#6E6E73] dark:text-[#98989D]">

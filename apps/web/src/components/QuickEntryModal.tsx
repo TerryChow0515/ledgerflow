@@ -259,7 +259,7 @@ export function QuickEntryModal({
 
   const [submitting, setSubmitting] = useState(false);
   const [hideAmounts] = usePrivacyMode();
-  const [revealReceiptPreview, setRevealReceiptPreview] = useState(false);
+  const [blurReceiptPreview, setBlurReceiptPreview] = useState(false);
   const [revealAppliedAmount, setRevealAppliedAmount] = useState(false);
   const [pendingGuardConfirm, setPendingGuardConfirm] = useState<{
     keepOpen: boolean;
@@ -1860,7 +1860,10 @@ export function QuickEntryModal({
                 <span>{tpl.title}</span>
                 {tpl.amountCents ? (
                   <span className="tabular-nums text-[#8E8E93]">
-                    ${Math.round(tpl.amountCents / 100)}
+                    {displayHkd(tpl.amountCents, hideAmounts, {
+                      showPrefix: false,
+                      hideZeroCents: true,
+                    })}
                   </span>
                 ) : null}
               </button>
@@ -2592,21 +2595,21 @@ export function QuickEntryModal({
                 <button
                   type="button"
                   onClick={() => {
-                    if (hideAmounts) setRevealReceiptPreview((v) => !v);
+                    if (hideAmounts) setBlurReceiptPreview((v) => !v);
                   }}
-                  title={hideAmounts ? (revealReceiptPreview ? '點擊重新模糊' : '點擊暫時檢視原圖') : undefined}
+                  title={hideAmounts ? (blurReceiptPreview ? '點擊顯示原圖' : '點擊模糊原圖') : undefined}
                   className="shrink-0 overflow-hidden rounded-lg"
                 >
                   <img
                     src={receiptPreviewUrl}
                     alt="收據預覽"
                     className={`h-10 w-10 rounded-lg object-cover transition-[filter] duration-150 ${
-                      hideAmounts && !revealReceiptPreview ? 'blur-md scale-110' : ''
+                      hideAmounts && blurReceiptPreview ? 'blur-md scale-110' : ''
                     }`}
                   />
                 </button>
                 <span className="text-[12px] font-semibold text-[#34C759] dark:text-[#30D158]">
-                  {hideAmounts && !revealReceiptPreview ? '已附收據（已模糊）' : '已附上收據圖片'}
+                  {hideAmounts && blurReceiptPreview ? '已附收據（已模糊）' : '已附上收據圖片'}
                 </span>
               </div>
               <div className="flex items-center gap-1.5">

@@ -1,6 +1,7 @@
 import { AlertCircle, CheckCircle2, Plus, Scissors, Trash2, Wand2 } from 'lucide-react';
 import type { AccountDto } from '@ledgerflow/shared';
-import { displayHkd, privacyInputClass, usePrivacyMode } from '../../lib/privacy';
+import { displayHkd, usePrivacyMode } from '../../lib/privacy';
+import { PrivacyAmountInput } from '../PrivacyAmountInput';
 
 export interface SplitRowDraft {
   key: string;
@@ -118,14 +119,15 @@ export function EntrySplitEditor({
                   ))}
                 </select>
 
-                <input
+                <PrivacyAmountInput
+                  hideAmounts={hideAmounts}
                   type="text"
                   inputMode="decimal"
                   aria-label={`拆帳第 ${index + 1} 項金額`}
                   placeholder="0.00"
                   value={row.amountText}
                   onChange={(e) => onUpdateSplitRow(row.key, { amountText: e.target.value })}
-                  className={`w-24 rounded-lg border border-black/[0.08] bg-white px-2 py-1.5 text-right text-xs font-bold tabular-nums text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF] ${privacyInputClass(hideAmounts)}`}
+                  className="w-24 rounded-lg border border-black/[0.08] bg-white px-2 py-1.5 text-right text-xs font-bold tabular-nums text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF]"
                 />
 
                 <button

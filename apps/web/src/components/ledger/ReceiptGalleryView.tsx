@@ -110,7 +110,7 @@ export function ReceiptGalleryView({ hideAmounts, onEditEntry }: ReceiptGalleryV
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [lightboxItem, setLightboxItem] = useState<GalleryItem | null>(null);
-  const [revealLightboxImg, setRevealLightboxImg] = useState(false);
+  const [blurReceipts, setBlurReceipts] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -385,7 +385,6 @@ export function ReceiptGalleryView({ hideAmounts, onEditEntry }: ReceiptGalleryV
                     );
                     return;
                   }
-                  setRevealLightboxImg(false);
                   setLightboxItem(item);
                 }}
                 className={`ios-card group relative flex flex-col overflow-hidden text-left transition active:scale-[0.98] ${
@@ -397,7 +396,7 @@ export function ReceiptGalleryView({ hideAmounts, onEditEntry }: ReceiptGalleryV
                     receiptKey={item.entry.receiptKey}
                     alt={item.entry.merchantName}
                     className={`h-full w-full transition duration-200 ${
-                      hideAmounts ? 'blur-md scale-105' : 'group-hover:scale-[1.03]'
+                      hideAmounts && blurReceipts ? 'blur-md scale-105' : 'group-hover:scale-[1.03]'
                     }`}
                   />
                   {selectMode && (
@@ -481,17 +480,17 @@ export function ReceiptGalleryView({ hideAmounts, onEditEntry }: ReceiptGalleryV
                   receiptKey={lightboxItem.entry.receiptKey}
                   alt={lightboxItem.entry.merchantName}
                   className={`max-h-[54dvh] w-full object-contain transition-[filter] duration-150 ${
-                    hideAmounts && !revealLightboxImg ? 'blur-md scale-105' : ''
+                    hideAmounts && blurReceipts ? 'blur-md scale-105' : ''
                   }`}
                 />
                 {hideAmounts && (
                   <button
                     type="button"
-                    onClick={() => setRevealLightboxImg((v) => !v)}
+                    onClick={() => setBlurReceipts((v) => !v)}
                     className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 rounded-full bg-black/65 px-3 py-1.5 text-[11px] font-semibold text-white backdrop-blur-sm"
                   >
-                    {revealLightboxImg ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                    {revealLightboxImg ? '重新模糊' : '暫時顯示原圖'}
+                    {blurReceipts ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                    {blurReceipts ? '顯示原圖' : '模糊原圖'}
                   </button>
                 )}
               </div>

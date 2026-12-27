@@ -739,7 +739,10 @@ export function DashboardPage({
                     <span className="tabular-nums text-[#8E8E93]">
                       {hideAmounts
                         ? '••'
-                        : `$${Math.round(preset.amountCents / 100)}`}
+                        : displayHkd(preset.amountCents, false, {
+                            showPrefix: false,
+                            hideZeroCents: true,
+                          })}
                     </span>
                   </button>
                 );

@@ -50,14 +50,14 @@ export function EntryReceiptSection({
   onError,
 }: EntryReceiptSectionProps) {
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
-  const [revealImage, setRevealImage] = useState(false);
+  const [blurImage, setBlurImage] = useState(false);
   const [hideAmounts] = usePrivacyMode();
   const receiptFileRef = useRef<HTMLInputElement | null>(null);
   const { src, loadError } = useReceiptImageSrc(receiptKey);
-  const shouldBlur = hideAmounts && !revealImage;
+  const shouldBlur = hideAmounts && blurImage;
 
   useEffect(() => {
-    if (!hideAmounts) setRevealImage(false);
+    if (!hideAmounts) setBlurImage(false);
   }, [hideAmounts]);
 
   async function handleFileUpload(file: File) {
@@ -160,11 +160,11 @@ export function EntryReceiptSection({
       {receiptKey && hideAmounts && (
         <button
           type="button"
-          onClick={() => setRevealImage((v) => !v)}
+          onClick={() => setBlurImage((v) => !v)}
           className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-[#007AFF]/10 px-2.5 py-1 text-[10px] font-semibold text-[#007AFF] dark:bg-[#0A84FF]/18 dark:text-[#64D2FF]"
         >
-          {revealImage ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
-          {revealImage ? '重新模糊原圖' : '點擊暫時檢視原圖'}
+          {blurImage ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+          {blurImage ? '顯示原圖' : '模糊原圖'}
         </button>
       )}
     </div>
@@ -179,8 +179,8 @@ interface ReceiptLightboxProps {
 export function ReceiptLightbox({ receiptKey, onClose }: ReceiptLightboxProps) {
   const { src, loadError } = useReceiptImageSrc(receiptKey);
   const [hideAmounts] = usePrivacyMode();
-  const [revealLightbox, setRevealLightbox] = useState(false);
-  const shouldBlur = hideAmounts && !revealLightbox;
+  const [blurLightbox, setBlurLightbox] = useState(false);
+  const shouldBlur = hideAmounts && blurLightbox;
 
   return (
     <div
@@ -195,12 +195,12 @@ export function ReceiptLightbox({ receiptKey, onClose }: ReceiptLightboxProps) {
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            setRevealLightbox((v) => !v);
+            setBlurLightbox((v) => !v);
           }}
           className="absolute left-4 top-4 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-2 text-xs font-semibold text-white"
         >
-          {revealLightbox ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-          {revealLightbox ? '重新模糊' : '暫時顯示原圖'}
+          {blurLightbox ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+          {blurLightbox ? '顯示原圖' : '模糊原圖'}
         </button>
       )}
       <button

@@ -6,8 +6,9 @@ import {
   type SinkingFundDto,
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
-import { displayHkd, privacyInputClass, usePrivacyMode } from '../lib/privacy';
+import { displayHkd, usePrivacyMode } from '../lib/privacy';
 import { ModalSheet } from './ModalSheet';
+import { PrivacyAmountInput } from './PrivacyAmountInput';
 
 export type SinkingFundModalState =
   | { mode: 'create' }
@@ -464,7 +465,8 @@ export function SinkingFundModal({ state, onClose, onSaved }: SinkingFundModalPr
               <label className="mb-1 block text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
                 目標金額 (HK$)
               </label>
-              <input
+              <PrivacyAmountInput
+                hideAmounts={hideAmounts}
                 type="text"
                 inputMode="decimal"
                 value={targetAmountStr}
@@ -473,7 +475,7 @@ export function SinkingFundModal({ state, onClose, onSaved }: SinkingFundModalPr
                   setTargetManuallyEdited(e.target.value.trim().length > 0);
                 }}
                 placeholder="例如 20000"
-                className={`w-full rounded-xl bg-white px-3 py-2 text-[14px] font-semibold tabular-nums text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none dark:bg-[#2C2C2E] dark:text-white ${privacyInputClass(hideAmounts)}`}
+                className="w-full rounded-xl bg-white px-3 py-2 text-[14px] font-semibold tabular-nums text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none dark:bg-[#2C2C2E] dark:text-white"
               />
             </div>
 
@@ -482,13 +484,14 @@ export function SinkingFundModal({ state, onClose, onSaved }: SinkingFundModalPr
                 <label className="mb-1 block text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
                   初始已鎖定 (HK$)
                 </label>
-                <input
+                <PrivacyAmountInput
+                  hideAmounts={hideAmounts}
                   type="text"
                   inputMode="decimal"
                   value={initialAmountStr}
                   onChange={(e) => setInitialAmountStr(e.target.value)}
                   placeholder="0"
-                  className={`w-full rounded-xl bg-white px-3 py-2 text-[14px] font-semibold tabular-nums text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none dark:bg-[#2C2C2E] dark:text-white ${privacyInputClass(hideAmounts)}`}
+                  className="w-full rounded-xl bg-white px-3 py-2 text-[14px] font-semibold tabular-nums text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none dark:bg-[#2C2C2E] dark:text-white"
                 />
               </div>
             )}

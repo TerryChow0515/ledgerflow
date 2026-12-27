@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState } from 'react';
 import { Calculator, Calendar, Minus, Pencil, PiggyBank, Plus, Sparkles } from 'lucide-react';
 import type { SinkingFundDto } from '@ledgerflow/shared';
-import { displayHkd } from '../lib/privacy';
+import { displayHkd, displayPercent } from '../lib/privacy';
 import { SinkingFundModal, type SinkingFundModalState } from './SinkingFundModal';
 
 const PaydaySplitModal = lazy(() =>
@@ -168,7 +168,10 @@ export function SinkingFundsSection({
                         color: fund.color,
                       }}
                     >
-                      {fund.completionPercent.toFixed(fund.completionPercent % 1 === 0 ? 0 : 1)}%
+                      {displayPercent(
+                        fund.completionPercent.toFixed(fund.completionPercent % 1 === 0 ? 0 : 1),
+                        hideAmounts,
+                      )}
                     </span>
                     <button
                       type="button"
@@ -186,7 +189,7 @@ export function SinkingFundsSection({
                   <div
                     className="h-full rounded-full transition-all duration-300"
                     style={{
-                      width: `${pctWidth}%`,
+                      width: hideAmounts ? '0%' : `${pctWidth}%`,
                       backgroundColor: fund.color,
                     }}
                   />

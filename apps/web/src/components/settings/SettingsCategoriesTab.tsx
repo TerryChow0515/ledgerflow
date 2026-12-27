@@ -15,8 +15,9 @@ import {
   type SettingsResponseDto,
 } from '@ledgerflow/shared';
 import { api, isCategoryDeleteConflict, type RefreshScope } from '../../lib/api';
-import { displayHkd, privacyInputClass, usePrivacyMode } from '../../lib/privacy';
+import { displayHkd, usePrivacyMode } from '../../lib/privacy';
 import { ModalSheet } from '../ModalSheet';
+import { PrivacyAmountInput } from '../PrivacyAmountInput';
 
 interface SettingsCategoriesTabProps {
   settings: SettingsResponseDto;
@@ -418,13 +419,14 @@ export function SettingsCategoriesTab({
                         aria-label="分類名稱"
                         className="min-w-0 flex-1 rounded-lg border border-black/[0.08] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1D1D1F] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white"
                       />
-                      <input
+                      <PrivacyAmountInput
+                        hideAmounts={hideAmounts}
                         type="text"
                         inputMode="decimal"
                         value={editCatBudget}
                         onChange={(e) => setEditCatBudget(e.target.value)}
                         aria-label="分類預算"
-                        className={`w-24 rounded-lg border border-black/[0.08] bg-white px-2 py-1.5 text-right text-xs font-semibold tabular-nums text-[#1D1D1F] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white ${privacyInputClass(hideAmounts)}`}
+                        className="w-24 rounded-lg border border-black/[0.08] bg-white px-2 py-1.5 text-right text-xs font-semibold tabular-nums text-[#1D1D1F] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white"
                       />
                     </div>
                     <div className="flex flex-wrap gap-1">

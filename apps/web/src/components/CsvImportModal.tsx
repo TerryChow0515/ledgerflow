@@ -87,6 +87,7 @@ export function CsvImportModal({
   const [columnMappingOverride, setColumnMappingOverride] = useState<CsvColumnMappingDto | null>(null);
   const [rememberFingerprint, setRememberFingerprint] = useState(true);
   const [showColumnMapper, setShowColumnMapper] = useState(false);
+  const [blurCsvRaw, setBlurCsvRaw] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
@@ -453,9 +454,13 @@ export function CsvImportModal({
                   <label className="mb-1 flex items-center justify-between text-[12px] font-semibold text-[#6E6E73] dark:text-[#98989D]">
                     <span>或直接貼上 CSV 文字</span>
                     {hideAmounts && (
-                      <span className="text-[10px] font-medium text-[#8E8E93]">
-                        隱藏模式已模糊原文，點擊即可編輯
-                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setBlurCsvRaw((v) => !v)}
+                        className="rounded-full bg-[#007AFF]/10 px-2 py-0.5 text-[10px] font-semibold text-[#007AFF] dark:bg-[#0A84FF]/18 dark:text-[#64D2FF]"
+                      >
+                        {blurCsvRaw ? '顯示原文' : '模糊原文'}
+                      </button>
                     )}
                   </label>
                   <textarea
@@ -463,7 +468,7 @@ export function CsvImportModal({
                     value={csvText}
                     onChange={(e) => setCsvText(e.target.value)}
                     placeholder={`日期,商戶,金額,備註\n2026-12-05,譚仔三哥,64.00,午餐\n2026-12-06,MTR 港鐵,14.50,上班`}
-                    className={`w-full rounded-xl bg-[#F2F2F7] p-3 font-mono text-[11px] text-[#1D1D1F] outline-none dark:bg-[#2C2C2E] dark:text-white ${privacyInputClass(hideAmounts)}`}
+                    className={`w-full rounded-xl bg-[#F2F2F7] p-3 font-mono text-[11px] text-[#1D1D1F] outline-none dark:bg-[#2C2C2E] dark:text-white ${privacyInputClass(hideAmounts && blurCsvRaw)}`}
                   />
                 </div>
               </div>

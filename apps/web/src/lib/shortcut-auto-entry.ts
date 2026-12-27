@@ -5,6 +5,7 @@ import {
   parseHkdStringToCents,
   type AiTransactionDraftItemDto,
 } from '@ledgerflow/shared';
+import { parseHkBankSmsMessage } from './hk-bank-sms';
 import { localCreateManualTransaction } from './local-engine/vault-core';
 import { loadVault, SYSTEM_UNCAT_NAME } from './local-engine/vault-store';
 import { parseCantoneseVoiceBatch } from './voice';
@@ -16,7 +17,7 @@ export interface ShortcutAutoEntryResult {
   amountCents: number;
   accountName: string;
   categoryName: string | null;
-  txKind: 'expense' | 'income';
+  txKind: 'expense' | 'income' | 'refund' | 'transfer';
   summaryText: string;
 }
 
@@ -86,11 +87,17 @@ export function isShortcutTokenValid(candidate: string | null | undefined): bool
 }
 
 async function resolveShortcutDraft(search: string): Promise<{
-  txKind: 'expense' | 'income';
+  txKind: 'expense' | 'income' | 'refund' | 'transfer';
   merchantName: string;
   amountCents: number;
+  originalCurrency: string;
+  originalAmountCents: number;
+  fxRate: number;
+  occurredAt: string;
   accountId: string;
   accountName: string;
+  counterAccountId: string | null;
+  counterAccountName: string | null;
   expenseAccountId: string | null;
   expenseAccountName: string | null;
   revenueAccountId: string | null;
@@ -103,6 +110,7 @@ async function resolveShortcutDraft(search: string): Promise<{
   if (!isAuto) return null;
 
   const rawAmount = (params.get('amount') ?? '').trim();
+  const rawSms = (params.get('sms') ?? params.get('text') ?? params.get('msg') ?? '').trim();
   const rawMerchant = (params.get('merchant') ?? params.get('merchantName') ?? '').trim();
   const rawCard = (params.get('card') ?? params.get('account') ?? params.get('accountName') ?? '').trim();
   const rawCategory = (params.get('category') ?? params.get('cat') ?? '').trim();
@@ -113,6 +121,50 @@ async function resolveShortcutDraft(search: string): Promise<{
   const tokenProvided = (params.get('token') ?? '').trim();
 
   const vault = await loadVault();
+
+  // v8.8: 支援透過 &sms=<銀行或錢包短訊原文> 自動本機解析（嚴格攔截 OTP，絕不保存未去敏原文）
+  if (rawSms && !rawAmount) {
+    const smsRes = parseHkBankSmsMessage(rawSms, vault);
+    if (smsRes.status !== 'ok') return null;
+    const tx = smsRes.transaction;
+    if (!tx.suggestedAccountId) return null;
+    const counterAcc = tx.suggestedCounterAccountId
+      ? vault.accounts.find((a) => a.id === tx.suggestedCounterAccountId) ?? null
+      : null;
+
+    const minuteBucket = new Date().toISOString().slice(0, 16).replace(/[^0-9]/g, '');
+    const rawHashSrc = `sms|${minuteBucket}|${normalizeMerchantName(tx.merchantName)}|${tx.amountCents}|${tx.suggestedAccountId}`;
+    let hash = 2166136261;
+    for (let i = 0; i < rawHashSrc.length; i++) {
+      hash ^= rawHashSrc.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    const safeCustomDedupe = rawDedupe.replace(/[^A-Za-z0-9:_-]/g, '').slice(0, 64);
+    const clientDedupeKey =
+      safeCustomDedupe.length >= 8
+        ? safeCustomDedupe
+        : `sms_${minuteBucket}_${(hash >>> 0).toString(16)}`;
+
+    return {
+      txKind: tx.txKind,
+      merchantName: tx.merchantName,
+      amountCents: tx.amountCents,
+      originalCurrency: tx.originalCurrency,
+      originalAmountCents: tx.originalAmountCents,
+      fxRate: tx.fxRate,
+      occurredAt: tx.occurredAt,
+      accountId: tx.suggestedAccountId,
+      accountName: tx.suggestedAccountName ?? '銀行戶口',
+      counterAccountId: counterAcc?.id ?? null,
+      counterAccountName: counterAcc?.name ?? null,
+      expenseAccountId: tx.expenseAccountId,
+      expenseAccountName: tx.expenseAccountName,
+      revenueAccountId: tx.revenueAccountId,
+      note: 'iOS 訊息捷徑自動入帳',
+      clientDedupeKey,
+      tokenProvided,
+    };
+  }
 
   // v3.7: 支援透過 &preset=<範本ID或標題> 直接載入常用記帳範本
   const matchedPreset = rawPreset
@@ -250,8 +302,14 @@ async function resolveShortcutDraft(search: string): Promise<{
     txKind,
     merchantName,
     amountCents,
+    originalCurrency: 'HKD',
+    originalAmountCents: amountCents,
+    fxRate: 1,
+    occurredAt: new Date().toISOString(),
     accountId: finalAccount.id,
     accountName: finalAccount.name,
+    counterAccountId: null,
+    counterAccountName: null,
     expenseAccountId: txKind === 'expense' ? (matchedExpense?.id ?? null) : null,
     expenseAccountName: txKind === 'expense' ? (matchedExpense?.name ?? null) : null,
     revenueAccountId: txKind === 'income' ? (revenueAcc?.id ?? null) : null,
@@ -281,18 +339,18 @@ export async function resolveShortcutAutoEntryUrl(
         txKind: parsed.txKind,
         merchantName: parsed.merchantName,
         amountCents: parsed.amountCents,
-        originalCurrency: 'HKD',
-        originalAmountCents: parsed.amountCents,
-        fxRate: 1,
+        originalCurrency: parsed.originalCurrency,
+        originalAmountCents: parsed.originalAmountCents,
+        fxRate: parsed.fxRate,
         accountId: parsed.accountId,
         accountName: parsed.accountName,
-        counterAccountId: null,
-        counterAccountName: null,
+        counterAccountId: parsed.counterAccountId,
+        counterAccountName: parsed.counterAccountName,
         expenseAccountId: parsed.expenseAccountId,
         expenseAccountName: parsed.expenseAccountName,
         revenueAccountId: parsed.revenueAccountId,
         excludeFromBudget: false,
-        occurredAt: new Date().toISOString(),
+        occurredAt: parsed.occurredAt,
         note: parsed.note,
       },
     };
@@ -302,19 +360,29 @@ export async function resolveShortcutAutoEntryUrl(
     txKind: parsed.txKind,
     merchantName: parsed.merchantName,
     amountCents: parsed.amountCents,
-    originalCurrency: 'HKD',
-    fxRate: 1,
+    originalCurrency: parsed.originalCurrency,
+    originalAmountCents: parsed.originalCurrency !== 'HKD' ? parsed.originalAmountCents : undefined,
+    fxRate: parsed.fxRate,
     accountId: parsed.accountId,
-    expenseAccountId: parsed.expenseAccountId ?? undefined,
-    revenueAccountId: parsed.revenueAccountId ?? undefined,
+    counterAccountId: parsed.txKind === 'transfer' ? (parsed.counterAccountId ?? undefined) : undefined,
+    expenseAccountId:
+      parsed.txKind === 'expense' || parsed.txKind === 'refund'
+        ? (parsed.expenseAccountId ?? undefined)
+        : undefined,
+    revenueAccountId: parsed.txKind === 'income' ? (parsed.revenueAccountId ?? undefined) : undefined,
     note: parsed.note,
     isRecurring: false,
     excludeFromBudget: false,
-    occurredAt: new Date().toISOString(),
+    occurredAt: parsed.occurredAt,
     clientDedupeKey: parsed.clientDedupeKey,
   });
 
-  const catName = parsed.txKind === 'expense' ? parsed.expenseAccountName : '收入';
+  const catName =
+    parsed.txKind === 'expense' || parsed.txKind === 'refund'
+      ? parsed.expenseAccountName
+      : parsed.txKind === 'income'
+        ? '收入'
+        : '轉帳';
   return {
     mode: 'committed',
     result: {

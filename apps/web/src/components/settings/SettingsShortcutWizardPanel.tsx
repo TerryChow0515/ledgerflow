@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, Check, Copy, Eye, EyeOff, Link2, Play, RefreshCw, ShieldCheck, Smartphone, Zap } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Eye, EyeOff, Link2, MessageSquareText, Play, RefreshCw, ShieldCheck, Smartphone, Zap } from 'lucide-react';
 import { formatHkd, type QuickTemplateDto } from '@ledgerflow/shared';
 import {
   getOrCreateShortcutToken,
@@ -25,17 +25,21 @@ export function SettingsShortcutWizardPanel({
   showToast,
   setError,
   onAutoEntryCreated,
+  onOpenSmsImport,
 }: {
   templates?: QuickTemplateDto[];
   showToast: (msg: string) => void;
   setError: (msg: string | null) => void;
   onAutoEntryCreated: () => void;
+  onOpenSmsImport?: () => void;
 }) {
   const [token, setToken] = useState<string>(() => getOrCreateShortcutToken());
   const [showToken, setShowToken] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copiedSms, setCopiedSms] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
+  const [testingSms, setTestingSms] = useState(false);
 
   const basePath = import.meta.env.BASE_URL?.startsWith('/')
     ? import.meta.env.BASE_URL
@@ -50,6 +54,42 @@ export function SettingsShortcutWizardPanel({
   const displayedShortcutUrl = showToken
     ? shortcutTemplateUrl
     : `${appBaseUrl}?auto=1&token=${maskedToken}&merchant=商戶名稱&amount=交易金額&card=卡片名稱`;
+
+  const smsTemplateUrl = `${appBaseUrl}?auto=1&token=${token}&sms=訊息內容`;
+  const displayedSmsUrl = showToken
+    ? smsTemplateUrl
+    : `${appBaseUrl}?auto=1&token=${maskedToken}&sms=訊息內容`;
+
+  async function handleCopySms() {
+    try {
+      await navigator.clipboard.writeText(smsTemplateUrl);
+      setCopiedSms(true);
+      window.setTimeout(() => setCopiedSms(false), 2000);
+      showToast('已複製銀行 SMS 自動記帳捷徑網址');
+    } catch {
+      setError('無法自動複製，請手動長按複製下方網址');
+    }
+  }
+
+  async function handleSimulateSmsTest() {
+    setError(null);
+    setTestingSms(true);
+    try {
+      const sampleSms = '【中銀香港】您尾號0017的中銀信用卡於2026/12/27 12:30在TAMJAI SAMGOR消費HKD68.00。';
+      const res = await processShortcutAutoEntryUrl(
+        `?auto=1&token=${encodeURIComponent(token)}&sms=${encodeURIComponent(sampleSms)}&dedupe=smstest_${Date.now()}`,
+      );
+      if (res) {
+        triggerHaptic('success');
+        showToast(res.summaryText);
+        onAutoEntryCreated();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '測試 SMS 自動入帳失敗');
+    } finally {
+      setTestingSms(false);
+    }
+  }
 
   async function handleCopy() {
     try {
@@ -199,6 +239,72 @@ export function SettingsShortcutWizardPanel({
           <Play className="h-3.5 w-3.5" />
           {testing ? '測試寫入中...' : '一鍵模擬 Apple Pay 拍卡入帳（HK$24.50）'}
         </button>
+      </section>
+
+      {/* v8.8: 銀行 SMS / 付款通知自動記帳（iPhone 訊息自動化 + 批次貼上匯入） */}
+      <section className="ios-card space-y-3 p-4">
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#34C759]/14 text-[#248A3D] dark:bg-[#30D158]/22 dark:text-[#30D158]">
+            <MessageSquareText className="h-4.5 w-4.5" />
+          </span>
+          <div>
+            <h3 className="text-[15px] font-semibold text-[#1D1D1F] dark:text-white">
+              銀行 SMS / 付款通知自動記帳
+            </h3>
+            <p className="text-[11px] text-[#8E8E93]">
+              補齊非 Apple Pay 交易：支援中銀、HSBC、Mox、ZA、Citi、PayMe、AlipayHK、八達通
+            </p>
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-[#1C1C1E] p-3 text-[11px] text-[#F2F2F7] dark:bg-black">
+          <div className="mb-1.5 flex items-center justify-between gap-2 text-[#98989D]">
+            <span className="min-w-0 truncate">iOS 訊息自動化「打開 URL」範本</span>
+            <button
+              type="button"
+              onClick={() => void handleCopySms()}
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-semibold text-[#30D158]"
+            >
+              {copiedSms ? <Check className="h-3 w-3 shrink-0" /> : <Copy className="h-3 w-3 shrink-0" />}
+              {copiedSms ? '已複製' : '複製網址'}
+            </button>
+          </div>
+          <code className="block break-all font-mono leading-relaxed">{displayedSmsUrl}</code>
+        </div>
+
+        <div className="space-y-1.5 rounded-2xl bg-[#F2F2F7]/85 p-3 text-[11px] leading-relaxed text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]">
+          <p className="font-semibold text-[#1D1D1F] dark:text-white">
+            iPhone「訊息」自動化設定（4 步完成）：
+          </p>
+          <ol className="list-decimal space-y-1 pl-4">
+            <li>打開「捷徑 → 自動化」→「+」→ 選擇「訊息（Message）」。</li>
+            <li>「訊息包含」填入常用關鍵字（例如 `HK$`、`HKD`、`消費` 或 `付款`）→ 選「立即執行」。</li>
+            <li>先加「URL 編碼」把「捷徑輸入（訊息內容）」編碼，再加「打開 URL」並貼上上方網址（取代 `訊息內容`）。</li>
+            <li>完成！收到 OTP 驗證碼／保安編碼會於本機自動攔截略過，絕不寫入帳本亦不保留原文。</li>
+          </ol>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <button
+            type="button"
+            disabled={testingSms}
+            onClick={() => void handleSimulateSmsTest()}
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-[14px] bg-[#34C759]/14 py-2.5 text-[12px] font-semibold text-[#248A3D] transition active:opacity-80 disabled:opacity-50 dark:bg-[#30D158]/20 dark:text-[#30D158]"
+          >
+            <Play className="h-3.5 w-3.5" />
+            {testingSms ? '測試解析中...' : '模擬測試中銀 SMS（HK$68）'}
+          </button>
+          {onOpenSmsImport && (
+            <button
+              type="button"
+              onClick={onOpenSmsImport}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-[14px] bg-[#007AFF]/12 py-2.5 text-[12px] font-semibold text-[#007AFF] transition active:opacity-80 dark:bg-[#0A84FF]/20 dark:text-[#64D2FF]"
+            >
+              <MessageSquareText className="h-3.5 w-3.5" />
+              貼上多條 SMS 批次匯入
+            </button>
+          )}
+        </div>
       </section>
 
       {/* v3.7: iOS 鎖屏／主畫面快捷連結生成器 */}

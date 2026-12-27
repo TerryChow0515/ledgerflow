@@ -12,6 +12,7 @@ import {
   EyeOff,
   FileText,
   LayoutDashboard,
+  MessageSquareText,
   Mic,
   Plus,
   RefreshCw,
@@ -111,6 +112,9 @@ const PdfImportModal = lazy(() =>
 const GmailImportModal = lazy(() =>
   import('./components/GmailImportModal').then((m) => ({ default: m.GmailImportModal })),
 );
+const SmsImportModal = lazy(() =>
+  import('./components/SmsImportModal').then((m) => ({ default: m.SmsImportModal })),
+);
 const EditEntryModal = lazy(() =>
   import('./components/EditEntryModal').then((m) => ({ default: m.EditEntryModal })),
 );
@@ -159,6 +163,7 @@ export function App() {
   const [csvImportOpen, setCsvImportOpen] = useState(false);
   const [pdfImportOpen, setPdfImportOpen] = useState(false);
   const [gmailImportOpen, setGmailImportOpen] = useState(false);
+  const [smsImportOpen, setSmsImportOpen] = useState(false);
   const [sharedPdfFiles, setSharedPdfFiles] = useState<File[] | null>(null);
   const [sharedCsvFile, setSharedCsvFile] = useState<File | null>(null);
   const [sharedOcrFiles, setSharedOcrFiles] = useState<File[] | null>(null);
@@ -356,6 +361,7 @@ export function App() {
     csvImportOpen ||
     pdfImportOpen ||
     gmailImportOpen ||
+    smsImportOpen ||
     onboardingOpen ||
     Boolean(editTarget) ||
     Boolean(reconcileTarget) ||
@@ -438,6 +444,11 @@ export function App() {
         setGmailImportOpen(false);
         return;
       }
+      if (smsImportOpen) {
+        modalPushedRef.current = false;
+        setSmsImportOpen(false);
+        return;
+      }
       if (onboardingOpen) {
         modalPushedRef.current = false;
         setOnboardingOpen(false);
@@ -466,6 +477,7 @@ export function App() {
     pdfImportOpen,
     quickModalOpen,
     reconcileTarget,
+    smsImportOpen,
     voiceModalOpen,
   ]);
 
@@ -1506,6 +1518,7 @@ export function App() {
                 onOpenCsvImport={() => setCsvImportOpen(true)}
                 onOpenPdfImport={() => setPdfImportOpen(true)}
                 onOpenGmailImport={() => setGmailImportOpen(true)}
+                onOpenSmsImport={() => setSmsImportOpen(true)}
                 onOpenOnboarding={() => {
                   if (!settings && !settingsLoading) {
                     void loadSettings();
@@ -1642,6 +1655,17 @@ export function App() {
               >
                 <Sparkles className="h-4 w-4 shrink-0 text-[#5856D6] dark:text-[#A5A4FF]" />
                 <span>問 AI 助手</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFabQuickMenuOpen(false);
+                  setSmsImportOpen(true);
+                }}
+                className="col-span-2 flex items-center justify-center gap-2 rounded-2xl bg-white/90 px-3 py-2 text-center text-[12px] font-bold text-[#1D1D1F] shadow-2xs transition active:scale-95 dark:bg-[#2C2C2E] dark:text-white"
+              >
+                <MessageSquareText className="h-4 w-4 shrink-0 text-[#34C759] dark:text-[#30D158]" />
+                <span>貼上銀行 SMS</span>
               </button>
             </div>
           </div>
@@ -1854,6 +1878,21 @@ export function App() {
             assetAccounts={ledger?.assetAccounts ?? []}
             liabilityAccounts={ledger?.liabilityAccounts ?? []}
             expenseAccounts={ledger?.expenseAccounts ?? []}
+          />
+        )}
+
+        {smsImportOpen && (
+          <SmsImportModal
+            open={smsImportOpen}
+            onClose={() => setSmsImportOpen(false)}
+            assetAccounts={ledger?.assetAccounts ?? []}
+            liabilityAccounts={ledger?.liabilityAccounts ?? []}
+            expenseAccounts={ledger?.expenseAccounts ?? []}
+            onImported={(count) => {
+              setShortcutToast(`已由銀行 SMS 匯入 ${count} 筆交易`);
+              window.setTimeout(() => setShortcutToast(null), 3500);
+              void refreshCore('transactions');
+            }}
           />
         )}
 

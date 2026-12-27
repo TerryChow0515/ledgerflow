@@ -6,9 +6,14 @@ declare const self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: Array<{ url: string; revision: string | null }>;
 };
 
-self.skipWaiting();
 clientsClaim();
 cleanupOutdatedCaches();
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    void self.skipWaiting();
+  }
+});
 
 // v3.0 零後端 Local-First：完整快取所有靜態資源與 index.html，地鐵斷網冷啟動亦可 0ms 秒開
 precacheAndRoute(self.__WB_MANIFEST);

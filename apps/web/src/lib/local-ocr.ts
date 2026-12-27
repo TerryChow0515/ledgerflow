@@ -411,10 +411,11 @@ export function parseHkReceiptOrScreenshotOcrText(
     }
   }
 
-  // 擷取金額候選：支援兩位小數、OCR 斷開小數點、逗號誤辨及帶貨幣／TOTAL 關鍵字的整數金額（例 TOTAL HK$100 -> 10000）
+  // 擷取金額候選：支援兩位小數、OCR 斷開小數點、空格分隔仙位、逗號誤辨及帶貨幣／TOTAL 關鍵字的整數金額（例 TOTAL HK$100 -> 10000）
   const normalizeOcrMoneyLine = (raw: string) =>
     raw
       .replace(/\b20\d{2}[./-]\d{1,2}[./-]\d{1,2}\b/g, ' ')
+      .replace(/(港元|HKD|HK\$|\$|TOTAL|合計|總計)\s*[:：]?\s*(\d{1,4})\s+(\d{2})(?!\d)/gi, '$1 $2.$3')
       .replace(/(\d)\s*\.\s*(\d{2})\b/g, '$1.$2')
       .replace(/(\d{1,3}(?:,\d{3})*|\d+),(\d{2})(?!\d)/g, '$1.$2');
 
@@ -469,10 +470,22 @@ export function parseHkReceiptOrScreenshotOcrText(
     }
   }
 
-  const candidates: Array<{ cents: number; score: number; hasTotalKw: boolean }> = [];
-  const pushCandidate = (cents: number, score: number, hasTotalKw: boolean) => {
+  const candidates: Array<{
+    cents: number;
+    score: number;
+    hasTotalKw: boolean;
+    rawToken: string;
+    isIntegerMatch: boolean;
+  }> = [];
+  const pushCandidate = (
+    cents: number,
+    score: number,
+    hasTotalKw: boolean,
+    rawToken: string,
+    isIntegerMatch: boolean,
+  ) => {
     if (!Number.isSafeInteger(cents) || cents <= 0 || cents > 50_000_000) return;
-    candidates.push({ cents, score, hasTotalKw });
+    candidates.push({ cents, score, hasTotalKw, rawToken, isIntegerMatch });
   };
 
   lines.forEach((line, idx) => {
@@ -485,8 +498,9 @@ export function parseHkReceiptOrScreenshotOcrText(
     decimalMoneyPattern.lastIndex = 0;
     while ((m = decimalMoneyPattern.exec(cleanedForMoney)) !== null) {
       const hasCurrency = Boolean(m[1]);
+      const rawTok = m[2]!;
       try {
-        const cents = parseHkdStringToCents(m[2]!.replace(/,/g, ''));
+        const cents = parseHkdStringToCents(rawTok.replace(/,/g, ''));
         let score = 10 + bottomBonus;
         if (hasTotalKw) score += 120;
         if (hasCurrency) score += 35;
@@ -494,7 +508,7 @@ export function parseHkReceiptOrScreenshotOcrText(
           const diffRatio = Math.abs(cents - lineItemSumCents) / lineItemSumCents;
           if (diffRatio <= 0.05) score += 90;
         }
-        pushCandidate(cents, score, hasTotalKw);
+        pushCandidate(cents, score, hasTotalKw, rawTok, false);
       } catch {
         // ignore
       }
@@ -502,15 +516,16 @@ export function parseHkReceiptOrScreenshotOcrText(
 
     integerCurrencyPattern.lastIndex = 0;
     while ((m = integerCurrencyPattern.exec(cleanedForMoney)) !== null) {
+      const rawTok = m[2]!;
       try {
-        const cents = parseHkdStringToCents(m[2]!.replace(/,/g, ''));
+        const cents = parseHkdStringToCents(rawTok.replace(/,/g, ''));
         let score = 15 + 35 + bottomBonus;
         if (hasTotalKw) score += 120;
         if (lineItemCount >= 2 && lineItemSumCents > 0) {
           const diffRatio = Math.abs(cents - lineItemSumCents) / lineItemSumCents;
           if (diffRatio <= 0.05) score += 90;
         }
-        pushCandidate(cents, score, hasTotalKw);
+        pushCandidate(cents, score, hasTotalKw, rawTok, true);
       } catch {
         // ignore
       }
@@ -519,15 +534,16 @@ export function parseHkReceiptOrScreenshotOcrText(
     if (hasTotalKw) {
       totalIntegerPattern.lastIndex = 0;
       while ((m = totalIntegerPattern.exec(cleanedForMoney)) !== null) {
+        const rawTok = m[2]!;
         try {
-          const cents = parseHkdStringToCents(m[2]!.replace(/,/g, ''));
+          const cents = parseHkdStringToCents(rawTok.replace(/,/g, ''));
           let score = 130 + bottomBonus;
           if (m[1]) score += 35;
           if (lineItemCount >= 2 && lineItemSumCents > 0) {
             const diffRatio = Math.abs(cents - lineItemSumCents) / lineItemSumCents;
             if (diffRatio <= 0.05) score += 90;
           }
-          pushCandidate(cents, score, true);
+          pushCandidate(cents, score, true, rawTok, true);
         } catch {
           // ignore
         }
@@ -536,12 +552,14 @@ export function parseHkReceiptOrScreenshotOcrText(
   });
 
   candidates.sort((a, b) => b.score - a.score || b.cents - a.cents);
+  const topCandidate = candidates[0] ?? null;
   let bestAmountCents =
-    candidates[0]?.cents ?? bestBatch[0]?.amountCents ?? 0;
+    topCandidate?.cents ?? bestBatch[0]?.amountCents ?? 0;
 
   const warnings: string[] = [];
   let amountAutoRepaired = false;
-  // 小數點移位交叉校驗：例如誤讀 HK$1.00（100 分）但行項目加總為 HK$100.00（10,000 分）
+  // 雙向 100 倍小數點移位交叉校驗：
+  // 1) 誤讀 HK$1.00（100 分）但行項目加總為 HK$100.00（10,000 分）
   if (
     lineItemCount >= 2 &&
     lineItemSumCents >= 500 &&
@@ -552,11 +570,42 @@ export function parseHkReceiptOrScreenshotOcrText(
     amountAutoRepaired = true;
     warnings.push('偵測到小數點疑似偏移，已依收據項目加總自動校準總額，請核對確認。');
   } else if (
+    // 2) OCR 漏讀小數點：例如 TOTAL HK$100.00 變 TOTAL HK$10000，但行項目加總為 HK$100.00
+    lineItemCount >= 2 &&
+    lineItemSumCents >= 500 &&
+    bestAmountCents > 0 &&
+    Math.abs(bestAmountCents / 100 - lineItemSumCents) / lineItemSumCents <= 0.05
+  ) {
+    bestAmountCents = Math.round(bestAmountCents / 100);
+    amountAutoRepaired = true;
+    warnings.push('偵測到 OCR 疑漏讀小數點（已依項目加總自動校準），請核對確認。');
+  } else if (
+    // 3) 無行項目但為無千分位逗號的 5 位以上「...00」整數金額（如 HK$10000 ← HK$100.00）
+    topCandidate?.isIntegerMatch &&
+    !/,/.test(topCandidate.rawToken) &&
+    /^\d{3,}00$/.test(topCandidate.rawToken) &&
+    bestAmountCents >= 1_000_000
+  ) {
+    bestAmountCents = Math.round(bestAmountCents / 100);
+    amountAutoRepaired = true;
+    warnings.push(
+      `OCR 疑漏讀小數點（原文 ${topCandidate.rawToken}），已自動修正為 HK$${(bestAmountCents / 100).toFixed(2)}，請核對確認。`,
+    );
+  } else if (
+    topCandidate?.isIntegerMatch &&
+    !/,/.test(topCandidate.rawToken) &&
+    topCandidate.rawToken.length >= 4
+  ) {
+    warnings.push(
+      `OCR 辨識為無千分位整數「${topCandidate.rawToken}」，請核對是否漏讀小數點。`,
+    );
+    amountAutoRepaired = true;
+  } else if (
     lineItemCount >= 2 &&
     lineItemSumCents >= 500 &&
     bestAmountCents > 0 &&
     Math.abs(bestAmountCents - lineItemSumCents) / lineItemSumCents > 0.25 &&
-    !candidates[0]?.hasTotalKw
+    !topCandidate?.hasTotalKw
   ) {
     warnings.push('總額與行項目加總差異較大，建議套用前手動確認總額。');
   }
@@ -694,6 +743,47 @@ async function getOrInitTesseractWorker(onProgress?: (msg: string) => void): Pro
 }
 
 /**
+ * 對小尺寸收據／截圖進行 2x–3x 灰階對比放大（白底），保留 2px 小數點與清晰字母邊緣以提升 Tesseract 辨識準確率。
+ */
+async function preprocessSmallReceiptForOcr(blob: Blob): Promise<Blob> {
+  if (typeof document === 'undefined' || typeof createImageBitmap !== 'function') {
+    return blob;
+  }
+  try {
+    const bitmap = await createImageBitmap(blob);
+    const { width, height } = bitmap;
+    if (width >= 1000 && height >= 1000) {
+      bitmap.close?.();
+      return blob;
+    }
+    const minSide = Math.max(1, Math.min(width, height));
+    const maxSide = Math.max(1, Math.max(width, height));
+    const scale = Math.min(3, Math.max(1.5, Math.min(1000 / minSide, 2200 / maxSide)));
+    const targetW = Math.max(1, Math.round(width * scale));
+    const targetH = Math.max(1, Math.round(height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      bitmap.close?.();
+      return blob;
+    }
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, targetW, targetH);
+    ctx.filter = 'grayscale(1) contrast(1.28)';
+    ctx.drawImage(bitmap, 0, 0, targetW, targetH);
+    bitmap.close?.();
+    const out = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), 'image/png'),
+    );
+    return out ?? blob;
+  } catch {
+    return blob;
+  }
+}
+
+/**
  * 100% 本機圖片文字擷取：優先嘗試系統硬體加速 TextDetector，否則使用同源 WebAssembly Tesseract（繁中 + 英文）。
  */
 export async function extractImageTextLocally(
@@ -726,9 +816,10 @@ export async function extractImageTextLocally(
     }
   }
 
-  // 2) 同源 WASM Tesseract（eng + chi_tra）
+  // 2) 同源 WASM Tesseract（eng + chi_tra）：小尺寸截圖先做灰階對比放大以保留小數點
+  const processedBlob = await preprocessSmallReceiptForOcr(blob);
   const worker = await getOrInitTesseractWorker(onProgress);
-  const result = await worker.recognize(blob);
+  const result = await worker.recognize(processedBlob);
   return String(result?.data?.text ?? '').trim();
 }
 

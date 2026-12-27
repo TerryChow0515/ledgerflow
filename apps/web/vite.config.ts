@@ -48,7 +48,7 @@ export default defineConfig(({ mode }) => {
         strategies: 'injectManifest',
         srcDir: 'src',
         filename: 'sw.ts',
-        registerType: 'autoUpdate',
+        registerType: 'prompt',
         manifest: {
           name: '智帳通 LedgerFlow',
           short_name: '智帳通',

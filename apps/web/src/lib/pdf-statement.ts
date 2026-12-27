@@ -1457,6 +1457,22 @@ export function applySharedStatementSemantics<T extends StatementSemanticRow>(
     }
 
     // 資產／銀行帳戶
+    // 0. 明確收款語意（PAYME RECEIVED / FPS RECEIVED / 收到）優先修正為收入，避免被預設支出或誤負號蓋過
+    if (
+      row.txKind === 'expense' &&
+      !OUTFLOW_SENT_KEYWORD_RE.test(semText) &&
+      !EXPLICIT_TOPUP_RE.test(semText) &&
+      INFLOW_RECEIVED_KEYWORD_RE.test(semText)
+    ) {
+      row.txKind = 'income';
+      row.expenseAccountId = null;
+      row.expenseAccountName = null;
+      row.counterAccountId = null;
+      row.unmatchedAccountHint = null;
+      row.confidence = 'high';
+      continue;
+    }
+
     if (row.txKind === 'income' && REFUND_KEYWORD_RE.test(m) && !INCOME_SALARY_DIVIDEND_RE.test(m)) {
       const g = guessCategoryForStatementMerchant(m, merchantRules, accounts, 'refund', learningMemory);
       row.txKind = 'refund';

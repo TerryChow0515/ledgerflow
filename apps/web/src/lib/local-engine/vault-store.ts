@@ -1033,6 +1033,13 @@ export function recomputeAllAccountBalances(vault: LedgerVaultData, asOfNow?: Da
         if (existingIdx >= 0) {
           vault.entries.splice(existingIdx, 1);
         }
+        if (vault.dedupeKeys) {
+          for (const [dk, entryId] of Object.entries(vault.dedupeKeys)) {
+            if (entryId === anchor.anchorEntryId) {
+              delete vault.dedupeKeys[dk];
+            }
+          }
+        }
         continue;
       }
 

@@ -1,8 +1,13 @@
 import {
   getHkBillingCycleByOffset,
+  getHkDateParts,
   isNonLiquidAssetSubType,
 } from '@ledgerflow/shared';
-import { toEpochMs, type LedgerVaultData } from './local-engine/vault-store';
+import {
+  isEntryEffectiveForBalance,
+  toEpochMs,
+  type LedgerVaultData,
+} from './local-engine/vault-store';
 
 export interface NetWorthTrendPoint {
   cycleOffset: number;
@@ -45,9 +50,15 @@ export function computeNetWorthTrend(
     Object.values(vault.balanceAnchors ?? {}).map((a) => a.anchorEntryId),
   );
 
-  // 預先擷取所有非錨點分錄的毫秒時間與各戶口變動，令 O(N*M) 查詢極速完成
-  const nonAnchorEntries = vault.entries
-    .filter((e) => !anchorEntryIds.has(e.id))
+  // 預先擷取所有非錨點、非校準且已生效之分錄的毫秒時間與各戶口變動，避免重複計算校準差額與未來預定交易
+  const todayHkKey = getHkDateParts(now).dateKey;
+  const effectiveFlowEntries = vault.entries
+    .filter(
+      (e) =>
+        !anchorEntryIds.has(e.id) &&
+        e.txKind !== 'adjustment' &&
+        isEntryEffectiveForBalance(e, todayHkKey),
+    )
     .map((e) => ({
       ms: toEpochMs(e.occurredAt),
       lines: e.lines,
@@ -61,7 +72,7 @@ export function computeNetWorthTrend(
 
     const postCutoffDeltaByAcc = new Map<string, number>();
     if (offset < 0) {
-      for (const item of nonAnchorEntries) {
+      for (const item of effectiveFlowEntries) {
         if (item.ms >= cutoffMs) {
           for (const line of item.lines) {
             postCutoffDeltaByAcc.set(

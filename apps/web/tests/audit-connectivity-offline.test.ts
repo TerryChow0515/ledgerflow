@@ -609,6 +609,9 @@ describe('R3 連接與離線韌性審計（Connectivity & Offline Resilience）'
 
       await import('../src/sw');
 
+      // v8.9: 改為明確 prompt 更新模式，收到 SKIP_WAITING 訊息才呼叫 skipWaiting
+      expect(mockSelf.skipWaiting).not.toHaveBeenCalled();
+      swListeners.get('message')?.({ data: { type: 'SKIP_WAITING' } });
       expect(mockSelf.skipWaiting).toHaveBeenCalledTimes(1);
       expect(workboxMock.clientsClaim).toHaveBeenCalledTimes(1);
       expect(workboxMock.cleanupOutdatedCaches).toHaveBeenCalledTimes(1);

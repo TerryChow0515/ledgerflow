@@ -54,6 +54,7 @@ import {
   saveByokAiSettings,
 } from '../lib/byok-ai';
 import {
+  deleteLocalReceipt,
   getActiveLedgerId,
   loadVault,
   nextUuid,
@@ -209,6 +210,22 @@ export function QuickEntryModal({
   } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const ocrFileInputRef = useRef<HTMLInputElement | null>(null);
+  const ephemeralReceiptKeysRef = useRef<string[]>([]);
+
+  const cleanupEphemeralReceipts = (keepKeys?: Iterable<string>) => {
+    const keep = new Set(keepKeys ?? []);
+    const pending = ephemeralReceiptKeysRef.current;
+    if (pending.length === 0) return;
+    const remaining: string[] = [];
+    for (const k of pending) {
+      if (keep.has(k)) {
+        remaining.push(k);
+      } else {
+        void deleteLocalReceipt(k).catch(() => false);
+      }
+    }
+    ephemeralReceiptKeysRef.current = remaining;
+  };
 
   // 拆帳狀態
   const [splitMode, setSplitMode] = useState(false);
@@ -289,11 +306,19 @@ export function QuickEntryModal({
     };
   }, [receiptPreviewUrl]);
 
+  // 元件卸載時清除任何未入帳的暫存 OCR／收據圖片，避免孤兒收據殘留
+  useEffect(() => {
+    return () => {
+      cleanupEphemeralReceipts();
+    };
+  }, []);
+
   // (a) 開啟彈窗時重設或套用 AI 草稿
   useEffect(() => {
     if (!open) {
       recognitionRef.current?.stop?.();
       setListening(false);
+      cleanupEphemeralReceipts();
       return;
     }
 
@@ -678,6 +703,7 @@ export function QuickEntryModal({
     try {
       const compressed = await compressReceiptImage(file);
       const res = await api.uploadReceipt(compressed);
+      ephemeralReceiptKeysRef.current.push(res.receiptKey);
       setReceiptKey(res.receiptKey);
       setReceiptPreviewUrl(URL.createObjectURL(compressed));
       triggerHaptic('success');
@@ -749,6 +775,7 @@ export function QuickEntryModal({
       try {
         const compressed = await compressReceiptImage(file);
         const res = await api.uploadReceipt(compressed);
+        ephemeralReceiptKeysRef.current.push(res.receiptKey);
         setReceiptKey(res.receiptKey);
         setReceiptPreviewUrl(URL.createObjectURL(compressed));
         setUploadingReceipt(false);
@@ -773,6 +800,7 @@ export function QuickEntryModal({
         setOcrProgressText(`正在處理第 ${i + 1} / ${files.length} 張收據圖片...`);
         const compressed = await compressReceiptImage(f);
         const uploaded = await api.uploadReceipt(compressed);
+        ephemeralReceiptKeysRef.current.push(uploaded.receiptKey);
         if (!firstReceiptKey) {
           firstReceiptKey = uploaded.receiptKey;
           setReceiptKey(uploaded.receiptKey);
@@ -1067,6 +1095,17 @@ export function QuickEntryModal({
         }
       }
       saveLastAccountId(targetAccountId);
+      // 移除已成功入帳的收據鍵，避免關閉彈窗時誤刪已引用收據；未引用之暫存圖仍會自動清理
+      const savedKeys = items
+        .map((it) => it.receiptKey)
+        .filter((k): k is string => Boolean(k));
+      if (savedKeys.length > 0) {
+        const savedSet = new Set(savedKeys);
+        ephemeralReceiptKeysRef.current = ephemeralReceiptKeysRef.current.filter(
+          (k) => !savedSet.has(k),
+        );
+      }
+      cleanupEphemeralReceipts();
       triggerHaptic('success');
       onSuccess();
       setOcrDraft(null);
@@ -1682,6 +1721,13 @@ export function QuickEntryModal({
       if (txKind === 'expense') {
         saveLastAccountId(accountId);
       }
+
+      if (receiptKey) {
+        ephemeralReceiptKeysRef.current = ephemeralReceiptKeysRef.current.filter(
+          (k) => k !== receiptKey,
+        );
+      }
+      cleanupEphemeralReceipts();
 
       onSuccess();
 

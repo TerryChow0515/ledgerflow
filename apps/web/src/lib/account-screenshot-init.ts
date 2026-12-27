@@ -120,7 +120,43 @@ const ASSET_BALANCE_LABEL_RE =
   /(?:可用餘額|戶口結餘|帳戶結餘|賬戶結餘|總結餘|存款結餘|錢包餘額|餘額|結餘|總資產|總市值|市值|現值|available\s*balance|account\s*balance|ledger\s*balance|total\s*balance|total\s*assets|\bbalance\b)/i;
 
 const IGNORE_TRAP_LINE_RE =
-  /(?:最低還款|minimum\s*payment|min\.?\s*pay|回贈|獎賞錢|reward\s*cash|cashback|points|積分|截數日|到期日|還款日|statement\s*date|due\s*date|年利率|%?\s*p\.a\.|\bapr\b|電話|tel\b|熱線|hotline)/i;
+  /(?:最低還款|minimum\s*payment|min\.?\s*pay|回贈|獎賞錢|reward\s*cash|cashback|points|積分|a\.?\s*point|截數日|到期日|還款日|statement\s*date|due\s*date|年利率|%?\s*p\.a\.|\bapr\b|電話|tel\b|熱線|hotline|優惠券|禮券|現金券|coupon|voucher|用戶專屬|立即領取|立即登記|立即申請|立即參加|倍分|印花|返現|立減|推廣|獎賞|昨日收益|今日收益|累計收益|七日年化|萬份收益|年度[賬帳]單|拎福利|查年度|信用卡還款|繳費服務|購買禮券|兌換禮券|領取禮券|北上消費|本港生活|為你推薦|收\s*\/\s*付款|a\+\s*rewards)/i;
+
+// 錢包／銀行首頁常見捷徑按鈕、分頁標籤與促銷橫額（絕不可觸發建立新帳戶或誤判為信用卡）
+const UI_SHORTCUT_OR_PROMO_LINE_RE =
+  /(?:信用卡還款|繳費服務|旅行\+|查看全部|北上消費|本港生活|為你推薦|收\s*\/\s*付款|收付款|過數|掃描|我的|入錢|購買禮券|兌換禮券|領取禮券|查年度[賬帳]單|拎福利|a\+\s*rewards|a\.?\s*point|優惠券|禮券|現金券|coupon|voucher|用戶專屬|立即領取|立即登記|立即申請|立即參加|倍分|印花|返現|立減|推廣|獎賞|昨日收益|今日收益|累計收益)/i;
+
+// 促銷標籤鄰近關鍵字：若前一行或後一行出現這些詞，獨立的 HKD10／-$25 多屬優惠券或角標
+const PROMO_ADJACENT_RE =
+  /(?:優惠券|禮券|現金券|coupon|voucher|用戶專屬|立即領取|倍分|返現|立減|獎賞|中移動|交通|a\+\s*rewards)/i;
+
+// 首頁浮動按鈕／圖示 OCR 雜訊（掃描「總餘額 HKD」下一行金額時可略過）
+const BALANCE_GAP_NOISE_RE =
+  /^(?:入錢|轉入|存入|增值|提取|轉出|隱藏|顯示|[©®@•·|｜/\\<>()[\]{}oO0一\-+*=]+)$/;
+
+// 僅出現於錢包首頁「圖示捷徑列」而非真正帳戶標題的詞（除非同一行含金額或餘額字樣）
+const WALLET_MENU_ONLY_HINT_RE = /^(?:匯款|螞蟻銀行|淘寶|apple\s*pay)$/i;
+
+function isPromoAdjacentAmountLine(lines: string[], idx: number): boolean {
+  const cur = lines[idx] ?? '';
+  if (!cur) return false;
+  const isCompactPromoMoney =
+    /^(?:[+-]?\s*(?:HKD|HK\$|\$)\s*\d{1,4}(?:\.\d{1,2})?)$/i.test(cur.trim()) ||
+    /^-\s*(?:HKD|HK\$|\$)\s*\d{1,4}(?:\.\d{1,2})?$/i.test(cur.trim());
+  if (!isCompactPromoMoney) return false;
+  const prev = lines[idx - 1] ?? '';
+  const next = lines[idx + 1] ?? '';
+  return PROMO_ADJACENT_RE.test(prev) || PROMO_ADJACENT_RE.test(next);
+}
+
+function isNoiseOrPromoLine(lines: string[], idx: number): boolean {
+  const line = lines[idx] ?? '';
+  if (!line) return true;
+  if (IGNORE_TRAP_LINE_RE.test(line)) return true;
+  if (UI_SHORTCUT_OR_PROMO_LINE_RE.test(line)) return true;
+  if (isPromoAdjacentAmountLine(lines, idx)) return true;
+  return false;
+}
 
 const CURRENCY_PATTERNS: Array<{ re: RegExp; code: string }> = [
   { re: /\b(?:USD|US\$)\b|美元|美金/i, code: 'USD' },
@@ -319,13 +355,15 @@ function isNewAccountHeadingLine(line: string, topBankShortBrand: string | null)
   rule: BrandRule | null;
   isCardHint: boolean;
 } {
-  // 若此行主要是數值標籤行（如「可用信用額 HK$45,000」或「現時結欠 HK$4,280」），不應觸發拆新區塊
+  // 略過首頁捷徑按鈕／優惠券／收益雜訊（例如「信用卡還款」、「銀聯：學費10倍分」、「HKD10優惠券」）
   if (
     CARD_AVAILABLE_LABEL_RE.test(line) ||
     CARD_USED_LABEL_RE.test(line) ||
     CARD_LIMIT_LABEL_RE.test(line) ||
     ASSET_BALANCE_LABEL_RE.test(line) ||
-    IGNORE_TRAP_LINE_RE.test(line)
+    IGNORE_TRAP_LINE_RE.test(line) ||
+    UI_SHORTCUT_OR_PROMO_LINE_RE.test(line) ||
+    WALLET_MENU_ONLY_HINT_RE.test(line.trim())
   ) {
     return { isHeading: false, rule: null, isCardHint: false };
   }
@@ -361,12 +399,13 @@ function isNewAccountHeadingLine(line: string, topBankShortBrand: string | null)
 
 function blockHasMonetaryOrFieldSignal(lines: string[]): boolean {
   return lines.some(
-    (l) =>
-      CARD_AVAILABLE_LABEL_RE.test(l) ||
-      CARD_USED_LABEL_RE.test(l) ||
-      CARD_LIMIT_LABEL_RE.test(l) ||
-      ASSET_BALANCE_LABEL_RE.test(l) ||
-      Boolean(extractMoneyFromLine(l)),
+    (l, idx) =>
+      !isNoiseOrPromoLine(lines, idx) &&
+      (CARD_AVAILABLE_LABEL_RE.test(l) ||
+        CARD_USED_LABEL_RE.test(l) ||
+        CARD_LIMIT_LABEL_RE.test(l) ||
+        ASSET_BALANCE_LABEL_RE.test(l) ||
+        Boolean(extractMoneyFromLine(l))),
   );
 }
 
@@ -381,16 +420,26 @@ function parseSingleBlock(
   const { lines, rule } = block;
   if (lines.length === 0) return null;
 
-  const isCard =
-    block.isCardHint ||
-    rule?.kind === 'liability' ||
-    lines.some(
-      (l) =>
-        CARD_LIMIT_LABEL_RE.test(l) ||
-        CARD_AVAILABLE_LABEL_RE.test(l) ||
-        CARD_USED_LABEL_RE.test(l) ||
-        CARD_GENERIC_HEADING_RE.test(l),
-    );
+  // 先識別是否為明確信用卡品牌／電子錢包，並排除捷徑／促銷行對信用卡判斷的干擾
+  const hasExplicitCardBrand =
+    rule?.kind === 'liability' && HK_CREDIT_CARD_RULES.some((r) => r.label === rule.label);
+  const hasExplicitWalletRule =
+    rule?.kind === 'asset' && (rule.subType === 'ewallet' || rule.subType === 'octopus');
+  const signalLines = lines.filter((l, i) => !isNoiseOrPromoLine(lines, i));
+  const hasCardFieldLabels = signalLines.some(
+    (l) =>
+      CARD_LIMIT_LABEL_RE.test(l) ||
+      CARD_AVAILABLE_LABEL_RE.test(l) ||
+      CARD_USED_LABEL_RE.test(l),
+  );
+  const hasCardHeadingOnSignalLine = signalLines.some((l) => CARD_GENERIC_HEADING_RE.test(l));
+
+  const isCard = hasExplicitWalletRule
+    ? hasCardFieldLabels
+    : hasExplicitCardBrand ||
+      hasCardFieldLabels ||
+      block.isCardHint ||
+      hasCardHeadingOnSignalLine;
 
   const kind: 'asset' | 'liability' = isCard ? 'liability' : 'asset';
   let subType: EditableAccountSubType = isCard
@@ -438,28 +487,37 @@ function parseSingleBlock(
   let availableCreditCents: number | null = null;
   let assetBalanceCents: number | null = null;
   let fallbackProminentCents: number | null = null;
+  let fallbackDecimalCents: number | null = null;
 
   const findMoneyAtOrNext = (idx: number, allowPlainInt: boolean): number | null => {
     const cur = extractMoneyFromLine(lines[idx]!, { allowPlainInteger: allowPlainInt });
     if (cur !== null) return cur.cents;
-    const nextLine = lines[idx + 1];
-    if (
-      nextLine &&
-      !IGNORE_TRAP_LINE_RE.test(nextLine) &&
-      !CARD_AVAILABLE_LABEL_RE.test(nextLine) &&
-      !CARD_USED_LABEL_RE.test(nextLine) &&
-      !CARD_LIMIT_LABEL_RE.test(nextLine) &&
-      !ASSET_BALANCE_LABEL_RE.test(nextLine)
-    ) {
+    // 最多向下跨 2 行尋找數值，略過「入錢」或圖示 OCR 雜訊，但遇到其他標籤或促銷行即停
+    for (let step = 1; step <= 2; step += 1) {
+      const nextIdx = idx + step;
+      const nextLine = lines[nextIdx];
+      if (!nextLine) break;
+      if (isNoiseOrPromoLine(lines, nextIdx)) break;
+      if (
+        CARD_AVAILABLE_LABEL_RE.test(nextLine) ||
+        CARD_USED_LABEL_RE.test(nextLine) ||
+        CARD_LIMIT_LABEL_RE.test(nextLine) ||
+        ASSET_BALANCE_LABEL_RE.test(nextLine)
+      ) {
+        break;
+      }
+      if (BALANCE_GAP_NOISE_RE.test(nextLine.trim())) continue;
       const nxt = extractMoneyFromLine(nextLine, { allowPlainInteger: true });
       if (nxt !== null) return nxt.cents;
+      // 若為普通無數字雜訊短詞，僅在尚未跨到第 2 行時繼續往下找
+      if (step >= 2) break;
     }
     return null;
   };
 
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i]!;
-    if (IGNORE_TRAP_LINE_RE.test(line)) continue;
+    if (isNoiseOrPromoLine(lines, i)) continue;
 
     if (isCard) {
       // 必須先檢查「可用信用額」，避免被「信用額度」正則誤吃！
@@ -495,8 +553,13 @@ function parseSingleBlock(
     }
 
     const cand = extractMoneyFromLine(line, { allowPlainInteger: false });
-    if (cand !== null && cand.hasCurrencyPrefix && fallbackProminentCents === null) {
-      fallbackProminentCents = cand.cents;
+    if (cand !== null) {
+      if (cand.hasCurrencyPrefix && fallbackProminentCents === null) {
+        fallbackProminentCents = cand.cents;
+      }
+      if (/\.\d{2}\b/.test(line) && fallbackDecimalCents === null) {
+        fallbackDecimalCents = cand.cents;
+      }
     }
   }
 
@@ -544,6 +607,10 @@ function parseSingleBlock(
     if (assetBalanceCents !== null) {
       balanceCents = assetBalanceCents;
       confidence = 'high';
+    } else if (fallbackDecimalCents !== null) {
+      balanceCents = fallbackDecimalCents;
+      confidence = 'medium';
+      warnings.push('未見明確「餘額」標籤，已採用畫面兩位小數金額，請核對。');
     } else if (fallbackProminentCents !== null) {
       balanceCents = fallbackProminentCents;
       confidence = 'medium';
@@ -651,6 +718,16 @@ export function parseAccountBalancesFromOcrText(
           SUB_ACCOUNT_HEADING_RE.test(line));
 
       if (current && currentHasData) {
+        if (!current.rule && !current.isCardHint && hd.rule) {
+          // 若前一段尚未識別出品牌（例如 OCR 把大字餘額 47.00 排在 AlipayHK 標籤之前），直接併入此品牌區塊
+          current = {
+            lines: [...current.lines, line],
+            rule: hd.rule,
+            headingLine: line,
+            isCardHint: hd.isCardHint,
+          };
+          continue;
+        }
         blocks.push(current);
         current = {
           lines: [line],
@@ -693,7 +770,12 @@ export function parseAccountBalancesFromOcrText(
       current = { lines: [line], rule: null, headingLine: null, isCardHint: false };
     } else {
       current.lines.push(line);
-      if (!current.rule) {
+      if (
+        !current.rule &&
+        !IGNORE_TRAP_LINE_RE.test(line) &&
+        !UI_SHORTCUT_OR_PROMO_LINE_RE.test(line) &&
+        !WALLET_MENU_ONLY_HINT_RE.test(line.trim())
+      ) {
         const r = detectRuleOnLine(line);
         if (r) {
           current.rule = r;
@@ -715,8 +797,24 @@ export function parseAccountBalancesFromOcrText(
     if (parsed) drafts.push(parsed);
   }
 
+  // 若同一截圖已有明確餘額帳戶，過濾掉因促銷橫額／按鈕雜訊殘留的無金額低信心垃圾區塊
+  const hasRealBalanceDraft = drafts.some(
+    (d) => (d.balanceCents !== 0 || d.creditLimitCents !== null) && d.confidence !== 'low',
+  );
+  const filteredDrafts = hasRealBalanceDraft
+    ? drafts.filter(
+        (d) =>
+          !(
+            d.balanceCents === 0 &&
+            d.creditLimitCents === null &&
+            d.availableCreditCents === null &&
+            d.confidence === 'low'
+          ),
+      )
+    : drafts;
+
   return {
-    drafts,
+    drafts: filteredDrafts,
     redactedText: {
       sourceLabel,
       text: redactedLines.join('\n'),

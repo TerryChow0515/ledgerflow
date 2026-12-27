@@ -241,4 +241,75 @@ describe('v8.5 Screenshot Onboarding Auto-Account Setup', () => {
     expect(inspectVaultIntegritySync(v2, 0).status).toBe('healthy');
     expect(v2.accounts.find((a) => a.id === alipay.id)!.balanceCents).toBe(120_000);
   });
+
+  it('Test 7: ignores AlipayHK home-screen promo banners (HKD10優惠券, 銀聯10倍分) and shortcuts (信用卡還款, 螞蟻銀行), extracting AlipayHK HK$47.00 asset', async () => {
+    const vault = await loadVault();
+    const rawOcr = [
+      '21:37 5G 36',
+      '查年度賬單拎福利',
+      '理財 | 本港生活 | 北上消費',
+      '銀聯：學費10倍分',
+      '總餘額 HKD',
+      '入錢',
+      '47.00',
+      '昨日收益 + 0.00',
+      'A. Point',
+      '492',
+      'AlipayHK 餘額',
+      'Ant Bank 活期',
+      '47.00',
+      '0.00',
+      '繳費服務 匯款 A+ Rewards 旅行+ 螞蟻銀行',
+      '信用卡還款 淘寶 Apple Pay 北上消費 查看全部',
+      'HKD10優惠券',
+      '中移動用戶專屬',
+      '立即領取 >',
+      'HKD 10',
+      '為你推薦',
+      '全部 購買禮券 兌換禮券 領取禮券',
+      '-$25',
+      '交通',
+      '過數 掃描 收/付款 交通 我的',
+    ].join('\n');
+
+    const { drafts } = parseAccountBalancesFromOcrText(rawOcr, {
+      sourceLabel: 'AlipayHK 截圖',
+      existingAccounts: vault.accounts,
+    });
+
+    expect(drafts).toHaveLength(1);
+    const alipay = drafts[0]!;
+    expect(alipay.name).toBe('AlipayHK');
+    expect(alipay.kind).toBe('asset');
+    expect(alipay.subType).toBe('ewallet');
+    expect(alipay.balanceCents).toBe(4_700);
+    expect(alipay.confidence).toBe('high');
+  });
+
+  it('Test 8: handles garbled AlipayHK balance label and separate HKD 10 coupon line without turning into $10 credit card', async () => {
+    const vault = await loadVault();
+    const rawOcr = [
+      '信用卡還款',
+      '銀聯：學費10倍分',
+      'HKD 10',
+      '優惠券',
+      '中移動用戶專屬',
+      '47.00',
+      'AlipayHK',
+      '螞蟻銀行',
+    ].join('\n');
+
+    const { drafts } = parseAccountBalancesFromOcrText(rawOcr, {
+      sourceLabel: 'AlipayHK 截圖 2',
+      existingAccounts: vault.accounts,
+    });
+
+    expect(drafts).toHaveLength(1);
+    const alipay = drafts[0]!;
+    expect(alipay.name).toBe('AlipayHK');
+    expect(alipay.kind).toBe('asset');
+    expect(alipay.subType).toBe('ewallet');
+    expect(alipay.balanceCents).toBe(4_700);
+    expect(alipay.confidence).not.toBe('low');
+  });
 });

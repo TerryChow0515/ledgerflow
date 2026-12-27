@@ -90,11 +90,13 @@ export function computeAnnualMilestonesReport(
     }
   }
 
+  const positiveMonths = Array.from(monthExpenseMap.entries()).filter(([, cents]) => cents > 0);
   let mostFrugalMonth: AnnualHighlightsReport['mostFrugalMonth'] = null;
-  for (const [month, cents] of monthExpenseMap.entries()) {
-    if (cents <= 0) continue;
-    if (!mostFrugalMonth || cents < mostFrugalMonth.expenseCents) {
-      mostFrugalMonth = { monthLabel: `${month}月`, expenseCents: cents };
+  if (positiveMonths.length >= 2) {
+    for (const [month, cents] of positiveMonths) {
+      if (!mostFrugalMonth || cents < mostFrugalMonth.expenseCents) {
+        mostFrugalMonth = { monthLabel: `${month}月`, expenseCents: cents };
+      }
     }
   }
 

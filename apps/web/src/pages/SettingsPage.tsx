@@ -30,6 +30,7 @@ import {
 } from '../lib/local-engine/vault-core';
 import { getActiveLedgerMeta, listLedgers } from '../lib/local-engine/vault-store';
 import { displayHkd } from '../lib/privacy';
+import { checkForPwaUpdateNow } from '../lib/pwa-update';
 import {
   ACCENT_THEMES,
   applyAccentTheme,
@@ -154,6 +155,7 @@ export function SettingsPage({
   const [showAdvancedTools, setShowAdvancedTools] = useState(false);
   const [trashCount, setTrashCount] = useState(0);
   const [warrantyCount, setWarrantyCount] = useState(0);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
 
   const ledgers = listLedgers();
   const activeLedger = getActiveLedgerMeta();
@@ -681,8 +683,32 @@ export function SettingsPage({
           />
 
           {/* 版本與公開私隱／條款連結（符合 Google OAuth 驗證規範） */}
-          <div className="space-y-1 pb-2 text-center text-[11px] text-[#8E8E93]">
-            <p>智帳通 LedgerFlow v8.9 · 零伺服器本機優先版</p>
+          <div className="space-y-1.5 pb-2 text-center text-[11px] text-[#8E8E93]">
+            <p className="flex items-center justify-center gap-2">
+              <span>智帳通 LedgerFlow v9.0 · 零伺服器本機優先版</span>
+              <button
+                type="button"
+                disabled={checkingUpdate}
+                onClick={async () => {
+                  setCheckingUpdate(true);
+                  try {
+                    const status = await checkForPwaUpdateNow({ force: true });
+                    if (status === 'update_found') {
+                      showToast('發現新版本，請點擊上方橫幅更新');
+                    } else if (status === 'offline') {
+                      showToast('離線模式，連線後自動檢查更新');
+                    } else {
+                      showToast('目前已是最新版本 v9.0');
+                    }
+                  } finally {
+                    setCheckingUpdate(false);
+                  }
+                }}
+                className="rounded-full bg-[#007AFF]/12 px-2 py-0.5 text-[10px] font-semibold text-[#007AFF] transition active:scale-[0.97] disabled:opacity-50 dark:bg-[#0A84FF]/20 dark:text-[#64D2FF]"
+              >
+                {checkingUpdate ? '檢查中…' : '檢查更新'}
+              </button>
+            </p>
             <p className="flex items-center justify-center gap-3">
               <a
                 href={`${import.meta.env.BASE_URL}privacy.html`}

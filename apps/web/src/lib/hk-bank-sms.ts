@@ -11,7 +11,10 @@ import {
 } from '@ledgerflow/shared';
 import { lookupLearningSuggestion } from './learning-memory';
 import { SYSTEM_UNCAT_NAME, type LedgerVaultData } from './local-engine/vault-store';
-import { guessCategoryForStatementMerchant } from './pdf-statement';
+import {
+  guessCategoryForStatementMerchant,
+  resolveRevenueAccountForIncome,
+} from './pdf-statement';
 import { redactPiiText } from './pii-redact';
 
 export type SmsTxKind = 'expense' | 'income' | 'refund' | 'transfer';
@@ -436,10 +439,7 @@ export function parseHkBankSmsMessage(
       }
     }
   } else if (txKind === 'income') {
-    const activeRevs = vault.accounts
-      .filter((a) => a.kind === 'revenue' && a.isActive)
-      .sort((a, b) => a.sortOrder - b.sortOrder);
-    revenueAccountId = activeRevs[0]?.id ?? null;
+    revenueAccountId = resolveRevenueAccountForIncome(merchantName, vault.accounts)?.id ?? null;
   }
 
   const isDuplicate = isDuplicateOfVault(

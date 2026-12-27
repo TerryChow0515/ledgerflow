@@ -46,6 +46,7 @@ export interface ParsedStatementRow {
   expenseAccountId: string | null;
   expenseAccountName: string | null;
   counterAccountId?: string | null;
+  revenueAccountId?: string | null;
   transferDirection?: 'out' | 'in';
   semanticTag?: StatementSemanticTag | null;
   unmatchedAccountHint?: string | null;
@@ -511,6 +512,57 @@ export function matchWalletAccountForFps(
     (a) => a.subType !== 'octopus' && !/八達通|octopus/i.test(a.name),
   );
   return nonOctopus?.id ?? candidates[0]!.id;
+}
+
+/**
+ * 為未指定錢包品牌的通用 FPS / 轉帳尋找「另一間銀行戶口」；絕不臆測 PayMe 或八達通。
+ */
+export function findOtherBankAccountForFps(
+  accounts: AccountDto[],
+  excludeAccountId: string,
+): AccountDto | null {
+  return (
+    accounts.find(
+      (a) =>
+        a.isActive &&
+        a.id !== excludeAccountId &&
+        a.kind === 'asset' &&
+        a.subType === 'bank',
+    ) ?? null
+  );
+}
+
+/**
+ * 依商戶／描述語意解析對應收入分類：
+ * - SALARY / 出糧 / 薪金 → 薪金收入
+ * - BONUS / 花紅 / 獎金 → 獎金／花紅
+ * - DIVIDEND / INTEREST / 股息 / 利息 → 股息／利息
+ * - FREELANCE / 兼職 / 副業 → 兼職／副業
+ * - 其餘非薪金入帳（如 PAYME RECEIVED / FPS RECEIVED）→ 其他收入
+ */
+export function resolveRevenueAccountForIncome(
+  merchantName: string,
+  accounts: AccountDto[],
+): AccountDto | null {
+  const rev = accounts
+    .filter((a) => a.kind === 'revenue' && a.isActive)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+  if (rev.length === 0) return null;
+
+  const text = merchantName.trim();
+  if (/\b(?:salary|payroll|wage|wages|autopay\s*sal)\b|薪金|出糧|月薪|人工|底薪|發薪/i.test(text)) {
+    return rev.find((a) => a.name === '薪金收入' || /薪金/.test(a.name)) ?? rev[0]!;
+  }
+  if (/\b(?:bonus|commission)\b|花紅|獎金|雙糧|津貼|佣金/i.test(text)) {
+    return rev.find((a) => /獎金|花紅/.test(a.name)) ?? rev.find((a) => /其他收入/.test(a.name)) ?? rev[0]!;
+  }
+  if (/\b(?:dividend|interest|int\s*cr|coupon)\b|股息|派息|利息|定存息/i.test(text)) {
+    return rev.find((a) => /股息|利息/.test(a.name)) ?? rev.find((a) => /其他收入/.test(a.name)) ?? rev[0]!;
+  }
+  if (/\b(?:freelance|part[\s-]?time|side\s*hustle|consulting)\b|兼職|副業|外快/i.test(text)) {
+    return rev.find((a) => /兼職|副業/.test(a.name)) ?? rev.find((a) => /其他收入/.test(a.name)) ?? rev[0]!;
+  }
+  return rev.find((a) => /其他收入/.test(a.name)) ?? rev[0]!;
 }
 
 /**
@@ -1320,6 +1372,7 @@ export interface StatementSemanticRow {
   expenseAccountId: string | null;
   expenseAccountName: string | null;
   counterAccountId?: string | null;
+  revenueAccountId?: string | null;
   transferDirection?: 'out' | 'in';
   semanticTag?: StatementSemanticTag | null;
   unmatchedAccountHint?: string | null;
@@ -1426,11 +1479,9 @@ export function applySharedStatementSemantics<T extends StatementSemanticRow>(
     );
   };
 
+  // v9.0: 通用 FPS / SELF 互轉只配對「另一銀行戶口」，絕不臆測 PayMe
   const findSelfTransferAccount = (): AccountDto | undefined =>
-    otherAssets.find((a) => a.subType === 'bank') ??
-    otherAssets.find((a) => a.subType === 'ewallet') ??
-    otherAssets[0] ??
-    otherPayment[0];
+    targetAccountId ? (findOtherBankAccountForFps(accounts, targetAccountId) ?? undefined) : undefined;
 
   const out = rows.map((r) => ({ ...r }));
 
@@ -1468,9 +1519,16 @@ export function applySharedStatementSemantics<T extends StatementSemanticRow>(
       row.expenseAccountId = null;
       row.expenseAccountName = null;
       row.counterAccountId = null;
+      row.revenueAccountId =
+        row.revenueAccountId ?? resolveRevenueAccountForIncome(row.merchantName, accounts)?.id ?? null;
       row.unmatchedAccountHint = null;
       row.confidence = 'high';
       continue;
+    }
+
+    if (row.txKind === 'income' && !REFUND_KEYWORD_RE.test(m)) {
+      row.revenueAccountId =
+        row.revenueAccountId ?? resolveRevenueAccountForIncome(row.merchantName, accounts)?.id ?? null;
     }
 
     if (row.txKind === 'income' && REFUND_KEYWORD_RE.test(m) && !INCOME_SALARY_DIVIDEND_RE.test(m)) {
@@ -1557,20 +1615,25 @@ export function applySharedStatementSemantics<T extends StatementSemanticRow>(
         }
       }
 
-      // 4. 明確標示 SELF / 本人同名互轉
+      // 4. 明確標示 SELF / 本人同名互轉（若無第二銀行戶口，改提示用戶指定，絕不臆測 PayMe）
       if (EXPLICIT_SELF_TRANSFER_RE.test(semText) && !INCOME_SALARY_DIVIDEND_RE.test(m)) {
         const peer = findSelfTransferAccount();
+        row.transferDirection = row.txKind === 'income' ? 'in' : 'out';
+        row.txKind = 'transfer';
+        row.expenseAccountId = null;
+        row.expenseAccountName = null;
+        row.revenueAccountId = null;
+        row.semanticTag = 'self_transfer';
         if (peer) {
-          row.transferDirection = row.txKind === 'income' ? 'in' : 'out';
-          row.txKind = 'transfer';
           row.counterAccountId = peer.id;
-          row.expenseAccountId = null;
-          row.expenseAccountName = null;
-          row.semanticTag = 'self_transfer';
           row.unmatchedAccountHint = null;
           row.confidence = 'high';
-          continue;
+        } else {
+          row.counterAccountId = null;
+          row.unmatchedAccountHint = '其他銀行戶口';
+          row.confidence = 'low';
         }
+        continue;
       }
     }
 
@@ -1588,57 +1651,69 @@ export function applySharedStatementSemantics<T extends StatementSemanticRow>(
   // Pass 2：同批次 72 小時內「同額一出一入 FPS／轉帳」自動配對淨額化
   if (!isCreditCardTarget && targetAccount && otherPayment.length > 0) {
     const peer = findSelfTransferAccount();
-    if (peer) {
-      const isFpsOrTrfLike = (m: string) =>
-        !INCOME_SALARY_DIVIDEND_RE.test(m) &&
-        (detectGenericFpsTransfer(m) ||
-          /\b(?:fps|transfer|trf|edda|self|轉帳|轉數快|過數)\b/i.test(m));
+    const isFpsOrTrfLike = (m: string) =>
+      !INCOME_SALARY_DIVIDEND_RE.test(m) &&
+      (detectGenericFpsTransfer(m) ||
+        /\b(?:fps|transfer|trf|edda|self|轉帳|轉數快|過數)\b/i.test(m));
 
-      const usedIdx = new Set<number>();
-      for (let i = 0; i < out.length; i++) {
-        if (usedIdx.has(i)) continue;
-        const a = out[i]!;
-        const aIsOut =
-          a.txKind === 'expense' || (a.txKind === 'transfer' && a.transferDirection !== 'in');
-        if (!aIsOut || !isFpsOrTrfLike(a.merchantName)) continue;
+    const usedIdx = new Set<number>();
+    for (let i = 0; i < out.length; i++) {
+      if (usedIdx.has(i)) continue;
+      const a = out[i]!;
+      const aIsOut =
+        a.txKind === 'expense' || (a.txKind === 'transfer' && a.transferDirection !== 'in');
+      if (!aIsOut || !isFpsOrTrfLike(a.merchantName)) continue;
 
-        const aMs = Date.parse(a.occurredAt);
-        let matchJ = -1;
-        let bestDiff = Infinity;
-        for (let j = 0; j < out.length; j++) {
-          if (i === j || usedIdx.has(j)) continue;
-          const b = out[j]!;
-          const bIsIn =
-            b.txKind === 'income' || (b.txKind === 'transfer' && b.transferDirection === 'in');
-          if (!bIsIn || b.amountCents !== a.amountCents || !isFpsOrTrfLike(b.merchantName)) continue;
-          const diff = Math.abs(Date.parse(b.occurredAt) - aMs);
-          if (diff <= 3 * 86400_000 && diff < bestDiff) {
-            bestDiff = diff;
-            matchJ = j;
-          }
-        }
-
-        if (matchJ >= 0) {
-          usedIdx.add(i);
-          usedIdx.add(matchJ);
-          const b = out[matchJ]!;
-          a.txKind = 'transfer';
-          a.counterAccountId = peer.id;
-          a.transferDirection = 'out';
-          a.expenseAccountId = null;
-          a.expenseAccountName = null;
-          a.semanticTag = 'paired_self_transfer';
-          a.confidence = 'high';
-
-          b.txKind = 'transfer';
-          b.counterAccountId = peer.id;
-          b.transferDirection = 'in';
-          b.expenseAccountId = null;
-          b.expenseAccountName = null;
-          b.semanticTag = 'paired_self_transfer';
-          b.confidence = 'high';
+      const aMs = Date.parse(a.occurredAt);
+      let matchJ = -1;
+      let bestDiff = Infinity;
+      for (let j = 0; j < out.length; j++) {
+        if (i === j || usedIdx.has(j)) continue;
+        const b = out[j]!;
+        const bIsIn =
+          b.txKind === 'income' || (b.txKind === 'transfer' && b.transferDirection === 'in');
+        if (!bIsIn || b.amountCents !== a.amountCents || !isFpsOrTrfLike(b.merchantName)) continue;
+        const diff = Math.abs(Date.parse(b.occurredAt) - aMs);
+        if (diff <= 3 * 86400_000 && diff < bestDiff) {
+          bestDiff = diff;
+          matchJ = j;
         }
       }
+
+      if (matchJ >= 0) {
+        usedIdx.add(i);
+        usedIdx.add(matchJ);
+        const b = out[matchJ]!;
+        a.txKind = 'transfer';
+        a.counterAccountId = peer?.id ?? null;
+        a.unmatchedAccountHint = peer ? null : '其他銀行戶口';
+        a.transferDirection = 'out';
+        a.expenseAccountId = null;
+        a.expenseAccountName = null;
+        a.revenueAccountId = null;
+        a.semanticTag = 'paired_self_transfer';
+        a.confidence = peer ? 'high' : 'low';
+
+        b.txKind = 'transfer';
+        b.counterAccountId = peer?.id ?? null;
+        b.unmatchedAccountHint = peer ? null : '其他銀行戶口';
+        b.transferDirection = 'in';
+        b.expenseAccountId = null;
+        b.expenseAccountName = null;
+        b.revenueAccountId = null;
+        b.semanticTag = 'paired_self_transfer';
+        b.confidence = peer ? 'high' : 'low';
+      }
+    }
+  }
+
+  // 最終確保所有收入行均已填入正確語意的收入分類
+  for (const row of out) {
+    if (row.txKind === 'income') {
+      row.revenueAccountId =
+        row.revenueAccountId ?? resolveRevenueAccountForIncome(row.merchantName, accounts)?.id ?? null;
+    } else if (row.revenueAccountId) {
+      row.revenueAccountId = null;
     }
   }
 
@@ -1885,6 +1960,10 @@ export function parseHkBankStatementLines(
       expenseAccountId: txKind === 'expense' || txKind === 'refund' ? cat.id : null,
       expenseAccountName: txKind === 'expense' || txKind === 'refund' ? cat.name : null,
       counterAccountId: cat.counterAccountId ?? null,
+      revenueAccountId:
+        txKind === 'income'
+          ? (resolveRevenueAccountForIncome(merchantName, expenseAccounts)?.id ?? null)
+          : null,
       learningMatched: cat.learningMatched,
       isDuplicate,
       isPaymentNotice,

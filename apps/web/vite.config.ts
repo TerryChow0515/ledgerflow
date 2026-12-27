@@ -1,7 +1,13 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+
+const pkg = JSON.parse(readFileSync(resolve(__dirname, '../../package.json'), 'utf8')) as {
+  version: string;
+};
 
 // 僅於正式建置注入 CSP（開發模式 HMR 需要 inline script，故不套用）；connect-src 需容許用戶自訂 https AI 端點
 const CONTENT_SECURITY_POLICY = [
@@ -30,6 +36,18 @@ const injectCsp = () => ({
   ],
 });
 
+const emitVersionJsonPlugin = () => ({
+  name: 'ledgerflow-emit-version-json',
+  apply: 'build' as const,
+  closeBundle() {
+    writeFileSync(
+      resolve(__dirname, 'dist/version.json'),
+      JSON.stringify({ version: pkg.version, builtAt: new Date().toISOString() }, null, 2),
+      'utf8',
+    );
+  },
+});
+
 export default defineConfig(({ mode }) => {
   const isNativeBuild = mode === 'native';
   const rawBase = process.env.VITE_BASE_PATH?.trim() || '/';
@@ -39,10 +57,14 @@ export default defineConfig(({ mode }) => {
   return {
     // 原生 Capacitor App 使用相對路徑；GitHub Pages 透過 VITE_BASE_PATH=/ledgerflow/ 自動適配子路徑
     base: resolvedBase,
+    define: {
+      __APP_VERSION__: JSON.stringify(pkg.version),
+    },
     plugins: [
       react(),
       tailwindcss(),
       injectCsp(),
+      emitVersionJsonPlugin(),
       VitePWA({
         disable: isNativeBuild,
         strategies: 'injectManifest',
@@ -136,6 +158,7 @@ export default defineConfig(({ mode }) => {
           // v8.4 瘦身：首屏只預快取核心殼層與主要圖示，重型 PDF/OCR Worker 改為首次使用時 runtime cache
           globPatterns: ['**/*.{js,mjs,css,html,svg,png,ico,woff2}'],
           globIgnores: [
+            'version.json',
             '**/tesseract*',
             '**/pdf.worker*',
             '**/vendor-pdf*',

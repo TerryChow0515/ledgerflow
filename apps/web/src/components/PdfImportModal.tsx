@@ -57,12 +57,13 @@ import {
   detectGenericFpsTransfer,
   extractTextLinesFromPdfFile,
   findExactAccountForHint,
+  findOtherBankAccountForFps,
   getRecommendedAccountSpecForHint,
   isLikelyCreditCardStatement,
   matchAccountForBankHint,
-  matchWalletAccountForFps,
   parseHkBankStatementLines,
   PdfPasswordRequiredError,
+  resolveRevenueAccountForIncome,
   type ParsedStatementRow,
 } from '../lib/pdf-statement';
 import { ModalSheet } from './ModalSheet';
@@ -93,7 +94,7 @@ export function PdfImportModal({
   assetAccounts,
   liabilityAccounts,
   expenseAccounts,
-  revenueAccounts: _revenueAccounts,
+  revenueAccounts,
   initialFiles = null,
   onInitialFilesConsumed,
 }: PdfImportModalProps) {
@@ -216,7 +217,8 @@ export function PdfImportModal({
     );
     const defaultTarget = bank?.id ?? assetAccounts[0]?.id ?? liabilityAccounts[0]?.id ?? '';
     setTargetAccountId(defaultTarget);
-    setFpsTargetWalletId(matchWalletAccountForFps(assetAccounts, defaultTarget));
+    // v9.0: 僅於存在另一間銀行戶口時預設 FPS 目標；絕不臆測 PayMe 或八達通
+    setFpsTargetWalletId(findOtherBankAccountForFps(assetAccounts, defaultTarget)?.id ?? '');
     setBulkCategoryId(visibleExpenseAccounts[0]?.id ?? expenseAccounts[0]?.id ?? '');
   }, [open, assetAccounts, liabilityAccounts, visibleExpenseAccounts, expenseAccounts]);
 
@@ -226,11 +228,7 @@ export function PdfImportModal({
       if (prev && prev !== targetAccountId && paymentAccounts.some((a) => a.id === prev)) {
         return prev;
       }
-      return (
-        matchWalletAccountForFps(effectiveAssetAccounts, targetAccountId) ||
-        paymentAccounts.find((a) => a.id !== targetAccountId)?.id ||
-        ''
-      );
+      return findOtherBankAccountForFps(effectiveAssetAccounts, targetAccountId)?.id ?? '';
     });
   }, [targetAccountId, effectiveAssetAccounts, paymentAccounts]);
 
@@ -842,6 +840,12 @@ export function PdfImportModal({
                   ? (r.expenseAccountId ?? defaultExp)
                   : null,
               counterAccountId: r.txKind === 'transfer' ? (r.counterAccountId ?? null) : null,
+              revenueAccountId:
+                r.txKind === 'income'
+                  ? (r.revenueAccountId ??
+                    resolveRevenueAccountForIncome(r.merchantName, revenueAccounts)?.id ??
+                    null)
+                  : null,
               transferDirection: r.txKind === 'transfer' ? r.transferDirection : undefined,
               excludeFromBudget: false,
               note: `PDF 月結單匯入${bankHint ? `（${bankHint}）` : ''}`,
@@ -1519,8 +1523,11 @@ export function PdfImportModal({
                         value={fpsTargetWalletId}
                         onChange={(e) => setFpsTargetWalletId(e.target.value)}
                         aria-label="FPS 轉帳目標帳戶"
-                        className="min-w-0 max-w-[140px] rounded-xl bg-white px-2 py-1 text-[11px] font-semibold text-[#1D1D1F] dark:bg-[#1C1C1E] dark:text-white"
+                        className="min-w-0 max-w-[150px] rounded-xl bg-white px-2 py-1 text-[11px] font-semibold text-[#1D1D1F] dark:bg-[#1C1C1E] dark:text-white"
                       >
+                        {!fpsTargetWalletId && (
+                          <option value="">請選擇目標帳戶...</option>
+                        )}
                         {transferCandidates.map((acc) => (
                           <option key={acc.id} value={acc.id}>
                             → {acc.icon} {acc.name}
@@ -1744,9 +1751,12 @@ export function PdfImportModal({
                                 txKind: nextKind,
                                 counterAccountId:
                                   nextKind === 'transfer'
-                                    ? (r.counterAccountId ??
-                                      fpsTargetWalletId ??
-                                      transferCandidates[0]?.id ??
+                                    ? (r.counterAccountId ?? (fpsTargetWalletId || null))
+                                    : null,
+                                revenueAccountId:
+                                  nextKind === 'income'
+                                    ? (r.revenueAccountId ??
+                                      resolveRevenueAccountForIncome(r.merchantName, revenueAccounts)?.id ??
                                       null)
                                     : null,
                                 unmatchedAccountHint: null,
@@ -1865,6 +1875,35 @@ export function PdfImportModal({
                             {c.icon} {c.name}
                           </option>
                         ))}
+                      </select>
+                    )}
+
+                    {row.txKind === 'income' && (
+                      <select
+                        value={
+                          row.revenueAccountId ??
+                          resolveRevenueAccountForIncome(row.merchantName, revenueAccounts)?.id ??
+                          revenueAccounts[0]?.id ??
+                          ''
+                        }
+                        onChange={(e) =>
+                          setRows((prev) =>
+                            prev.map((r) =>
+                              r.id === row.id ? { ...r, revenueAccountId: e.target.value || null } : r,
+                            ),
+                          )
+                        }
+                        className="rounded-lg bg-[#34C759]/14 px-2 py-0.5 text-[11px] font-semibold text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]"
+                      >
+                        {revenueAccounts.length > 0 ? (
+                          revenueAccounts.map((rev) => (
+                            <option key={rev.id} value={rev.id}>
+                              {rev.icon} {rev.name}
+                            </option>
+                          ))
+                        ) : (
+                          <option value="">💰 薪金／一般收入</option>
+                        )}
                       </select>
                     )}
 

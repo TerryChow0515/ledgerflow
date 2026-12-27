@@ -21,6 +21,7 @@ import {
   detectBankHint,
   findExactAccountForHint,
   getRecommendedAccountSpecForHint,
+  resolveRevenueAccountForIncome,
 } from '../lib/pdf-statement';
 import { ModalSheet } from './ModalSheet';
 
@@ -783,7 +784,12 @@ export function CsvImportModal({
                             </select>
                           ) : row.txKind === 'income' ? (
                             <select
-                              value={row.revenueAccountId ?? revenueAccounts[0]?.id ?? ''}
+                              value={
+                                row.revenueAccountId ??
+                                resolveRevenueAccountForIncome(row.merchantName, revenueAccounts)?.id ??
+                                revenueAccounts[0]?.id ??
+                                ''
+                              }
                               onChange={(e) =>
                                 setRows((prev) =>
                                   prev.map((r, i) =>

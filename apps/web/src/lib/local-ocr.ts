@@ -45,12 +45,12 @@ const IGNORE_AMOUNT_LINE_RE =
 
 const LOCAL_HK_CATEGORY_HINTS: Array<{ re: RegExp; tokens: string[]; receiptType?: ReceiptOcrDraftDto['receiptType'] }> = [
   {
-    re: /tamjai|譚仔|mcdonald|麥當勞|starbucks|星巴克|pacific\s*coffee|fairwood|大快活|cafe\s*de\s*coral|大家樂|maxim|美心|saizeriya|薩莉亞|bakehouse|heytea|喜茶|luckin|瑞幸|tenren|天仁|pret\s*a\s*manger|shake\s*shack|five\s*guys|mos\s*burger|outback|nam\s*kee|南記|kee\s*wah|奇華|arome|東海堂|saint\s*honore|聖安娜|chateraise|deliveroo|foodpanda|keeta|uber\s*eats|sushiro|壽司郎|genki|元気|元氣|tsui\s*wah|翠華|kfc|pizza|phd|吉野家|restaurant|cafe|bakery|catering|茶餐廳|冰室|燒味|燒鵝|米線|拉麵|火鍋|點心|食/i,
+    re: /tamjai|譚仔|mcdonald|麥當勞|starbucks|星巴克|pacific\s*coffee|fairwood|大快活|cafe\s*de\s*coral|大家樂|maxim|美心|saizeriya|薩莉亞|bakehouse|heytea|喜茶|luckin|瑞幸|tenren|天仁|pret\s*a\s*manger|shake\s*shack|five\s*guys|mos\s*burger|outback|nam\s*kee|南記|kee\s*wah|奇華|arome|東海堂|saint\s*honore|聖安娜|chateraise|deliveroo|foodpanda|keeta|uber\s*eats|sushiro|壽司郎|genki|元気|元氣|tsui\s*wah|翠華|kfc|pizza|phd|吉野家|\b(?:restaurant|cafe|bakery|catering|coffee|tea\s*house|milk\s*tea|kitchen|bistro|grill|noodle|ramen|sushi|burger|steak|bbq|hotpot|dim\s*sum|dining|eatery|diner|canteen|food\s*court|lunch|dinner|breakfast|brunch|snack|dessert|bar|pub)\b|茶餐廳|冰室|燒味|燒鵝|米線|拉麵|火鍋|點心|咖啡|奶茶|小食|快餐|餐廳|酒樓|茶樓|粉麵|甜品|麵包|食/i,
     tokens: ['餐飲', '飲食', '食'],
     receiptType: 'restaurant',
   },
   {
-    re: /parknshop|百佳|wellcome|惠康|fusion|taste|city\s*'?super|jasons|3hree6ixty|7-eleven|7-11|circle\s*k|donki|驚安|daiso|living\s*plaza|log-on|watsons|屈臣氏|mannings|萬寧|hktvmall|aeon|一田|yata|sogo|崇光|uniqlo|gu\s*hong\s*kong|muji|無印|decathlon|ikea|宜家|taobao|淘寶|pinduoduo|拼多多|jd\.com|京東|cainiao|菜鳥|sf\s*express|順豐|amazon|fortress|豐澤|broadway|百老匯|market\s*place|超市|超級市場/i,
+    re: /parknshop|百佳|wellcome|惠康|fusion|taste|city\s*'?super|jasons|3hree6ixty|7-eleven|7-11|circle\s*k|donki|驚安|daiso|living\s*plaza|log-on|watsons|屈臣氏|mannings|萬寧|hktvmall|aeon|一田|yata|sogo|崇光|uniqlo|gu\s*hong\s*kong|muji|無印|decathlon|ikea|宜家|taobao|淘寶|pinduoduo|拼多多|jd\.com|京東|cainiao|菜鳥|sf\s*express|順豐|amazon|fortress|豐澤|broadway|百老匯|market\s*place|\b(?:shop|store|mart|market|mini[\s-]?mart|grocery|supermarket|convenience|retail|department\s*store|boutique|stationery|book\s*store|hardware)\b|超市|超級市場|便利店|士多|百貨|商店|店舖|雜貨|文具|書店/i,
     tokens: ['日常', '雜費', '超市', '購物'],
     receiptType: 'supermarket',
   },

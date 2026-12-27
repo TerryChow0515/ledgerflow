@@ -110,12 +110,19 @@ describe('v8.3 P0 + 16-Row Classification Special Test + P1 State & Privacy Trus
     expect(missingAlipayRow.counterAccountId).toBeNull();
     expect(missingAlipayRow.unmatchedAccountHint).toBe('AlipayHK');
 
-    // 建立 AlipayHK 後，重新預覽與匯入 16 筆基準全數自動配對成功
+    // 建立 AlipayHK 及第二銀行戶口後，重新預覽與匯入 16 筆基準全數自動配對成功（v9.0 不再臆測 PayMe 作為 FPS 對方戶口）
     await localCreateAccount({
       name: 'AlipayHK',
       kind: 'asset',
       subType: 'ewallet',
       icon: '💙',
+      initialBalanceCents: 0,
+    });
+    await localCreateAccount({
+      name: '第二銀行戶口',
+      kind: 'asset',
+      subType: 'bank',
+      icon: '🏛️',
       initialBalanceCents: 0,
     });
     const preview = await localPreviewCsvImport({ accountId: bank.id, csvText: csvRows16 });

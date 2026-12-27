@@ -110,10 +110,13 @@ self.addEventListener('fetch', (event) => {
     }
   }
 
-  // v8.4: 重型 lazy 引擎（PDF / OCR Worker / WASM）改用 Runtime CacheFirst，首次使用後永久支援離線
+  // v9.0: version.json 永遠直連伺服器檢查更新，不進入任何快取
   if (event.request.method === 'GET') {
     try {
       const reqUrl = new URL(event.request.url);
+      if (reqUrl.origin === self.location.origin && reqUrl.pathname.endsWith('/version.json')) {
+        return;
+      }
       const isSameOriginAsset =
         reqUrl.origin === self.location.origin &&
         /\/assets\/.*\.(?:js|mjs|wasm|png|woff2)$/i.test(reqUrl.pathname);
@@ -143,7 +146,11 @@ self.addEventListener('fetch', (event) => {
         const controller = new AbortController();
         const timer = self.setTimeout(() => controller.abort(), 2500);
         try {
-          const response = await fetch(event.request, { signal: controller.signal });
+          // v9.0: 使用 cache: 'no-cache' 讓普通 reload 亦會向伺服器驗證 ETag，避免卡在 GitHub Pages 10 分鐘 HTTP 快取
+          const response = await fetch(event.request, {
+            signal: controller.signal,
+            cache: 'no-cache',
+          });
           if (response.ok) return response;
         } catch {
           // 逾時或斷網，改回傳離線預快取

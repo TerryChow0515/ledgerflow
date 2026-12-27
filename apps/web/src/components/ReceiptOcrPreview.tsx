@@ -61,6 +61,47 @@ const CONFIDENCE_BADGE: Record<
   },
 };
 
+export function resolveDefaultOcrAccountId(params: {
+  draft: Pick<ReceiptOcrDraftDto, 'accountHint' | 'suggestedExpenseAccountName'>;
+  paymentAccounts: AccountDto[];
+  defaultAccountId?: string;
+}): string {
+  const { draft, paymentAccounts, defaultAccountId } = params;
+  if (paymentAccounts.length === 0) return '';
+
+  // 1) 收據文字明確提到銀行／錢包／八達通品牌時，優先配對該帳戶
+  const hint = draft.accountHint?.trim().toLowerCase();
+  if (hint) {
+    const tokens = hint.split(/[\s/()（）-]+/).filter((t) => t.length >= 2);
+    const hit = paymentAccounts.find((acc) => {
+      const lower = acc.name.toLowerCase();
+      return lower.includes(hint) || tokens.some((tok) => lower.includes(tok));
+    });
+    if (hit) return hit.id;
+  }
+
+  // 2) 若預設帳戶有效且非八達通（或收據本身屬交通分類），沿用預設帳戶
+  const isTransportReceipt = Boolean(
+    draft.suggestedExpenseAccountName && /交通|出行/.test(draft.suggestedExpenseAccountName),
+  );
+  const defaultAcc = defaultAccountId
+    ? paymentAccounts.find((a) => a.id === defaultAccountId)
+    : undefined;
+  if (defaultAcc && (defaultAcc.subType !== 'octopus' || isTransportReceipt)) {
+    return defaultAcc.id;
+  }
+
+  // 3) 避免非交通類一般收據誤預設為八達通：優先銀行戶口 → 信用卡 → 現金 → 其他非八達通帳戶
+  const isOctopus = (a: AccountDto) => a.subType === 'octopus' || /八達通|octopus/i.test(a.name);
+  return (
+    paymentAccounts.find((a) => a.kind === 'asset' && a.subType === 'bank')?.id ??
+    paymentAccounts.find((a) => a.kind === 'liability')?.id ??
+    paymentAccounts.find((a) => a.kind === 'asset' && a.subType === 'cash')?.id ??
+    paymentAccounts.find((a) => !isOctopus(a))?.id ??
+    paymentAccounts[0]!.id
+  );
+}
+
 export function ReceiptOcrPreview({
   draft,
   paymentAccounts,
@@ -117,8 +158,8 @@ export function ReceiptOcrPreview({
     return hit?.id ?? '';
   }, [draft.accountHint, paymentAccounts]);
 
-  const [selectedAccountId, setSelectedAccountId] = useState<string>(
-    matchedHintAccountId || defaultAccountId || paymentAccounts[0]?.id || '',
+  const [selectedAccountId, setSelectedAccountId] = useState<string>(() =>
+    resolveDefaultOcrAccountId({ draft, paymentAccounts, defaultAccountId }),
   );
 
   const isBatch = Boolean(draft.batchItems && draft.batchItems.length >= 2);
@@ -138,10 +179,10 @@ export function ReceiptOcrPreview({
   }, [draft.receiptKey, isBatch, isPastDraft]);
 
   useEffect(() => {
-    if (matchedHintAccountId) {
-      setSelectedAccountId(matchedHintAccountId);
-    }
-  }, [matchedHintAccountId]);
+    setSelectedAccountId(
+      resolveDefaultOcrAccountId({ draft, paymentAccounts, defaultAccountId }),
+    );
+  }, [draft.receiptKey, draft.accountHint, draft.suggestedExpenseAccountName, matchedHintAccountId]);
 
   useEffect(() => {
     setBatchRows(buildInitialBatchRows);

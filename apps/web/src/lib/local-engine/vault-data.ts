@@ -26,6 +26,7 @@ import {
 import {
   applySharedStatementSemantics,
   guessCategoryForStatementMerchant,
+  resolveRevenueAccountForIncome,
 } from '../pdf-statement';
 import { insertManualIntoVault, LocalEngineError } from './vault-core';
 import {
@@ -518,6 +519,10 @@ export async function localPreviewCsvImport(
     learningMemory: vault.learningMemory,
   }).map((r) => ({
     ...r,
+    revenueAccountId:
+      r.txKind === 'income'
+        ? (r.revenueAccountId ?? resolveRevenueAccountForIncome(r.merchantName, vault.accounts)?.id ?? null)
+        : null,
     counterAccountName: r.counterAccountId ? (byId.get(r.counterAccountId)?.name ?? null) : null,
   }));
 
@@ -591,7 +596,9 @@ export async function localCommitCsvImport(
           counterAccountId,
           expenseAccountId,
           revenueAccountId:
-            r.txKind === 'income' ? (r.revenueAccountId ?? undefined) : undefined,
+            r.txKind === 'income'
+              ? (r.revenueAccountId ?? resolveRevenueAccountForIncome(r.merchantName, vault.accounts)?.id ?? undefined)
+              : undefined,
           receiptKey: r.receiptKey ?? undefined,
           excludeFromBudget: r.excludeFromBudget ?? false,
           occurredAt: r.occurredAt,

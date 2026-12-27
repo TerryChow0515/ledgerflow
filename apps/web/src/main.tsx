@@ -4,7 +4,11 @@ import { registerSW } from 'virtual:pwa-register';
 import { App } from './App';
 import { isNativeApp } from './lib/native';
 import { installVitePreloadErrorGuard } from './lib/pwa-preload-guard';
-import { notifyPwaUpdateAvailable } from './lib/pwa-update';
+import {
+  attachPwaAutoUpdateListeners,
+  checkForPwaUpdateNow,
+  notifyPwaUpdateAvailable,
+} from './lib/pwa-update';
 import './index.css';
 
 // v4.5: 攔截 PWA 版本更新時舊分頁懶載入 chunk 失效錯誤並安全重載
@@ -17,7 +21,12 @@ if (!isNativeApp()) {
     onNeedRefresh() {
       notifyPwaUpdateAvailable(() => updateSW(true));
     },
+    onRegisteredSW(_swUrl, registration) {
+      attachPwaAutoUpdateListeners(registration, () => updateSW(true));
+    },
   });
+  // v9.0: 若 SW 尚未完成註冊或於非 SW 環境，仍在啟動時主動直連 version.json 檢查更新
+  void checkForPwaUpdateNow();
 }
 
 createRoot(document.getElementById('root')!).render(

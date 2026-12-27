@@ -17,6 +17,7 @@ import { computeSavingsRateTrend } from './savings-rate-trend';
 import {
   computeSubscriptionRadar,
   detectUndiscoveredSubscriptions,
+  enrichRecurringRulesWithPaidStatus,
 } from './subscription-radar';
 import { computeTripBudgetProgress, loadVaultTripBudgets, type TripBudgetConfig } from './trip-budget';
 import { inspectVaultIntegritySync } from './vault-health';
@@ -458,7 +459,10 @@ export async function askOfflineLocalAssistant(
 
   // 5. 固定訂閱與未登記隱藏月費查詢
   if (match.intent === 'subscriptions') {
-    const radar = computeSubscriptionRadar(vault.recurringRules, vault.installmentPlans);
+    const radar = computeSubscriptionRadar(
+      enrichRecurringRulesWithPaidStatus(vault),
+      vault.installmentPlans,
+    );
     const undiscovered = detectUndiscoveredSubscriptions(vault.entries, vault.recurringRules);
     const lines: string[] = [
       `📡 **固定訂閱與月費雷達**`,

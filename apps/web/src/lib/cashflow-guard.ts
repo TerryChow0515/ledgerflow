@@ -7,6 +7,7 @@ import {
   type JournalEntryDto,
 } from '@ledgerflow/shared';
 import type { LedgerVaultData } from './local-engine/vault-store';
+import { enrichRecurringRulesWithPaidStatus } from './subscription-radar';
 
 function isLiquidCheckingOrCash(acc: AccountDto): boolean {
   if (acc.kind !== 'asset' || !acc.isActive) return false;
@@ -85,8 +86,9 @@ export function computeUpcomingBillGuard(
     }
   }
 
-  // B. 啟用且本期未付之固定循環帳單／訂閱
-  for (const rr of vault.recurringRules) {
+  // B. 啟用且本期未付之固定循環帳單／訂閱（使用統一動態已付偵測）
+  const enrichedRules = enrichRecurringRulesWithPaidStatus(vault, now);
+  for (const rr of enrichedRules) {
     if (!rr.isActive || rr.isPaidThisMonth || rr.amountCents <= 0) continue;
     const cd = getNextMonthlyDayCountdown(rr.dayOfMonth, now);
     if (cd.daysUntil <= horizonDays) {

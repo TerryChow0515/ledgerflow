@@ -55,6 +55,7 @@ import {
 } from '@ledgerflow/shared';
 import { deleteReceiptFromGoogleDrive } from '../google-drive';
 import { getInstallmentAmountCents } from '../installment-plans';
+import { enrichRecurringRulesWithPaidStatus } from '../subscription-radar';
 import {
   createEmptyLearningMemory,
   deleteLearningRule,
@@ -1550,11 +1551,7 @@ export async function localGetSettings(now = new Date()): Promise<SettingsRespon
       ...r,
       expenseAccountName: accountsById.get(r.expenseAccountId)?.name ?? r.expenseAccountName,
     })),
-    recurringRules: vault.recurringRules.map((r) => ({
-      ...r,
-      expenseAccountName: r.expenseAccountId ? (accountsById.get(r.expenseAccountId)?.name ?? null) : null,
-      accountName: r.accountId ? (accountsById.get(r.accountId)?.name ?? null) : null,
-    })),
+    recurringRules: enrichRecurringRulesWithPaidStatus(vault),
     expenseAccounts: allExpenseAccounts.filter((a) => a.isActive),
     allExpenseAccounts,
     paymentAccounts: allPaymentAccounts.filter((a) => a.isActive),

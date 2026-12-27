@@ -812,6 +812,7 @@ export function SettingsPage({
       {subView === 'recurring' && (
         <SettingsRecurringTab
           settings={settings}
+          hideAmounts={hideAmounts}
           saving={saving}
           setSaving={setSaving}
           setError={setError}

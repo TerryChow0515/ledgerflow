@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { maskAmountsInText, usePrivacyMode } from './privacy';
 
 export function useToast(defaultDurationMs = 2600) {
-  const [toast, setToast] = useState<string | null>(null);
+  const [rawToast, setRawToast] = useState<string | null>(null);
+  const [hideAmounts] = usePrivacyMode();
   const timerRef = useRef<number | null>(null);
 
   const clearToast = useCallback(() => {
@@ -9,7 +11,7 @@ export function useToast(defaultDurationMs = 2600) {
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
     }
-    setToast(null);
+    setRawToast(null);
   }, []);
 
   const showToast = useCallback(
@@ -17,10 +19,10 @@ export function useToast(defaultDurationMs = 2600) {
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
       }
-      setToast(message);
+      setRawToast(message);
       timerRef.current = window.setTimeout(() => {
         timerRef.current = null;
-        setToast(null);
+        setRawToast(null);
       }, durationMs);
     },
     [defaultDurationMs],
@@ -35,5 +37,6 @@ export function useToast(defaultDurationMs = 2600) {
     };
   }, []);
 
+  const toast = rawToast ? maskAmountsInText(rawToast, hideAmounts) : null;
   return { toast, showToast, clearToast };
 }

@@ -1,11 +1,57 @@
 import {
+  getHkBillingCycle,
   getHkDateParts,
   normalizeMerchantName,
   type JournalEntryDto,
   type RecurringRuleDto,
 } from '@ledgerflow/shared';
 import { computeInstallmentsPortfolioSummary } from './installment-plans';
-import type { InstallmentPlanRecord } from './local-engine/vault-store';
+import {
+  isEntryEffectiveForBalance,
+  toEpochMs,
+  type InstallmentPlanRecord,
+  type LedgerVaultData,
+} from './local-engine/vault-store';
+
+/**
+ * 單一來源：依當前出糧週期內之已生效支出分錄，動態計算每條固定訂閱規則的 `isPaidThisMonth` 與帳戶名稱。
+ * 供總覽（Dashboard）、14 日防透支雷達、設定頁訂閱雷達與離線 AI 共用，確保四處口徑 100% 一致。
+ */
+export function enrichRecurringRulesWithPaidStatus(
+  vault: LedgerVaultData,
+  now: Date = new Date(),
+): RecurringRuleDto[] {
+  const hk = getHkDateParts(now);
+  const cycle = getHkBillingCycle(vault.budgetSettings.paydayOfMonth, now);
+  const startMs = toEpochMs(cycle.startIso);
+  const endMs = toEpochMs(cycle.endExclusiveIso);
+  const accountsById = new Map(vault.accounts.map((a) => [a.id, a]));
+
+  const cycleExpenses = vault.entries.filter((e) => {
+    if (e.txKind !== 'expense') return false;
+    if (!isEntryEffectiveForBalance(e, hk.dateKey)) return false;
+    const ms = toEpochMs(e.occurredAt);
+    return ms >= startMs && ms < endMs;
+  });
+
+  return vault.recurringRules.map((rule) => {
+    const pattern = normalizeMerchantName(rule.merchantPattern || rule.title);
+    const isPaidThisMonth =
+      pattern.length > 0 &&
+      cycleExpenses.some((e) => {
+        const m = normalizeMerchantName(e.merchantName);
+        return m.length > 0 && (m.includes(pattern) || pattern.includes(m));
+      });
+    return {
+      ...rule,
+      expenseAccountName: rule.expenseAccountId
+        ? (accountsById.get(rule.expenseAccountId)?.name ?? null)
+        : null,
+      accountName: rule.accountId ? (accountsById.get(rule.accountId)?.name ?? null) : null,
+      isPaidThisMonth,
+    };
+  });
+}
 
 export interface DiscoveredSubscriptionCandidate {
   merchantName: string;

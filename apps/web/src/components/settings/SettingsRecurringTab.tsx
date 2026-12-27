@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Pencil, Plus, Radar, Trash2 } from 'lucide-react';
 import {
   centsToDecimalString,
-  formatHkd,
   parseHkdStringToCents,
   type RecurringRuleDto,
   type SettingsResponseDto,
@@ -10,6 +9,7 @@ import {
 import { api, type RefreshScope } from '../../lib/api';
 import { localListInstallmentPlans } from '../../lib/local-engine/vault-core';
 import { loadVault, type InstallmentPlanRecord } from '../../lib/local-engine/vault-store';
+import { displayHkd } from '../../lib/privacy';
 import {
   computeSubscriptionRadar,
   detectUndiscoveredSubscriptions,
@@ -18,6 +18,7 @@ import {
 
 interface SettingsRecurringTabProps {
   settings: SettingsResponseDto;
+  hideAmounts?: boolean;
   saving: boolean;
   setSaving: (v: boolean) => void;
   setError: (msg: string | null) => void;
@@ -27,6 +28,7 @@ interface SettingsRecurringTabProps {
 
 export function SettingsRecurringTab({
   settings,
+  hideAmounts = false,
   saving,
   setSaving,
   setError,
@@ -243,21 +245,21 @@ export function SettingsRecurringTab({
           <div>
             <p className="text-[11px] text-[#8E8E93]">每月固定承擔</p>
             <p className="mt-0.5 text-[18px] font-bold tabular-nums text-[#1D1D1F] dark:text-white">
-              {formatHkd(radar.combinedMonthlyFixedCents, { hideZeroCents: true })}
+              {displayHkd(radar.combinedMonthlyFixedCents, hideAmounts, { hideZeroCents: true })}
             </p>
             {radar.monthlyInstallmentsCents > 0 && (
               <p className="text-[10px] tabular-nums text-[#8E8E93]">
-                含分期 {formatHkd(radar.monthlyInstallmentsCents, { hideZeroCents: true })}
+                含分期 {displayHkd(radar.monthlyInstallmentsCents, hideAmounts, { hideZeroCents: true })}
               </p>
             )}
           </div>
           <div className="border-l border-black/[0.06] pl-3 dark:border-white/[0.08]">
             <p className="text-[11px] text-[#8E8E93]">推算全年支出 (×12)</p>
             <p className="mt-0.5 text-[18px] font-bold tabular-nums text-[#FF9500] dark:text-[#FF9F0A]">
-              {formatHkd(radar.combinedAnnualizedFixedCents, { hideZeroCents: true })}
+              {displayHkd(radar.combinedAnnualizedFixedCents, hideAmounts, { hideZeroCents: true })}
             </p>
             <p className="text-[10px] tabular-nums text-[#8E8E93]">
-              尚待扣帳 {formatHkd(radar.unpaidCentsThisCycle, { hideZeroCents: true })}
+              尚待扣帳 {displayHkd(radar.unpaidCentsThisCycle, hideAmounts, { hideZeroCents: true })}
             </p>
           </div>
         </div>
@@ -267,7 +269,7 @@ export function SettingsRecurringTab({
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#767680]/15 dark:bg-[#767680]/30">
               <div
                 className="h-full rounded-full bg-[#34C759] transition-all duration-300 dark:bg-[#30D158]"
-                style={{ width: `${radar.paidProgressPct}%` }}
+                style={{ width: hideAmounts ? '0%' : `${radar.paidProgressPct}%` }}
               />
             </div>
           </div>
@@ -277,7 +279,7 @@ export function SettingsRecurringTab({
           <div className="mt-3 flex items-start gap-2 rounded-xl bg-[#FF3B30]/10 px-3 py-2 text-[11px] text-[#D70015] dark:bg-[#FF453A]/18 dark:text-[#FF453A]">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>
-              加價留意：{radar.hikedItems.map((h) => `${h.title} (+${formatHkd(h.hikeDeltaCents!)})`).join('、')}
+              加價留意：{radar.hikedItems.map((h) => `${h.title} (+${displayHkd(h.hikeDeltaCents!, hideAmounts)})`).join('、')}
             </span>
           </div>
         )}
@@ -304,8 +306,8 @@ export function SettingsRecurringTab({
                     {cand.merchantName}
                   </p>
                   <p className="text-[11px] tabular-nums text-[#8E8E93]">
-                    約 {formatHkd(cand.estimatedMonthlyCents, { hideZeroCents: true })}/月（年約{' '}
-                    {formatHkd(cand.annualizedCents, { hideZeroCents: true })}）· 每月約 {cand.typicalDayOfMonth}{' '}
+                    約 {displayHkd(cand.estimatedMonthlyCents, hideAmounts, { hideZeroCents: true })}/月（年約{' '}
+                    {displayHkd(cand.annualizedCents, hideAmounts, { hideZeroCents: true })}）· 每月約 {cand.typicalDayOfMonth}{' '}
                     號 · 已見 {cand.monthsObserved} 個月
                   </p>
                 </div>
@@ -361,11 +363,11 @@ export function SettingsRecurringTab({
                   <div className="flex shrink-0 items-center gap-1.5">
                     <div className="text-right">
                       <span className="block text-xs font-bold tabular-nums text-[#1D1D1F] dark:text-white">
-                        {formatHkd(rr.amountCents)}
+                        {displayHkd(rr.amountCents, hideAmounts)}
                       </span>
                       {rr.isActive && (
                         <span className="block text-[9px] tabular-nums text-[#8E8E93]">
-                          {formatHkd(rr.amountCents * 12, { showPrefix: false, hideZeroCents: true })}/年
+                          {displayHkd(rr.amountCents * 12, hideAmounts, { showPrefix: false, hideZeroCents: true })}/年
                         </span>
                       )}
                     </div>

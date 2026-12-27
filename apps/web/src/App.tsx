@@ -56,7 +56,7 @@ import {
 } from './lib/local-engine/vault-store';
 import { subscribeNativeAppUrlOpen, subscribeNativeLifecycle, triggerHaptic } from './lib/native';
 import { notifyPendingSummaryOnce, syncAppBadgeCount } from './lib/notifications';
-import { displayHkd, usePrivacyMode } from './lib/privacy';
+import { displayHkd, maskAmountsInText, usePrivacyMode } from './lib/privacy';
 import { formatFriendlyErrorMessage } from './lib/error-i18n';
 import {
   applyPwaUpdate,
@@ -1366,7 +1366,7 @@ export function App() {
 
         {shortcutToast && (
           <div className="mb-4 rounded-2xl bg-[#34C759] px-4 py-2.5 text-xs font-bold text-white shadow-sm animate-fade-in dark:bg-[#30D158]">
-            {shortcutToast}
+            {maskAmountsInText(shortcutToast, hideAmounts)}
           </div>
         )}
 
@@ -1551,7 +1551,9 @@ export function App() {
       {undoBanner && (
         <div className="fixed inset-x-0 bottom-[86px] z-40 mx-auto max-w-md px-4 safe-bottom animate-fade-in">
           <div className="flex items-center justify-between gap-3 rounded-2xl bg-[#1D1D1F]/95 px-4 py-2.5 text-[12px] text-white shadow-xl backdrop-blur-xl dark:bg-[#2C2C2E]/96">
-            <span className="truncate font-medium">{undoBanner.message}</span>
+            <span className="truncate font-medium">
+              {maskAmountsInText(undoBanner.message, hideAmounts)}
+            </span>
             <div className="flex shrink-0 items-center gap-1.5">
               {undoBanner.extraAction && (
                 <button

@@ -25,7 +25,7 @@ export function getCurrentAppVersion(): string {
 /** 回傳簡短顯示用版本號（例如 `9.1.0` → `9.1`），單一來源杜絕寫死舊版本號 */
 export function getDisplayAppVersion(): string {
   const full = getCurrentAppVersion();
-  if (full === '0.0.0') return '9.1';
+  if (full === '0.0.0') return '9.2';
   const parts = full.replace(/^v/i, '').split('.');
   if (parts.length >= 2) {
     return `${parts[0]}.${parts[1]}`;
@@ -82,14 +82,47 @@ export function bindPwaUpdateRegistration(
   boundApplyUpdate = applyUpdate;
 }
 
-async function performHardSwReload(): Promise<void> {
-  try {
-    if (swRegistration) {
-      await swRegistration.update().catch(() => undefined);
-      if (swRegistration.waiting) {
-        swRegistration.waiting.postMessage({ type: 'SKIP_WAITING' });
+async function waitForInstallingWorker(
+  worker: ServiceWorker,
+  timeoutMs = 3500,
+): Promise<void> {
+  if (worker.state === 'installed' || worker.state === 'activated' || worker.state === 'redundant') {
+    return;
+  }
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(() => {
+      worker.removeEventListener('statechange', onState);
+      resolve();
+    }, timeoutMs);
+    const onState = () => {
+      if (
+        worker.state === 'installed' ||
+        worker.state === 'activated' ||
+        worker.state === 'redundant'
+      ) {
+        clearTimeout(timer);
+        worker.removeEventListener('statechange', onState);
+        resolve();
       }
+    };
+    worker.addEventListener('statechange', onState);
+  });
+}
+
+/**
+ * v9.2: 單次點擊即可完成版本更新，避免首次點擊時 waiting 尚未就緒而需要按兩次。
+ */
+async function performHardSwReload(): Promise<void> {
+  let reloaded = false;
+  const doReload = () => {
+    if (reloaded) return;
+    reloaded = true;
+    if (typeof window !== 'undefined') {
+      window.location.reload();
     }
+  };
+
+  try {
     if (typeof caches !== 'undefined') {
       const keys = await caches.keys();
       await Promise.all(
@@ -98,14 +131,49 @@ async function performHardSwReload(): Promise<void> {
           .map((k) => caches.delete(k)),
       );
     }
+
+    if (swRegistration) {
+      await swRegistration.update().catch(() => undefined);
+      if (swRegistration.installing) {
+        await waitForInstallingWorker(swRegistration.installing, 3500);
+      }
+
+      if (swRegistration.waiting) {
+        if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
+          navigator.serviceWorker.addEventListener('controllerchange', () => doReload(), {
+            once: true,
+          });
+        }
+        swRegistration.waiting.postMessage({ type: 'SKIP_WAITING' });
+        if (boundApplyUpdate) {
+          await Promise.resolve(boundApplyUpdate()).catch(() => undefined);
+        }
+        setTimeout(() => doReload(), 1500);
+        return;
+      }
+
+      // version.json 已發現新版但 sw.js 仍受瀏覽器快取影響而無 waiting：
+      // 主動清除舊 precache 並解除舊 SW 註冊，一次重載即直達最新版！
+      if (typeof caches !== 'undefined') {
+        const keys = await caches.keys();
+        await Promise.all(
+          keys
+            .filter((k) => k.startsWith('workbox-precache-') || k.startsWith('ledgerflow-pages-'))
+            .map((k) => caches.delete(k)),
+        );
+      }
+      await swRegistration.unregister().catch(() => undefined);
+      doReload();
+      return;
+    }
   } catch {
     // ignore cleanup failures before reload
   }
+
   if (boundApplyUpdate) {
-    await boundApplyUpdate();
-  } else if (typeof window !== 'undefined') {
-    window.location.reload();
+    await Promise.resolve(boundApplyUpdate()).catch(() => undefined);
   }
+  doReload();
 }
 
 export async function checkForPwaUpdateNow(options?: {

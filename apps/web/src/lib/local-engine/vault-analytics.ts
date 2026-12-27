@@ -25,6 +25,7 @@ import {
   type TransactionKind,
   type TransactionStatus,
 } from '@ledgerflow/shared';
+import { enrichRecurringRulesWithPaidStatus } from '../subscription-radar';
 import {
   buildEnvelopeDtos,
   isEntryEffectiveForBalance,
@@ -332,25 +333,9 @@ export async function computeLocalDashboardSummary(now = new Date()): Promise<Da
       isEntryEffectiveForBalance(e, hk.dateKey),
   );
 
-  // 判斷固定帳單是否已於本週期扣款
-  const upcomingBills = vault.recurringRules
+  // 判斷固定帳單是否已於本週期扣款（單一來源，與訂閱雷達及 14 日防透支雷達 100% 一致）
+  const upcomingBills = enrichRecurringRulesWithPaidStatus(vault, now)
     .filter((r) => r.isActive)
-    .map((rule) => {
-      const pattern = normalizeMerchantName(rule.merchantPattern || rule.title);
-      const isPaidThisMonth = cycleEntries.some((e) => {
-        if (e.txKind !== 'expense') return false;
-        const m = normalizeMerchantName(e.merchantName);
-        return pattern.length > 0 && (m.includes(pattern) || pattern.includes(m));
-      });
-      return {
-        ...rule,
-        expenseAccountName: rule.expenseAccountId
-          ? (accountsById.get(rule.expenseAccountId)?.name ?? null)
-          : null,
-        accountName: rule.accountId ? (accountsById.get(rule.accountId)?.name ?? null) : null,
-        isPaidThisMonth,
-      };
-    })
     .sort((a, b) => a.dayOfMonth - b.dayOfMonth);
 
   const remainingFixedBillsCents = upcomingBills

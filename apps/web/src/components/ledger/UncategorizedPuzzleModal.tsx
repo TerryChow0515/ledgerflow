@@ -16,7 +16,7 @@ import {
   type AccountDto,
 } from '@ledgerflow/shared';
 import { api } from '../../lib/api';
-import { displayHkd, usePrivacyMode } from '../../lib/privacy';
+import { displayHkd, maskAmountsInText, usePrivacyMode } from '../../lib/privacy';
 import { compressReceiptImage } from '../../lib/image';
 import { loadVault, type LedgerVaultData } from '../../lib/local-engine/vault-store';
 import { parseHkReceiptOrScreenshotOcrText } from '../../lib/local-ocr';
@@ -823,15 +823,15 @@ export function UncategorizedPuzzleModal({
                         : 'bg-[#007AFF]/8 text-[#007AFF] dark:bg-[#0A84FF]/16 dark:text-[#64D2FF]'
                     }`}
                   >
-                    <span className="font-bold">🔎 {clue.badge}：</span>
-                    <span>{clue.detail}</span>
+                    <span className="font-bold">🔎 {maskAmountsInText(clue.badge, hideAmounts)}：</span>
+                    <span>{maskAmountsInText(clue.detail, hideAmounts)}</span>
                   </div>
                 ))}
 
                 {/* 去邊度查指引 */}
                 <div className="flex items-start gap-1.5 rounded-xl bg-[#F2F2F7]/85 px-2.5 py-1.5 text-[10.5px] text-[#6E6E73] dark:bg-[#1C1C1E] dark:text-[#AEAEB2]">
                   <HelpCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#8E8E93]" />
-                  <span>{item.lookupGuide}</span>
+                  <span>{maskAmountsInText(item.lookupGuide, hideAmounts)}</span>
                 </div>
 
                 {/* 一鍵建議按鈕 */}

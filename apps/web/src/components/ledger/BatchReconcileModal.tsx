@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Scale, ShieldCheck, X } from 'lucide-react';
-import { formatHkd, parseHkdStringToCents, type AccountDto } from '@ledgerflow/shared';
+import { parseHkdStringToCents, type AccountDto } from '@ledgerflow/shared';
 import { api } from '../../lib/api';
 import { triggerHaptic } from '../../lib/native';
+import { displayHkd, privacyInputClass, usePrivacyMode } from '../../lib/privacy';
 import { ModalSheet } from '../ModalSheet';
 
 interface BatchReconcileModalProps {
@@ -18,6 +19,7 @@ export function BatchReconcileModal({
   onClose,
   onSuccess,
 }: BatchReconcileModalProps) {
+  const [hideAmounts] = usePrivacyMode();
   const [inputs, setInputs] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -155,7 +157,7 @@ export function BatchReconcileModal({
                     </p>
                     <p className="text-[11px] tabular-nums text-[#8E8E93]">
                       {isLiability ? '目前卡數：' : '目前帳面：'}
-                      {formatHkd(acc.balanceCents)}
+                      {displayHkd(acc.balanceCents, hideAmounts)}
                     </p>
                   </div>
                   <div className="w-32 shrink-0">
@@ -167,7 +169,7 @@ export function BatchReconcileModal({
                       onChange={(e) =>
                         setInputs((prev) => ({ ...prev, [acc.id]: e.target.value }))
                       }
-                      className={`w-full rounded-xl border px-2.5 py-1.5 text-right text-[14px] font-bold tabular-nums outline-none transition ${
+                      className={`w-full rounded-xl border px-2.5 py-1.5 text-right text-[14px] font-bold tabular-nums outline-none transition ${privacyInputClass(hideAmounts)} ${
                         change?.invalid
                           ? 'border-[#FF3B30] bg-[#FF3B30]/8 text-[#FF3B30] dark:border-[#FF453A] dark:text-[#FF453A]'
                           : change
@@ -179,8 +181,8 @@ export function BatchReconcileModal({
                 </div>
                 {change && !change.invalid && (
                   <p className="mt-1.5 text-right text-[11px] font-semibold tabular-nums text-[#007AFF] dark:text-[#64D2FF]">
-                    差額調整：{change.deltaCents > 0 ? '+' : ''}
-                    {formatHkd(change.deltaCents)}
+                    差額調整：{!hideAmounts && change.deltaCents > 0 ? '+' : ''}
+                    {displayHkd(change.deltaCents, hideAmounts)}
                   </p>
                 )}
                 {change?.invalid && (

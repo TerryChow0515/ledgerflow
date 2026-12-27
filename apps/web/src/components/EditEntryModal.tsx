@@ -4,7 +4,6 @@ import {
   centsToDecimalString,
   floorDivInt,
   formatForeignAmount,
-  formatHkd,
   fromHkDateTimeLocalValue,
   normalizeTags,
   parseHkdStringToCents,
@@ -598,7 +597,7 @@ export function EditEntryModal({
         const splitSum = parsedSplits.reduce((s, r) => s + r.amountCents, 0);
         if (splitSum !== amountCents) {
           setError(
-            `拆帳金額總和 (${formatHkd(splitSum)}) 必須等於交易總金額 (${formatHkd(amountCents)})`,
+            `拆帳金額總和 (${displayHkd(splitSum, hideAmounts)}) 必須等於交易總金額 (${displayHkd(amountCents, hideAmounts)})`,
           );
           return;
         }

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CalendarRange, CheckCircle2, Play, Plus, Trash2 } from 'lucide-react';
 import {
-  formatHkd,
   parseHkdStringToCents,
   type SettingsResponseDto,
 } from '@ledgerflow/shared';
@@ -162,7 +161,7 @@ export function SettingsInstallmentsPanel({
       await reload();
       triggerHaptic('success');
       showToast(
-        `已入帳第 ${res.installmentNumber}/${res.plan.totalInstallments} 期：${formatHkd(res.amountCents)}`,
+        `已入帳第 ${res.installmentNumber}/${res.plan.totalInstallments} 期：${displayHkd(res.amountCents, hideAmounts)}`,
       );
       onChanged();
     } catch (err) {
@@ -426,7 +425,7 @@ export function SettingsInstallmentsPanel({
 
           {previewPerMonthCents !== null && (
             <p className="rounded-xl bg-[#5856D6]/10 px-3 py-1.5 text-[11px] font-semibold tabular-nums text-[#5856D6] dark:bg-[#5E5CE6]/18 dark:text-[#A5A4FF]">
-              每期約 {formatHkd(previewPerMonthCents)}（餘數自動計入第 1 期，總額精準零誤差）
+              每期約 {displayHkd(previewPerMonthCents, hideAmounts)}（餘數自動計入第 1 期，總額精準零誤差）
             </p>
           )}
 

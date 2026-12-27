@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, PiggyBank, Sparkles, Wallet, X } from 'lucide-react';
-import { formatHkd, parseHkdStringToCents } from '@ledgerflow/shared';
+import { parseHkdStringToCents } from '@ledgerflow/shared';
 import { loadVault, type LedgerVaultData } from '../lib/local-engine/vault-store';
 import { triggerHaptic } from '../lib/native';
 import {
@@ -8,7 +8,7 @@ import {
   computePaydaySplitPlan,
   PAYDAY_SPLIT_PRESETS,
 } from '../lib/payday-split';
-import { displayHkd } from '../lib/privacy';
+import { displayHkd, privacyInputClass } from '../lib/privacy';
 import { ModalSheet } from './ModalSheet';
 
 interface PaydaySplitModalProps {
@@ -91,10 +91,12 @@ export function PaydaySplitModal({
       triggerHaptic('success');
       const parts: string[] = [];
       if (res.depositedTotalCents > 0) {
-        parts.push(`已將 ${formatHkd(res.depositedTotalCents)} 撥入 ${res.updatedFundCount} 個儲蓄罐`);
+        parts.push(
+          `已將 ${displayHkd(res.depositedTotalCents, hideAmounts)} 撥入 ${res.updatedFundCount} 個儲蓄罐`,
+        );
       }
       if (res.updatedBudget) {
-        parts.push(`每月儲蓄目標已設為 ${formatHkd(plan.savingsCents)}`);
+        parts.push(`每月儲蓄目標已設為 ${displayHkd(plan.savingsCents, hideAmounts)}`);
       }
       setDoneMsg(parts.join('，') + '！');
       onApplied();
@@ -144,7 +146,7 @@ export function PaydaySplitModal({
               value={incomeStr}
               onChange={(e) => setIncomeStr(e.target.value)}
               placeholder="例如 25000"
-              className="w-full rounded-xl bg-white px-3 py-2 text-[15px] font-bold tabular-nums text-[#1D1D1F] outline-none dark:bg-[#1C1C1E] dark:text-white"
+              className={`w-full rounded-xl bg-white px-3 py-2 text-[15px] font-bold tabular-nums text-[#1D1D1F] outline-none dark:bg-[#1C1C1E] dark:text-white ${privacyInputClass(hideAmounts)}`}
             />
           </div>
 

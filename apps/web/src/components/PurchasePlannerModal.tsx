@@ -10,7 +10,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { formatHkd, parseHkdStringToCents } from '@ledgerflow/shared';
+import { parseHkdStringToCents } from '@ledgerflow/shared';
 import { api } from '../lib/api';
 import { loadVault, type LedgerVaultData } from '../lib/local-engine/vault-store';
 import { triggerHaptic } from '../lib/native';
@@ -166,7 +166,9 @@ export function PurchasePlannerModal({
         targetDate: plan.savingsPlan.estimatedTargetDateKey ?? null,
       });
       triggerHaptic('success');
-      setCreatedMsg(`已建立「${plan.itemName}儲蓄計劃」目標儲蓄罐（${formatHkd(goalCents)}）！`);
+      setCreatedMsg(
+        `已建立「${plan.itemName}儲蓄計劃」目標儲蓄罐（${displayHkd(goalCents, hideAmounts)}）！`,
+      );
       onFundCreated?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : '建立目標儲蓄罐失敗');

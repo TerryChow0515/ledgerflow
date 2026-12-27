@@ -9,7 +9,7 @@ import {
 import { api, type RefreshScope } from '../../lib/api';
 import { localListInstallmentPlans } from '../../lib/local-engine/vault-core';
 import { loadVault, type InstallmentPlanRecord } from '../../lib/local-engine/vault-store';
-import { displayHkd } from '../../lib/privacy';
+import { displayHkd, privacyInputClass } from '../../lib/privacy';
 import {
   computeSubscriptionRadar,
   detectUndiscoveredSubscriptions,
@@ -422,7 +422,7 @@ export function SettingsRecurringTab({
                     value={editRecAmount}
                     onChange={(e) => setEditRecAmount(e.target.value)}
                     placeholder="金額 HK$"
-                    className="rounded-lg border border-black/[0.08] bg-white px-2.5 py-1.5 text-right text-xs font-semibold tabular-nums text-[#1D1D1F] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white"
+                    className={`rounded-lg border border-black/[0.08] bg-white px-2.5 py-1.5 text-right text-xs font-semibold tabular-nums text-[#1D1D1F] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white ${privacyInputClass(hideAmounts)}`}
                   />
                   <input
                     type="text"
@@ -506,10 +506,10 @@ export function SettingsRecurringTab({
         <input
           type="text"
           inputMode="decimal"
-          placeholder="金額 HK$ (例：73)"
+          placeholder="金額 HK$"
           value={recAmount}
           onChange={(e) => setRecAmount(e.target.value)}
-          className="rounded-xl border border-black/[0.08] bg-[#F2F2F7]/60 px-2.5 py-2 text-xs tabular-nums text-[#1D1D1F] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white"
+          className={`rounded-xl border border-black/[0.08] bg-[#F2F2F7]/60 px-2.5 py-2 text-xs tabular-nums text-[#1D1D1F] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white ${privacyInputClass(hideAmounts)}`}
         />
         <input
           type="text"

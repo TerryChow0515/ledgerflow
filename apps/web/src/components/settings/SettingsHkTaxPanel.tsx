@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Calculator, PiggyBank, Receipt, Sparkles } from 'lucide-react';
-import { centsToDecimalString, formatHkd, parseHkdStringToCents } from '@ledgerflow/shared';
+import { centsToDecimalString, parseHkdStringToCents } from '@ledgerflow/shared';
 import { api } from '../../lib/api';
 import {
   calculateHkSalariesTax,
@@ -12,7 +12,7 @@ import {
 } from '../../lib/hk-tax-estimator';
 import { loadVault } from '../../lib/local-engine/vault-store';
 import { triggerHaptic } from '../../lib/native';
-import { displayHkd } from '../../lib/privacy';
+import { displayHkd, privacyInputClass } from '../../lib/privacy';
 
 interface SettingsHkTaxPanelProps {
   hideAmounts: boolean;
@@ -123,7 +123,9 @@ export function SettingsHkTaxPanel({
         targetDate: `${taxYearStart + 2}-01-15`,
       });
       triggerHaptic('success');
-      showToast(`已建立「交稅儲備 ${label}」儲蓄池（目標 ${formatHkd(result.finalTaxCents)}）`);
+      showToast(
+        `已建立「交稅儲備 ${label}」儲蓄池（目標 ${displayHkd(result.finalTaxCents, hideAmounts)}）`,
+      );
       onFundCreated();
     } catch (err) {
       setError(err instanceof Error ? err.message : '建立交稅儲蓄池失敗');
@@ -243,7 +245,7 @@ export function SettingsHkTaxPanel({
               inputMode="decimal"
               value={incomeText}
               onChange={(e) => setIncomeText(e.target.value)}
-              className="w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7] px-3 py-2 text-xs font-bold tabular-nums text-[#1D1D1F] outline-none focus:border-[#007AFF] focus:bg-white dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white"
+              className={`w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7] px-3 py-2 text-xs font-bold tabular-nums text-[#1D1D1F] outline-none focus:border-[#007AFF] focus:bg-white dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white ${privacyInputClass(hideAmounts)}`}
             />
           </div>
           <div>
@@ -300,7 +302,7 @@ export function SettingsHkTaxPanel({
               inputMode="decimal"
               value={mpfText}
               onChange={(e) => setMpfText(e.target.value)}
-              className="w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7] px-3 py-1.5 text-xs font-semibold tabular-nums text-[#1D1D1F] outline-none dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white"
+              className={`w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7] px-3 py-1.5 text-xs font-semibold tabular-nums text-[#1D1D1F] outline-none dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white ${privacyInputClass(hideAmounts)}`}
             />
           </div>
           <div>
@@ -312,7 +314,7 @@ export function SettingsHkTaxPanel({
               inputMode="decimal"
               value={vhisText}
               onChange={(e) => setVhisText(e.target.value)}
-              className="w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7] px-3 py-1.5 text-xs font-semibold tabular-nums text-[#1D1D1F] outline-none dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white"
+              className={`w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7] px-3 py-1.5 text-xs font-semibold tabular-nums text-[#1D1D1F] outline-none dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white ${privacyInputClass(hideAmounts)}`}
             />
           </div>
           <div>
@@ -324,7 +326,7 @@ export function SettingsHkTaxPanel({
               inputMode="decimal"
               value={tvcText}
               onChange={(e) => setTvcText(e.target.value)}
-              className="w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7] px-3 py-1.5 text-xs font-semibold tabular-nums text-[#1D1D1F] outline-none dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white"
+              className={`w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7] px-3 py-1.5 text-xs font-semibold tabular-nums text-[#1D1D1F] outline-none dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white ${privacyInputClass(hideAmounts)}`}
             />
           </div>
           <div>
@@ -336,7 +338,7 @@ export function SettingsHkTaxPanel({
               inputMode="decimal"
               value={rentText}
               onChange={(e) => setRentText(e.target.value)}
-              className="w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7] px-3 py-1.5 text-xs font-semibold tabular-nums text-[#1D1D1F] outline-none dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white"
+              className={`w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7] px-3 py-1.5 text-xs font-semibold tabular-nums text-[#1D1D1F] outline-none dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white ${privacyInputClass(hideAmounts)}`}
             />
           </div>
           <div>
@@ -346,7 +348,7 @@ export function SettingsHkTaxPanel({
               inputMode="decimal"
               value={donationText}
               onChange={(e) => setDonationText(e.target.value)}
-              className="w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7] px-3 py-1.5 text-xs font-semibold tabular-nums text-[#1D1D1F] outline-none dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white"
+              className={`w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7] px-3 py-1.5 text-xs font-semibold tabular-nums text-[#1D1D1F] outline-none dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white ${privacyInputClass(hideAmounts)}`}
             />
           </div>
           <div>

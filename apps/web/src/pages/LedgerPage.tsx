@@ -1,7 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarDays, ChevronRight, CopyCheck, CreditCard, Image as ImageIcon, List, Puzzle, Scale, Users, Wallet } from 'lucide-react';
 import {
-  formatHkd,
   getHkDateKey,
   parseHkdStringToCents,
   type AccountDto,
@@ -1098,7 +1097,7 @@ export function LedgerPage({
               </p>
               <p className="truncate text-[11px] text-[#6E6E73] dark:text-[#AEAEB2]">
                 {duplicateGroups[0]!.merchantSummary} ·{' '}
-                {hideAmounts ? '••••' : formatHkd(duplicateGroups[0]!.amountCents)} ×{' '}
+                {displayHkd(duplicateGroups[0]!.amountCents, hideAmounts)} ×{' '}
                 {duplicateGroups[0]!.entries.length}
               </p>
             </div>

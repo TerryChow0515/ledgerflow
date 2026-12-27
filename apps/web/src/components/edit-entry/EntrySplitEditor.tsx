@@ -1,5 +1,6 @@
 import { AlertCircle, CheckCircle2, Plus, Scissors, Trash2, Wand2 } from 'lucide-react';
-import { formatHkd, type AccountDto } from '@ledgerflow/shared';
+import type { AccountDto } from '@ledgerflow/shared';
+import { displayHkd, privacyInputClass, usePrivacyMode } from '../../lib/privacy';
 
 export interface SplitRowDraft {
   key: string;
@@ -41,6 +42,7 @@ export function EntrySplitEditor({
   totalCentsParsed,
   splitStats,
 }: EntrySplitEditorProps) {
+  const [hideAmounts] = usePrivacyMode();
   return (
     <div className="space-y-2.5 rounded-2xl border border-black/[0.08] bg-white p-3 dark:border-white/[0.1] dark:bg-[#2C2C2E]">
       <div className="flex items-center justify-between">
@@ -123,7 +125,7 @@ export function EntrySplitEditor({
                   placeholder="0.00"
                   value={row.amountText}
                   onChange={(e) => onUpdateSplitRow(row.key, { amountText: e.target.value })}
-                  className="w-24 rounded-lg border border-black/[0.08] bg-white px-2 py-1.5 text-right text-xs font-bold tabular-nums text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF]"
+                  className={`w-24 rounded-lg border border-black/[0.08] bg-white px-2 py-1.5 text-right text-xs font-bold tabular-nums text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF] ${privacyInputClass(hideAmounts)}`}
                 />
 
                 <button
@@ -185,7 +187,7 @@ export function EntrySplitEditor({
                 ) : (
                   <>
                     <AlertCircle className="h-3.5 w-3.5" />
-                    剩餘未分配 {formatHkd(splitStats.remainingCents)}
+                    剩餘未分配 {displayHkd(splitStats.remainingCents, hideAmounts)}
                   </>
                 )}
               </div>

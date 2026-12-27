@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, X } from 'lucide-react';
+import { Camera, Eye, EyeOff, X } from 'lucide-react';
 import { api } from '../../lib/api';
 import { compressReceiptImage } from '../../lib/image';
 import { captureReceiptNativeFile, isNativeApp } from '../../lib/native';
+import { usePrivacyMode } from '../../lib/privacy';
 
 interface EntryReceiptSectionProps {
   receiptKey: string | null;
@@ -49,8 +50,15 @@ export function EntryReceiptSection({
   onError,
 }: EntryReceiptSectionProps) {
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
+  const [revealImage, setRevealImage] = useState(false);
+  const [hideAmounts] = usePrivacyMode();
   const receiptFileRef = useRef<HTMLInputElement | null>(null);
   const { src, loadError } = useReceiptImageSrc(receiptKey);
+  const shouldBlur = hideAmounts && !revealImage;
+
+  useEffect(() => {
+    if (!hideAmounts) setRevealImage(false);
+  }, [hideAmounts]);
 
   async function handleFileUpload(file: File) {
     onError(null);
@@ -136,13 +144,27 @@ export function EntryReceiptSection({
               收據圖片載入失敗，請檢查連線後重試
             </p>
           ) : src ? (
-            <img src={src} alt="交易收據" className="max-h-48 w-full object-contain" />
+            <img
+              src={src}
+              alt="交易收據"
+              className={`max-h-48 w-full object-contain transition-[filter] duration-150 ${shouldBlur ? 'blur-md' : ''}`}
+            />
           ) : (
             <div className="h-32 animate-pulse bg-black/5 dark:bg-white/10" />
           )}
           <p className="py-1 text-center text-[10px] font-medium text-[#8E8E93]">
-            點擊放大檢視收據
+            {shouldBlur ? '隱藏模式已模糊 · 點擊放大檢視收據' : '點擊放大檢視收據'}
           </p>
+        </button>
+      )}
+      {receiptKey && hideAmounts && (
+        <button
+          type="button"
+          onClick={() => setRevealImage((v) => !v)}
+          className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-[#007AFF]/10 px-2.5 py-1 text-[10px] font-semibold text-[#007AFF] dark:bg-[#0A84FF]/18 dark:text-[#64D2FF]"
+        >
+          {revealImage ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+          {revealImage ? '重新模糊原圖' : '點擊暫時檢視原圖'}
         </button>
       )}
     </div>
@@ -156,6 +178,9 @@ interface ReceiptLightboxProps {
 
 export function ReceiptLightbox({ receiptKey, onClose }: ReceiptLightboxProps) {
   const { src, loadError } = useReceiptImageSrc(receiptKey);
+  const [hideAmounts] = usePrivacyMode();
+  const [revealLightbox, setRevealLightbox] = useState(false);
+  const shouldBlur = hideAmounts && !revealLightbox;
 
   return (
     <div
@@ -165,6 +190,19 @@ export function ReceiptLightbox({ receiptKey, onClose }: ReceiptLightboxProps) {
       }}
       className="fixed inset-0 z-60 flex items-center justify-center bg-black/90 p-4 animate-fade-in"
     >
+      {hideAmounts && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setRevealLightbox((v) => !v);
+          }}
+          className="absolute left-4 top-4 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-2 text-xs font-semibold text-white"
+        >
+          {revealLightbox ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+          {revealLightbox ? '重新模糊' : '暫時顯示原圖'}
+        </button>
+      )}
       <button
         type="button"
         onClick={(e) => {
@@ -188,7 +226,7 @@ export function ReceiptLightbox({ receiptKey, onClose }: ReceiptLightboxProps) {
           src={src}
           alt="交易收據全螢幕預覽"
           onClick={(e) => e.stopPropagation()}
-          className="max-h-[88dvh] max-w-full rounded-2xl object-contain"
+          className={`max-h-[88dvh] max-w-full rounded-2xl object-contain transition-[filter] duration-150 ${shouldBlur ? 'blur-md' : ''}`}
         />
       ) : (
         <div className="text-sm text-white/75">載入收據圖片中...</div>

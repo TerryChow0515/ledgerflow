@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AlertTriangle, Check, Copy, Eye, EyeOff, Link2, MessageSquareText, Play, RefreshCw, ShieldCheck, Smartphone, Zap } from 'lucide-react';
-import { formatHkd, type QuickTemplateDto } from '@ledgerflow/shared';
+import type { QuickTemplateDto } from '@ledgerflow/shared';
+import { displayHkd, usePrivacyMode } from '../../lib/privacy';
 import {
   getOrCreateShortcutToken,
   processShortcutAutoEntryUrl,
@@ -34,6 +35,7 @@ export function SettingsShortcutWizardPanel({
   onOpenSmsImport?: () => void;
 }) {
   const [token, setToken] = useState<string>(() => getOrCreateShortcutToken());
+  const [hideAmounts] = usePrivacyMode();
   const [showToken, setShowToken] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copiedSms, setCopiedSms] = useState(false);
@@ -379,7 +381,7 @@ export function SettingsShortcutWizardPanel({
                           <span className="text-base">{tpl.icon || '⚡'}</span>
                           <div className="min-w-0">
                             <p className="truncate text-[12px] font-semibold text-[#1D1D1F] dark:text-white">
-                              {tpl.title} · {formatHkd(tpl.amountCents!)}
+                              {tpl.title} · {displayHkd(tpl.amountCents!, hideAmounts)}
                             </p>
                             <p className="truncate text-[10px] text-[#8E8E93]">
                               {tpl.merchantName}

@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react';
 import { Trash2, X } from 'lucide-react';
 import {
   centsToDecimalString,
-  formatHkd,
   parseHkdStringToCents,
   type SinkingFundDto,
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
+import { displayHkd, privacyInputClass, usePrivacyMode } from '../lib/privacy';
 import { ModalSheet } from './ModalSheet';
 
 export type SinkingFundModalState =
@@ -40,6 +40,7 @@ const COLOR_PRESETS = [
 ];
 
 export function SinkingFundModal({ state, onClose, onSaved }: SinkingFundModalProps) {
+  const [hideAmounts] = usePrivacyMode();
   const [name, setName] = useState('');
   const [icon, setIcon] = useState('🎯');
   const [color, setColor] = useState('#007AFF');
@@ -239,13 +240,13 @@ export function SinkingFundModal({ state, onClose, onSaved }: SinkingFundModalPr
             <div>
               <p className="text-[11px] text-[#8E8E93]">目前累積金額</p>
               <p className="text-[18px] font-bold tabular-nums text-[#1D1D1F] dark:text-white">
-                {formatHkd(state.fund.currentAmountCents)}
+                {displayHkd(state.fund.currentAmountCents, hideAmounts)}
               </p>
             </div>
             <div className="text-right">
               <p className="text-[11px] text-[#8E8E93]">目標金額</p>
               <p className="text-[14px] font-semibold tabular-nums text-[#6E6E73] dark:text-[#98989D]">
-                {formatHkd(state.fund.targetAmountCents)}
+                {displayHkd(state.fund.targetAmountCents, hideAmounts)}
               </p>
             </div>
           </div>
@@ -315,7 +316,7 @@ export function SinkingFundModal({ state, onClose, onSaved }: SinkingFundModalPr
                       }
                       className="rounded-full bg-[#34C759]/12 px-2.5 py-1 text-[11px] font-semibold text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]"
                     >
-                      補齊差額 ({formatHkd(state.fund.remainingAmountCents)})
+                      補齊差額 ({displayHkd(state.fund.remainingAmountCents, hideAmounts)})
                     </button>
                   )}
                 </>
@@ -328,7 +329,7 @@ export function SinkingFundModal({ state, onClose, onSaved }: SinkingFundModalPr
                     }
                     className="rounded-full bg-[#FF9500]/12 px-2.5 py-1 text-[11px] font-semibold text-[#C93400] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]"
                   >
-                    全數提取 ({formatHkd(state.fund.currentAmountCents)})
+                    全數提取 ({displayHkd(state.fund.currentAmountCents, hideAmounts)})
                   </button>
                 )
               )}
@@ -472,7 +473,7 @@ export function SinkingFundModal({ state, onClose, onSaved }: SinkingFundModalPr
                   setTargetManuallyEdited(e.target.value.trim().length > 0);
                 }}
                 placeholder="例如 20000"
-                className="w-full rounded-xl bg-white px-3 py-2 text-[14px] font-semibold tabular-nums text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none dark:bg-[#2C2C2E] dark:text-white"
+                className={`w-full rounded-xl bg-white px-3 py-2 text-[14px] font-semibold tabular-nums text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none dark:bg-[#2C2C2E] dark:text-white ${privacyInputClass(hideAmounts)}`}
               />
             </div>
 
@@ -487,7 +488,7 @@ export function SinkingFundModal({ state, onClose, onSaved }: SinkingFundModalPr
                   value={initialAmountStr}
                   onChange={(e) => setInitialAmountStr(e.target.value)}
                   placeholder="0"
-                  className="w-full rounded-xl bg-white px-3 py-2 text-[14px] font-semibold tabular-nums text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none dark:bg-[#2C2C2E] dark:text-white"
+                  className={`w-full rounded-xl bg-white px-3 py-2 text-[14px] font-semibold tabular-nums text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none dark:bg-[#2C2C2E] dark:text-white ${privacyInputClass(hideAmounts)}`}
                 />
               </div>
             )}

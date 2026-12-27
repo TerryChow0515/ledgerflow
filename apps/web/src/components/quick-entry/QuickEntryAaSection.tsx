@@ -2,9 +2,9 @@ import { ChevronDown, ChevronUp, Plus, Trash2, Users } from 'lucide-react';
 import {
   centsToDecimalString,
   floorDivInt,
-  formatHkd,
   parseHkdStringToCents,
 } from '@ledgerflow/shared';
+import { displayHkd, usePrivacyMode } from '../../lib/privacy';
 
 export interface AaDraftRow {
   id: string;
@@ -37,6 +37,7 @@ export function QuickEntryAaSection({
   maxTotalCents,
   onChangeItems,
 }: QuickEntryAaSectionProps) {
+  const [hideAmounts] = usePrivacyMode();
   const parsedTotalCents = items.reduce((sum, row) => {
     const trimmed = row.amountStr.trim();
     if (!trimmed) return sum;
@@ -83,7 +84,7 @@ export function QuickEntryAaSection({
           </span>
           {activeCount > 0 && (
             <span className="rounded-full bg-[#FF9500]/14 px-2 py-0.5 text-[10px] font-bold tabular-nums text-[#C93400] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]">
-              {activeCount} 人 · {formatHkd(parsedTotalCents)}
+              {activeCount} 人 · {displayHkd(parsedTotalCents, hideAmounts)}
             </span>
           )}
         </div>
@@ -186,7 +187,7 @@ export function QuickEntryAaSection({
                     : 'text-[#6E6E73] dark:text-[#98989D]'
                 }`}
               >
-                待收合計 {formatHkd(parsedTotalCents)}
+                待收合計 {displayHkd(parsedTotalCents, hideAmounts)}
                 {exceedsMax ? '（不可超過總金額）' : ''}
               </span>
             )}

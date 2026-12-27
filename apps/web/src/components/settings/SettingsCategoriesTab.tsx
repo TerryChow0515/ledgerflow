@@ -10,12 +10,12 @@ import {
 } from 'lucide-react';
 import {
   centsToDecimalString,
-  formatHkd,
   parseHkdStringToCents,
   type AccountDto,
   type SettingsResponseDto,
 } from '@ledgerflow/shared';
 import { api, isCategoryDeleteConflict, type RefreshScope } from '../../lib/api';
+import { displayHkd, privacyInputClass, usePrivacyMode } from '../../lib/privacy';
 import { ModalSheet } from '../ModalSheet';
 
 interface SettingsCategoriesTabProps {
@@ -39,6 +39,7 @@ export function SettingsCategoriesTab({
   showToast,
   onUpdated,
 }: SettingsCategoriesTabProps) {
+  const [hideAmounts] = usePrivacyMode();
   const [newCatName, setNewCatName] = useState('');
   const [newCatIcon, setNewCatIcon] = useState('📌');
   const [newCatBudget, setNewCatBudget] = useState('500');
@@ -337,8 +338,8 @@ export function SettingsCategoriesTab({
                         )}
                       </div>
                       <p className="mt-0.5 text-[11px] tabular-nums text-[#8E8E93]">
-                        本週期預算：{formatHkd(env?.allocatedCents ?? 0)}
-                        {env ? ` · 已用 ${formatHkd(env.spentCents)}` : ''}
+                        本週期預算：{displayHkd(env?.allocatedCents ?? 0, hideAmounts)}
+                        {env ? ` · 已用 ${displayHkd(env.spentCents, hideAmounts)}` : ''}
                       </p>
                     </div>
 
@@ -423,7 +424,7 @@ export function SettingsCategoriesTab({
                         value={editCatBudget}
                         onChange={(e) => setEditCatBudget(e.target.value)}
                         aria-label="分類預算"
-                        className="w-24 rounded-lg border border-black/[0.08] bg-white px-2 py-1.5 text-right text-xs font-semibold tabular-nums text-[#1D1D1F] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white"
+                        className={`w-24 rounded-lg border border-black/[0.08] bg-white px-2 py-1.5 text-right text-xs font-semibold tabular-nums text-[#1D1D1F] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white ${privacyInputClass(hideAmounts)}`}
                       />
                     </div>
                     <div className="flex flex-wrap gap-1">

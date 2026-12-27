@@ -913,13 +913,13 @@ export function App() {
       });
       await refreshCore('transactions');
       showUndoBanner(
-        `⚡ 已一鍵入帳：${tpl.title} HK$${(tpl.amountCents / 100).toFixed(tpl.amountCents % 100 === 0 ? 0 : 2)}`,
+        `⚡ 已一鍵入帳：${tpl.title} ${displayHkd(tpl.amountCents, hideAmounts, { hideZeroCents: true })}`,
         async () => {
           await api.deleteTransaction(created.entry.id);
         },
       );
     },
-    [refreshCore, showUndoBanner],
+    [hideAmounts, refreshCore, showUndoBanner],
   );
 
   const handleEditAiDraft = useCallback(

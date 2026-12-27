@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowLeftRight, CheckCircle2, Sparkles } from 'lucide-react';
 import {
   formatHkDateTime,
-  formatHkd,
   type AccountDto,
   type JournalEntryDto,
   type LocalLearningMemoryDto,
@@ -12,6 +11,7 @@ import {
   lookupLearningSuggestion,
   type LearningSuggestionMatch,
 } from '../lib/learning-memory';
+import { displayHkd, usePrivacyMode } from '../lib/privacy';
 
 export function findLearningMatchForPendingEntry(
   memory: LocalLearningMemoryDto | null | undefined,
@@ -39,6 +39,7 @@ export function ReviewPage({
   onConfirmed,
   onBackToDashboard,
 }: ReviewPageProps) {
+  const [hideAmounts] = usePrivacyMode();
   const visibleCategories = expenseAccounts.filter((a) => a.name !== '待分類');
   const [selectedCategory, setSelectedCategory] = useState<Record<string, string>>({});
   const [rememberRule, setRememberRule] = useState<Record<string, boolean>>({});
@@ -300,7 +301,7 @@ export function ReviewPage({
                     </p>
                   </div>
                   <p className="text-lg font-extrabold tabular-nums text-[#1D1D1F] dark:text-white">
-                    {formatHkd(entry.amountCents)}
+                    {displayHkd(entry.amountCents, hideAmounts)}
                   </p>
                 </div>
 

@@ -15,12 +15,12 @@ import {
 } from 'lucide-react';
 import {
   centsToDecimalString,
-  formatHkd,
   parseHkdStringToCents,
   type QuickTemplateDto,
   type SettingsResponseDto,
 } from '@ledgerflow/shared';
 import { api, type RefreshScope } from '../../lib/api';
+import { displayHkd, privacyInputClass, usePrivacyMode } from '../../lib/privacy';
 import { getDisplayAppVersion } from '../../lib/pwa-update';
 import { VaultHealthCard } from './VaultHealthCard';
 import {
@@ -64,6 +64,7 @@ export function SettingsGeneralTab({
   onOpenJsonRestore,
   onOpenOnboarding,
 }: SettingsGeneralTabProps) {
+  const [hideAmounts] = usePrivacyMode();
   const showBudget = section === 'all' || section === 'budget';
   const showBackup = section === 'all' || section === 'backup';
   const [dailyReminder, setDailyReminder] = useState<boolean>(() => getDailyReminderEnabled());
@@ -304,7 +305,7 @@ export function SettingsGeneralTab({
               inputMode="decimal"
               value={savingsGoal}
               onChange={(e) => setSavingsGoal(e.target.value)}
-              className="w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7]/60 px-3 py-2 text-[14px] font-medium tabular-nums text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF]"
+              className={`w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7]/60 px-3 py-2 text-[14px] font-medium tabular-nums text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF] ${privacyInputClass(hideAmounts)}`}
             />
           </div>
         </div>
@@ -317,7 +318,7 @@ export function SettingsGeneralTab({
                 <span>儲蓄罐鎖定總額（唯讀同步）</span>
               </div>
               <p className="mt-0.5 text-[15px] font-bold tabular-nums text-[#1D1D1F] dark:text-white">
-                {formatHkd(settings.budgetSettings.reservedFundCents)}
+                {displayHkd(settings.budgetSettings.reservedFundCents, hideAmounts)}
               </p>
             </div>
             <button
@@ -340,7 +341,7 @@ export function SettingsGeneralTab({
               inputMode="decimal"
               value={reservedFund}
               onChange={(e) => setReservedFund(e.target.value)}
-              className="w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7]/60 px-3 py-2 text-[14px] font-medium tabular-nums text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF]"
+              className={`w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7]/60 px-3 py-2 text-[14px] font-medium tabular-nums text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF] ${privacyInputClass(hideAmounts)}`}
             />
           </div>
         )}
@@ -738,7 +739,7 @@ export function SettingsGeneralTab({
                   {tpl.icon} {tpl.title}
                   {tpl.amountCents ? (
                     <span className="ml-1.5 text-[12px] font-medium tabular-nums text-[#007AFF] dark:text-[#0A84FF]">
-                      {formatHkd(tpl.amountCents)}
+                      {displayHkd(tpl.amountCents, hideAmounts)}
                     </span>
                   ) : null}
                 </p>

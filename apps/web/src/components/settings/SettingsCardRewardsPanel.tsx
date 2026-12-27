@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { CreditCard, Sparkles, Check, RotateCcw } from 'lucide-react';
 import {
   centsToDecimalString,
-  formatHkd,
   parseHkdStringToCents,
   type AccountDto,
 } from '@ledgerflow/shared';
+import { displayHkd, usePrivacyMode } from '../../lib/privacy';
 import {
   buildCardRewardsExport,
   parseCardRewardsExport,
@@ -38,6 +38,7 @@ export function SettingsCardRewardsPanel({
   setError,
   onChanged,
 }: SettingsCardRewardsPanelProps) {
+  const [hideAmounts] = usePrivacyMode();
   const [vault, setVault] = useState<LedgerVaultData | null>(null);
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [basePctText, setBasePctText] = useState('1');
@@ -269,7 +270,7 @@ export function SettingsCardRewardsPanel({
             <div>
               <p className="text-[12px] font-medium text-[#8E8E93]">本出糧週期累計已賺回贈</p>
               <p className="text-[24px] font-bold leading-tight tabular-nums text-[#34C759] dark:text-[#30D158]">
-                +{formatHkd(totalEarnedThisCycleCents)}
+                {hideAmounts ? 'HK$••••' : `+${displayHkd(totalEarnedThisCycleCents, false)}`}
               </p>
             </div>
           </div>
@@ -397,16 +398,16 @@ export function SettingsCardRewardsPanel({
                           <p className="text-[11px] text-[#6E6E73] dark:text-[#AEAEB2]">
                             基本 {formatBpsAsPercent(sum.config.baseRateBps)} · 本期簽帳{' '}
                             <span className="font-semibold tabular-nums">
-                              {formatHkd(sum.cycleSpendCents)}
+                              {displayHkd(sum.cycleSpendCents, hideAmounts)}
                             </span>{' '}
                             · 已賺{' '}
                             <span className="font-bold tabular-nums text-[#34C759] dark:text-[#30D158]">
-                              +{formatHkd(sum.cappedEarnedCents)}
+                              {hideAmounts ? 'HK$••••' : `+${displayHkd(sum.cappedEarnedCents, false)}`}
                             </span>
                             {sum.monthlyCapCents !== null && (
                               <span className="text-[#8E8E93]">
                                 {' '}
-                                / 上限 {formatHkd(sum.monthlyCapCents)}
+                                / 上限 {displayHkd(sum.monthlyCapCents, hideAmounts)}
                               </span>
                             )}
                           </p>

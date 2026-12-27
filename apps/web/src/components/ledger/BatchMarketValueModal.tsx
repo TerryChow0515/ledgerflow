@@ -2,13 +2,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { TrendingUp, X } from 'lucide-react';
 import {
   centsToDecimalString,
-  formatHkd,
   parseHkdStringToCents,
   type AccountDto,
 } from '@ledgerflow/shared';
 import { computeInvestmentPnL } from '../../lib/asset-portfolio';
 import { localBatchUpdateMarketValues } from '../../lib/local-engine/vault-core';
 import type { AssetPortfolioMeta } from '../../lib/local-engine/vault-store';
+import { displayHkd, privacyInputClass, usePrivacyMode } from '../../lib/privacy';
 import { ModalSheet } from '../ModalSheet';
 
 interface BatchMarketValueModalProps {
@@ -26,6 +26,7 @@ export function BatchMarketValueModal({
   onClose,
   onSuccess,
 }: BatchMarketValueModalProps) {
+  const [hideAmounts] = usePrivacyMode();
   const holdings = useMemo(
     () => accounts.filter((a) => a.kind === 'asset' && (a.subType === 'investment' || a.subType === 'mpf')),
     [accounts],
@@ -143,7 +144,7 @@ export function BatchMarketValueModal({
                 {account.icon} {account.name}
               </p>
               <p className="shrink-0 text-[11px] tabular-nums text-[#8E8E93]">
-                帳面 {formatHkd(account.balanceCents)}
+                帳面 {displayHkd(account.balanceCents, hideAmounts)}
               </p>
             </div>
             <input
@@ -152,7 +153,7 @@ export function BatchMarketValueModal({
               value={texts[account.id] ?? ''}
               onChange={(e) => setTexts((prev) => ({ ...prev, [account.id]: e.target.value }))}
               aria-label={`${account.name} 新市值`}
-              className="mt-2 w-full rounded-xl border border-black/[0.08] bg-white px-3 py-2 text-[16px] font-bold tabular-nums text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#1C1C1E] dark:text-white"
+              className={`mt-2 w-full rounded-xl border border-black/[0.08] bg-white px-3 py-2 text-[16px] font-bold tabular-nums text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#1C1C1E] dark:text-white ${privacyInputClass(hideAmounts)}`}
             />
             <p className="mt-1.5 text-[11px] tabular-nums text-[#8E8E93]">
               {nextCents === null || nextCents < 0 ? (
@@ -169,10 +170,12 @@ export function BatchMarketValueModal({
                           : 'text-[#D70015] dark:text-[#FF453A]'
                     }
                   >
-                    {formatHkd(diff ?? 0, { showSign: true })}
+                    {displayHkd(diff ?? 0, hideAmounts, { showSign: true })}
                   </span>
                   {pnl?.gainPercent !== null && pnl?.gainPercent !== undefined
-                    ? ` · 相對成本 ${pnl.gainPercent >= 0 ? '+' : ''}${pnl.gainPercent}%`
+                    ? hideAmounts
+                      ? ' · 相對成本 ••%'
+                      : ` · 相對成本 ${pnl.gainPercent >= 0 ? '+' : ''}${pnl.gainPercent}%`
                     : ''}
                 </>
               )}
@@ -197,7 +200,7 @@ export function BatchMarketValueModal({
             ? '更新中...'
             : changed.length === 0
               ? '未有變動'
-              : `套用 ${changed.length} 個戶口（總變動 ${formatHkd(totalDiff, { showSign: true })}）`}
+              : `套用 ${changed.length} 個戶口（總變動 ${displayHkd(totalDiff, hideAmounts, { showSign: true })}）`}
         </button>
       </form>
     </ModalSheet>

@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   CheckSquare,
   Download,
+  Eye,
+  EyeOff,
   FileSpreadsheet,
   Image as ImageIcon,
   Pencil,
@@ -12,7 +14,6 @@ import {
 } from 'lucide-react';
 import {
   formatHkDateTime,
-  formatHkd,
   getHkDateParts,
   type JournalEntryDto,
 } from '@ledgerflow/shared';
@@ -109,6 +110,7 @@ export function ReceiptGalleryView({ hideAmounts, onEditEntry }: ReceiptGalleryV
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [lightboxItem, setLightboxItem] = useState<GalleryItem | null>(null);
+  const [revealLightboxImg, setRevealLightboxImg] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -383,6 +385,7 @@ export function ReceiptGalleryView({ hideAmounts, onEditEntry }: ReceiptGalleryV
                     );
                     return;
                   }
+                  setRevealLightboxImg(false);
                   setLightboxItem(item);
                 }}
                 className={`ios-card group relative flex flex-col overflow-hidden text-left transition active:scale-[0.98] ${
@@ -393,7 +396,9 @@ export function ReceiptGalleryView({ hideAmounts, onEditEntry }: ReceiptGalleryV
                   <ReceiptThumb
                     receiptKey={item.entry.receiptKey}
                     alt={item.entry.merchantName}
-                    className="h-full w-full transition duration-200 group-hover:scale-[1.03]"
+                    className={`h-full w-full transition duration-200 ${
+                      hideAmounts ? 'blur-md scale-105' : 'group-hover:scale-[1.03]'
+                    }`}
                   />
                   {selectMode && (
                     <span className="absolute top-2 right-2 flex h-6 w-6 items-center justify-center rounded-full bg-white/90 text-[#007AFF] shadow-xs dark:bg-[#1C1C1E]/90 dark:text-[#64D2FF]">
@@ -432,7 +437,7 @@ export function ReceiptGalleryView({ hideAmounts, onEditEntry }: ReceiptGalleryV
                     </p>
                   </div>
                   <p className="mt-1.5 text-[13px] font-bold tabular-nums text-[#1D1D1F] dark:text-white">
-                    {hideAmounts ? 'HK$••••' : formatHkd(item.entry.amountCents)}
+                    {displayHkd(item.entry.amountCents, hideAmounts)}
                   </p>
                 </div>
               </button>
@@ -471,12 +476,24 @@ export function ReceiptGalleryView({ hideAmounts, onEditEntry }: ReceiptGalleryV
             </div>
 
             {lightboxItem.entry.receiptKey && (
-              <div className="overflow-hidden rounded-2xl bg-black/5 dark:bg-white/5">
+              <div className="relative overflow-hidden rounded-2xl bg-black/5 dark:bg-white/5">
                 <ReceiptThumb
                   receiptKey={lightboxItem.entry.receiptKey}
                   alt={lightboxItem.entry.merchantName}
-                  className="max-h-[54dvh] w-full object-contain"
+                  className={`max-h-[54dvh] w-full object-contain transition-[filter] duration-150 ${
+                    hideAmounts && !revealLightboxImg ? 'blur-md scale-105' : ''
+                  }`}
                 />
+                {hideAmounts && (
+                  <button
+                    type="button"
+                    onClick={() => setRevealLightboxImg((v) => !v)}
+                    className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 rounded-full bg-black/65 px-3 py-1.5 text-[11px] font-semibold text-white backdrop-blur-sm"
+                  >
+                    {revealLightboxImg ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                    {revealLightboxImg ? '重新模糊' : '暫時顯示原圖'}
+                  </button>
+                )}
               </div>
             )}
 

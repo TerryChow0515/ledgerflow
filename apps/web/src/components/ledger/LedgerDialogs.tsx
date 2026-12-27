@@ -1,5 +1,6 @@
 import { Archive, Trash2, X } from 'lucide-react';
-import { formatHkd, type AccountDto, type JournalEntryDto } from '@ledgerflow/shared';
+import type { AccountDto, JournalEntryDto } from '@ledgerflow/shared';
+import { displayHkd, usePrivacyMode } from '../../lib/privacy';
 import { AccountModal } from '../AccountModal';
 import { ModalSheet } from '../ModalSheet';
 
@@ -67,6 +68,7 @@ export function LedgerDialogs({
   onCloseArchiveDialog,
   onConfirmArchiveAccount,
 }: LedgerDialogsProps) {
+  const [hideAmounts] = usePrivacyMode();
   return (
     <>
       <AccountModal
@@ -244,7 +246,7 @@ export function LedgerDialogs({
 
             <p className="mb-4 text-[13px] leading-relaxed text-[#6E6E73] dark:text-[#AEAEB2]">
               確定刪除「<strong className="text-[#1D1D1F] dark:text-white">{pendingDeleteEntry.merchantName}</strong>」
-              （<span className="tabular-nums font-semibold">{formatHkd(pendingDeleteEntry.amountCents)}</span>）？系統將移至「最近刪除」（保留 30 天，隨時可撤銷或還原）並自動重算帳戶餘額。
+              （<span className="tabular-nums font-semibold">{displayHkd(pendingDeleteEntry.amountCents, hideAmounts)}</span>）？系統將移至「最近刪除」（保留 30 天，隨時可撤銷或還原）並自動重算帳戶餘額。
             </p>
 
             <div className="grid grid-cols-2 gap-2.5">

@@ -2,12 +2,12 @@ import { useEffect, useState } from 'react';
 import { Scale, ShieldCheck, X } from 'lucide-react';
 import {
   centsToDecimalString,
-  formatHkd,
   isNonLiquidAssetSubType,
   parseHkdStringToCents,
   type AccountDto,
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
+import { displayHkd, privacyInputClass, usePrivacyMode } from '../lib/privacy';
 import { ModalSheet } from './ModalSheet';
 
 interface ReconcileModalProps {
@@ -23,6 +23,7 @@ export function ReconcileModal({
   onClose,
   onSuccess,
 }: ReconcileModalProps) {
+  const [hideAmounts] = usePrivacyMode();
   const [actualText, setActualText] = useState('');
   const [note, setNote] = useState('');
   const [mode, setMode] = useState<'adjustment' | 'expense'>('adjustment');
@@ -119,7 +120,7 @@ export function ReconcileModal({
             {account.name}（{account.kind === 'liability' ? '目前帳面未還欠款' : '目前帳面餘額'}）
           </p>
           <p className="mt-1 text-xl font-bold tabular-nums text-[#1D1D1F] dark:text-white">
-            {formatHkd(account.balanceCents)}
+            {displayHkd(account.balanceCents, hideAmounts)}
           </p>
         </div>
 
@@ -134,7 +135,7 @@ export function ReconcileModal({
               value={actualText}
               onChange={(e) => setActualText(e.target.value)}
               autoFocus
-              className="w-full rounded-xl border border-black/[0.08] bg-white px-3.5 py-2.5 text-lg font-bold tabular-nums text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF]"
+              className={`w-full rounded-xl border border-black/[0.08] bg-white px-3.5 py-2.5 text-lg font-bold tabular-nums text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF] ${privacyInputClass(hideAmounts)}`}
             />
             {previewDiff !== null && (
               <p className="mt-1.5 text-xs text-[#6E6E73] dark:text-[#98989D]">
@@ -148,7 +149,7 @@ export function ReconcileModal({
                         : 'text-[#FF3B30] dark:text-[#FF453A]'
                   }`}
                 >
-                  {formatHkd(previewDiff, { showSign: true })}
+                  {displayHkd(previewDiff, hideAmounts, { showSign: true })}
                 </span>
               </p>
             )}

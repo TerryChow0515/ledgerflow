@@ -1,5 +1,6 @@
 import { Trash2, X } from 'lucide-react';
-import { formatHkDateTime, formatHkd, type JournalEntryDto } from '@ledgerflow/shared';
+import { formatHkDateTime, type JournalEntryDto } from '@ledgerflow/shared';
+import { displayHkd, maskAmountsInText, usePrivacyMode } from '../../lib/privacy';
 import { ModalSheet } from '../ModalSheet';
 
 interface AdjustmentReadonlySheetProps {
@@ -21,6 +22,7 @@ export function AdjustmentReadonlySheet({
   onDelete,
   onClose,
 }: AdjustmentReadonlySheetProps) {
+  const [hideAmounts] = usePrivacyMode();
   return (
     <ModalSheet
       open={Boolean(entry)}
@@ -48,14 +50,16 @@ export function AdjustmentReadonlySheet({
             {entry.merchantName}
           </span>
           <span className="text-base font-bold tabular-nums text-[#FF9500] dark:text-[#FF9F0A]">
-            {formatHkd(entry.amountCents)}
+            {displayHkd(entry.amountCents, hideAmounts)}
           </span>
         </div>
         <p className="text-[#6E6E73] dark:text-[#98989D]">
           香港時間：{formatHkDateTime(entry.occurredAt)}
         </p>
         {entry.note && (
-          <p className="text-[#6E6E73] dark:text-[#AEAEB2]">備註：{entry.note}</p>
+          <p className="text-[#6E6E73] dark:text-[#AEAEB2]">
+            備註：{maskAmountsInText(entry.note, hideAmounts)}
+          </p>
         )}
         <div className="space-y-1 border-t border-black/[0.06] pt-2 font-mono text-[11px] text-[#1D1D1F] dark:border-white/[0.08] dark:text-white">
           {entry.lines.map((line) => (
@@ -64,7 +68,7 @@ export function AdjustmentReadonlySheet({
                 {line.side.toUpperCase()} · {line.accountName}
               </span>
               <span className="tabular-nums font-semibold">
-                {formatHkd(line.deltaCents, { showSign: true })}
+                {displayHkd(line.deltaCents, hideAmounts, { showSign: true })}
               </span>
             </div>
           ))}

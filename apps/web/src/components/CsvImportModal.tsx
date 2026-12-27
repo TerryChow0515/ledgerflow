@@ -15,7 +15,7 @@ import {
   type CsvImportPreviewRowDto,
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
-import { displayHkd, usePrivacyMode } from '../lib/privacy';
+import { displayHkd, privacyInputClass, usePrivacyMode } from '../lib/privacy';
 import {
   inspectCsvColumns,
   saveCsvLayoutFingerprint,
@@ -450,15 +450,20 @@ export function CsvImportModal({
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-[12px] font-semibold text-[#6E6E73] dark:text-[#98989D]">
-                    或直接貼上 CSV 文字
+                  <label className="mb-1 flex items-center justify-between text-[12px] font-semibold text-[#6E6E73] dark:text-[#98989D]">
+                    <span>或直接貼上 CSV 文字</span>
+                    {hideAmounts && (
+                      <span className="text-[10px] font-medium text-[#8E8E93]">
+                        隱藏模式已模糊原文，點擊即可編輯
+                      </span>
+                    )}
                   </label>
                   <textarea
                     rows={5}
                     value={csvText}
                     onChange={(e) => setCsvText(e.target.value)}
                     placeholder={`日期,商戶,金額,備註\n2026-12-05,譚仔三哥,64.00,午餐\n2026-12-06,MTR 港鐵,14.50,上班`}
-                    className="w-full rounded-xl bg-[#F2F2F7] p-3 font-mono text-[11px] text-[#1D1D1F] outline-none dark:bg-[#2C2C2E] dark:text-white"
+                    className={`w-full rounded-xl bg-[#F2F2F7] p-3 font-mono text-[11px] text-[#1D1D1F] outline-none dark:bg-[#2C2C2E] dark:text-white ${privacyInputClass(hideAmounts)}`}
                   />
                 </div>
               </div>

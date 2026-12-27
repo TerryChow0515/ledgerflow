@@ -1,4 +1,5 @@
 import {
+  formatHkd,
   getHkBillingCycle,
   getHkBillingCycleByOffset,
   getHkDateKey,
@@ -197,7 +198,7 @@ function computeAlertsLocal(vault: LedgerVaultData, now: Date): DashboardAlertDt
         type: 'CREDIT_CARD_DUE',
         severity: countdown.daysUntil <= 2 ? 'danger' : 'warning',
         title: `${acc.name} 尚餘 ${countdown.daysUntil} 天到期還款`,
-        message: `到期日 ${countdown.nextDateKey}，目前未還卡數 HK$${(acc.balanceCents / 100).toFixed(2)}`,
+        message: `到期日 ${countdown.nextDateKey}，目前未還卡數 ${formatHkd(acc.balanceCents)}`,
         entryId: acc.id,
         merchantName: acc.name,
         amountCents: acc.balanceCents,
@@ -224,12 +225,13 @@ function computeAlertsLocal(vault: LedgerVaultData, now: Date): DashboardAlertDt
       curr.amountCents === prev.amountCents &&
       normalizeMerchantName(curr.merchantName) === normalizeMerchantName(prev.merchantName)
     ) {
+      const txDateKey = getHkDateKey(curr.occurredAt);
       alerts.push({
         id: `dup_${curr.id}`,
         type: 'POSSIBLE_DUPLICATE',
         severity: 'warning',
         title: `疑似重複扣款：${curr.merchantName}`,
-        message: `10 分鐘內出現兩筆相同金額 HK$${(curr.amountCents / 100).toFixed(2)}（${hk.dateKey}）`,
+        message: `10 分鐘內出現兩筆相同金額 ${formatHkd(curr.amountCents)}（${txDateKey}）`,
         entryId: curr.id,
         merchantName: curr.merchantName,
         amountCents: curr.amountCents,
@@ -257,7 +259,7 @@ function computeAlertsLocal(vault: LedgerVaultData, now: Date): DashboardAlertDt
         type: 'WARRANTY_EXPIRING',
         severity: daysLeft <= 7 ? 'danger' : 'warning',
         title: `🛡️ 保養期提醒：${entry.merchantName}（尚餘 ${daysLeft} 天）`,
-        message: `${durationLabel}保養將於 ${w.expiresAt} 到期（原購買金額 HK$${(entry.amountCents / 100).toFixed(2)}）`,
+        message: `${durationLabel}保養將於 ${w.expiresAt} 到期（原購買金額 ${formatHkd(entry.amountCents)}）`,
         entryId: entry.id,
         merchantName: entry.merchantName,
         amountCents: entry.amountCents,
@@ -292,7 +294,7 @@ function computeAlertsLocal(vault: LedgerVaultData, now: Date): DashboardAlertDt
             : daysLeft === 0
               ? `🏛️ 定期今日到期：${acc.name}`
               : `🏛️ 定期即將到期：${acc.name}（尚餘 ${daysLeft} 天）`,
-        message: `到期日 ${meta.maturityDate}${aprText}，本金 HK$${(acc.balanceCents / 100).toFixed(2)}，可前往「帳本 → 帳戶」一鍵結算轉回流動銀行`,
+        message: `到期日 ${meta.maturityDate}${aprText}，本金 ${formatHkd(acc.balanceCents)}，可前往「帳本 → 帳戶」一鍵結算轉回流動銀行`,
         entryId: acc.id,
         merchantName: acc.name,
         amountCents: acc.balanceCents,

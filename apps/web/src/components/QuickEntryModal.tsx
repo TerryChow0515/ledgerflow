@@ -259,6 +259,7 @@ export function QuickEntryModal({
 
   const [submitting, setSubmitting] = useState(false);
   const [hideAmounts] = usePrivacyMode();
+  const [revealReceiptPreview, setRevealReceiptPreview] = useState(false);
   const [revealAppliedAmount, setRevealAppliedAmount] = useState(false);
   const [pendingGuardConfirm, setPendingGuardConfirm] = useState<{
     keepOpen: boolean;
@@ -2588,13 +2589,24 @@ export function QuickEntryModal({
           {receiptKey && receiptPreviewUrl && (
             <div className="flex items-center justify-between rounded-2xl bg-white p-2 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:bg-[#2C2C2E]">
               <div className="flex items-center gap-2.5">
-                <img
-                  src={receiptPreviewUrl}
-                  alt="收據預覽"
-                  className="h-10 w-10 rounded-lg object-cover"
-                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (hideAmounts) setRevealReceiptPreview((v) => !v);
+                  }}
+                  title={hideAmounts ? (revealReceiptPreview ? '點擊重新模糊' : '點擊暫時檢視原圖') : undefined}
+                  className="shrink-0 overflow-hidden rounded-lg"
+                >
+                  <img
+                    src={receiptPreviewUrl}
+                    alt="收據預覽"
+                    className={`h-10 w-10 rounded-lg object-cover transition-[filter] duration-150 ${
+                      hideAmounts && !revealReceiptPreview ? 'blur-md scale-110' : ''
+                    }`}
+                  />
+                </button>
                 <span className="text-[12px] font-semibold text-[#34C759] dark:text-[#30D158]">
-                  已附上收據圖片
+                  {hideAmounts && !revealReceiptPreview ? '已附收據（已模糊）' : '已附上收據圖片'}
                 </span>
               </div>
               <div className="flex items-center gap-1.5">

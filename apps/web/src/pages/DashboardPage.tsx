@@ -22,7 +22,6 @@ import {
   formatForeignAmount,
   formatHkDayGroupLabel,
   formatHkTimeOnly,
-  formatHkd,
   getHkDateKey,
   getHkDateParts,
   getNextMonthlyDayCountdown,
@@ -58,7 +57,7 @@ import {
   markPaydayRitualDone,
 } from '../lib/payday-ritual';
 import { detectGentleCatchUp } from '../lib/payday-split';
-import { displayHkd } from '../lib/privacy';
+import { displayHkd, maskAmountsInText } from '../lib/privacy';
 import { computeSevenDayHabitStrip, useAnimatedCents } from '../lib/useAnimatedCents';
 
 type PlanningDrawerKey = 'envelopes' | 'sinkingFunds' | 'aa' | 'bills';
@@ -679,7 +678,7 @@ export function DashboardPage({
                         <span className="tabular-nums text-[#8E8E93]">
                           {hideAmounts
                             ? '••'
-                            : formatHkd(tpl.amountCents, { showPrefix: false, hideZeroCents: true })}
+                            : displayHkd(tpl.amountCents, false, { showPrefix: false, hideZeroCents: true })}
                         </span>
                       )}
                     </button>
@@ -852,10 +851,10 @@ export function DashboardPage({
                           : 'text-[#C93400] dark:text-[#FF9F0A]'
                       }`}
                     >
-                      {alert.title}
+                      {maskAmountsInText(alert.title, hideAmounts)}
                     </p>
                     <p className="mt-0.5 text-[12px] leading-relaxed text-[#6E6E73] dark:text-[#AEAEB2]">
-                      {alert.message}
+                      {maskAmountsInText(alert.message, hideAmounts)}
                     </p>
                     {alert.type === 'CREDIT_CARD_DUE' &&
                       alert.accountId &&
@@ -1429,7 +1428,7 @@ export function DashboardPage({
                 </p>
                 <p className="truncate text-[11px] text-[#6E6E73] dark:text-[#AEAEB2]">
                   {duplicateGroups[0]!.merchantSummary} ·{' '}
-                  {hideAmounts ? '••••' : formatHkd(duplicateGroups[0]!.amountCents)} ×{' '}
+                  {displayHkd(duplicateGroups[0]!.amountCents, hideAmounts)} ×{' '}
                   {duplicateGroups[0]!.entries.length}
                 </p>
               </div>

@@ -21,7 +21,7 @@ import {
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
 import { buildAiAssistantContextObject, readByokAiSettingsSync } from '../lib/byok-ai';
-import { displayHkd, maskAmountsInText } from '../lib/privacy';
+import { displayHkd, maskAmountsInJsonValue, maskAmountsInText } from '../lib/privacy';
 import { ModalSheet } from './ModalSheet';
 import { SafeMarkdownText } from './SafeMarkdownText';
 
@@ -120,7 +120,7 @@ export function AiAssistantModal({
   const [includeMerchants, setIncludeMerchants] = useState(true);
   const [includeNotes, setIncludeNotes] = useState(false);
   const [showPayloadPreview, setShowPayloadPreview] = useState(false);
-  const [payloadPreviewText, setPayloadPreviewText] = useState<string | null>(null);
+  const [payloadPreviewObj, setPayloadPreviewObj] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const hasExternalByok = Boolean(readByokAiSettingsSync());
 
@@ -313,7 +313,7 @@ export function AiAssistantModal({
                     includeMerchants,
                     includeNotes,
                   });
-                  setPayloadPreviewText(JSON.stringify(obj, null, 2));
+                  setPayloadPreviewObj(obj);
                 }
               }}
               className="inline-flex items-center gap-1 font-semibold text-[#007AFF] dark:text-[#64D2FF]"
@@ -336,7 +336,7 @@ export function AiAssistantModal({
                       includeMerchants: v,
                       includeNotes,
                     });
-                    setPayloadPreviewText(JSON.stringify(obj, null, 2));
+                    setPayloadPreviewObj(obj);
                   }
                 }}
                 className="h-3.5 w-3.5 rounded accent-[#007AFF]"
@@ -355,7 +355,7 @@ export function AiAssistantModal({
                       includeMerchants,
                       includeNotes: v,
                     });
-                    setPayloadPreviewText(JSON.stringify(obj, null, 2));
+                    setPayloadPreviewObj(obj);
                   }
                 }}
                 className="h-3.5 w-3.5 rounded accent-[#007AFF]"
@@ -364,9 +364,9 @@ export function AiAssistantModal({
             </label>
           </div>
 
-          {showPayloadPreview && payloadPreviewText && (
+          {showPayloadPreview && payloadPreviewObj && (
             <pre className="max-h-36 overflow-y-auto whitespace-pre-wrap rounded-xl bg-[#F2F2F7] p-2.5 font-mono text-[10px] leading-relaxed text-[#1D1D1F] dark:bg-[#1C1C1E] dark:text-[#EBEBF5]">
-              {maskAmountsInText(payloadPreviewText, hideAmounts)}
+              {JSON.stringify(maskAmountsInJsonValue(payloadPreviewObj, hideAmounts), null, 2)}
             </pre>
           )}
         </div>

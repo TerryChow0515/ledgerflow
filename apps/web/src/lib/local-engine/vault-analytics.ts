@@ -829,11 +829,13 @@ export async function computeLocalAnnualSummary(
 
   const firstCycle = cycleDefs[0]!.cycle;
   const lastCycle = cycleDefs[11]!.cycle;
+  const todayHkKey = getHkDateParts(now).dateKey;
 
   const netWorthAt = (endExclusiveIso: string): number => {
     const endMs = toEpochMs(endExclusiveIso);
     let deltaAfter = 0;
     for (const e of vault.entries) {
+      if (!isEntryEffectiveForBalance(e, todayHkKey)) continue;
       if (toEpochMs(e.occurredAt) < endMs) continue;
       for (const l of e.lines) {
         if (!activeAccountIds.has(l.accountId)) continue;
@@ -850,7 +852,11 @@ export async function computeLocalAnnualSummary(
     let inc = 0;
     let exp = 0;
     for (const e of vault.entries) {
-      if (e.excludeFromBudget || !inRange(e.occurredAt, cycle.startIso, cycle.endExclusiveIso)) {
+      if (
+        e.excludeFromBudget ||
+        !isEntryEffectiveForBalance(e, todayHkKey) ||
+        !inRange(e.occurredAt, cycle.startIso, cycle.endExclusiveIso)
+      ) {
         continue;
       }
       if (e.txKind === 'income') inc += e.amountCents;
@@ -879,6 +885,7 @@ export async function computeLocalAnnualSummary(
   for (const e of vault.entries) {
     if (
       e.excludeFromBudget ||
+      !isEntryEffectiveForBalance(e, todayHkKey) ||
       !inRange(e.occurredAt, firstCycle.startIso, lastCycle.endExclusiveIso)
     ) {
       continue;

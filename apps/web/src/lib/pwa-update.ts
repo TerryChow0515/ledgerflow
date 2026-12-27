@@ -22,6 +22,17 @@ export function getCurrentAppVersion(): string {
   return '0.0.0';
 }
 
+/** 回傳簡短顯示用版本號（例如 `9.1.0` → `9.1`），單一來源杜絕寫死舊版本號 */
+export function getDisplayAppVersion(): string {
+  const full = getCurrentAppVersion();
+  if (full === '0.0.0') return '9.1';
+  const parts = full.replace(/^v/i, '').split('.');
+  if (parts.length >= 2) {
+    return `${parts[0]}.${parts[1]}`;
+  }
+  return full;
+}
+
 export function isNewerVersion(remote: string, current: string): boolean {
   const parse = (v: string): number[] | null => {
     const clean = v.trim().replace(/^v/i, '').split('-')[0] ?? '';

@@ -11,10 +11,15 @@ import {
   formatHkDateTime,
   formatHkd,
   type AccountDto,
+  type CsvColumnMappingDto,
   type CsvImportPreviewResponseDto,
   type CsvImportPreviewRowDto,
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
+import {
+  inspectCsvColumns,
+  saveCsvLayoutFingerprint,
+} from '../lib/csv-column-fingerprint';
 import { findFpsPassThroughMatches } from '../lib/fps-passthrough';
 import { loadVault } from '../lib/local-engine/vault-store';
 import {
@@ -24,6 +29,7 @@ import {
   resolveRevenueAccountForIncome,
 } from '../lib/pdf-statement';
 import { ModalSheet } from './ModalSheet';
+import { StatementReconcileBar } from './StatementReconcileBar';
 
 interface CsvImportModalProps {
   open: boolean;
@@ -77,8 +83,14 @@ export function CsvImportModal({
   const [committing, setCommitting] = useState(false);
   const [preserveCurrentBalance, setPreserveCurrentBalance] = useState(true);
   const [autoPairFpsUpgrades, setAutoPairFpsUpgrades] = useState(true);
+  const [columnMappingOverride, setColumnMappingOverride] = useState<CsvColumnMappingDto | null>(null);
+  const [rememberFingerprint, setRememberFingerprint] = useState(true);
+  const [showColumnMapper, setShowColumnMapper] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+
+  const csvInspection = useMemo(() => inspectCsvColumns(csvText), [csvText]);
+  const activeMapping = columnMappingOverride ?? csvInspection.autoMapping;
 
   useEffect(() => {
     if (!open) return;
@@ -93,6 +105,9 @@ export function CsvImportModal({
     setFileName(null);
     setPreserveCurrentBalance(true);
     setAutoPairFpsUpgrades(true);
+    setColumnMappingOverride(null);
+    setRememberFingerprint(true);
+    setShowColumnMapper(false);
   }, [open]);
 
   useEffect(() => {
@@ -148,7 +163,7 @@ export function CsvImportModal({
     }
   }
 
-  async function handlePreview() {
+  async function handlePreview(explicitMapping?: CsvColumnMappingDto) {
     if (!accountId) {
       setError('請先選擇要匯入的目標帳戶');
       return;
@@ -160,8 +175,12 @@ export function CsvImportModal({
     setError(null);
     setLoadingPreview(true);
     try {
+      const mappingToUse = explicitMapping ?? columnMappingOverride ?? undefined;
+      if (explicitMapping && rememberFingerprint && csvInspection.headers.length > 0) {
+        saveCsvLayoutFingerprint(csvInspection.headers, explicitMapping);
+      }
       const [res, vault] = await Promise.all([
-        api.previewCsvImport({ accountId, csvText }),
+        api.previewCsvImport({ accountId, csvText, columnMapping: mappingToUse }),
         loadVault(),
       ]);
       setRevenueAccounts(vault.accounts.filter((a) => a.kind === 'revenue' && a.isActive));
@@ -449,6 +468,81 @@ export function CsvImportModal({
                 </div>
               )}
 
+              {csvInspection.headers.length > 0 && (
+                <div className="rounded-2xl border border-black/[0.08] bg-[#F2F2F7]/75 px-3 py-2 text-[11px] dark:border-white/[0.1] dark:bg-[#2C2C2E]">
+                  <button
+                    type="button"
+                    onClick={() => setShowColumnMapper((v) => !v)}
+                    className="flex w-full items-center justify-between gap-2 font-semibold text-[#1D1D1F] dark:text-white"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <span>欄位對應與版式指紋</span>
+                      {csvInspection.matchedSavedFingerprint && (
+                        <span className="rounded-full bg-[#34C759]/16 px-1.5 py-0.5 text-[10px] font-bold text-[#248A3D] dark:bg-[#30D158]/22 dark:text-[#30D158]">
+                          ✓ 已自動套用已記憶版式
+                        </span>
+                      )}
+                    </span>
+                    <span className="text-[10px] text-[#007AFF] dark:text-[#64D2FF]">
+                      {showColumnMapper ? '收起' : '自訂'}
+                    </span>
+                  </button>
+                  {showColumnMapper && (
+                    <div className="mt-2.5 space-y-2 border-t border-black/[0.06] pt-2.5 dark:border-white/[0.08]">
+                      <div className="grid grid-cols-2 gap-2">
+                        {([
+                          ['dateCol', '日期欄', false],
+                          ['descCol', '商戶／描述欄', true],
+                          ['amountCol', '單一金額欄', true],
+                          ['balanceCol', '已排除結餘欄', true],
+                          ['debitCol', '支出欄 (Debit)', true],
+                          ['creditCol', '收入欄 (Credit)', true],
+                        ] as const).map(([key, label, allowNone]) => (
+                          <label key={key} className="block">
+                            <span className="mb-0.5 block text-[10px] text-[#6E6E73] dark:text-[#AEAEB2]">
+                              {label}
+                            </span>
+                            <select
+                              value={activeMapping[key] ?? ''}
+                              onChange={(e) => {
+                                const val = e.target.value === '' ? null : Number(e.target.value);
+                                setColumnMappingOverride({
+                                  ...activeMapping,
+                                  [key]: key === 'dateCol' ? (val ?? 0) : val,
+                                });
+                              }}
+                              className="w-full rounded-lg bg-white px-2 py-1 text-[11px] text-[#1D1D1F] dark:bg-[#1C1C1E] dark:text-white"
+                            >
+                              {allowNone && <option value="">（無／不使用）</option>}
+                              {csvInspection.headers.map((h, idx) => (
+                                <option key={`${key}_${idx}`} value={idx}>
+                                  {idx + 1}. {h || `欄 ${idx + 1}`}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        ))}
+                      </div>
+                      <label className="flex items-center gap-1.5 text-[10.5px] text-[#6E6E73] dark:text-[#AEAEB2]">
+                        <input
+                          type="checkbox"
+                          checked={rememberFingerprint}
+                          onChange={(e) => setRememberFingerprint(e.target.checked)}
+                        />
+                        記住此銀行 CSV 版式指紋（僅存表頭，不含交易資料）
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => void handlePreview(activeMapping)}
+                        className="w-full rounded-lg bg-[#007AFF]/14 py-1.5 text-[11px] font-bold text-[#007AFF] dark:bg-[#0A84FF]/22 dark:text-[#64D2FF]"
+                      >
+                        套用欄位並重新預覽
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <button
                 type="button"
                 disabled={loadingPreview || !csvText.trim()}
@@ -461,6 +555,18 @@ export function CsvImportModal({
           ) : (
             /* 步驟 2：預覽勾選與分類微調 */
             <>
+              <StatementReconcileBar
+                isCreditCard={paymentAccounts.find((a) => a.id === accountId)?.kind === 'liability'}
+                rows={rows.map((r) => ({
+                  id: String(r.rowIndex),
+                  selected: r.selected,
+                  txKind: r.txKind,
+                  amountCents: r.amountCents,
+                  transferDirection: r.transferDirection,
+                  merchantName: r.merchantName,
+                }))}
+              />
+
               <div className="ios-card space-y-2 p-3.5 text-[12px]">
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-[#1D1D1F] dark:text-white">

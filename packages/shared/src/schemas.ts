@@ -520,9 +520,19 @@ export const createQuickTemplateSchema = z.object({
 
 export const updateQuickTemplateSchema = createQuickTemplateSchema.partial();
 
+export const csvColumnMappingSchema = z.object({
+  dateCol: z.number().int().min(0).max(64),
+  descCol: z.number().int().min(0).max(64).nullable(),
+  amountCol: z.number().int().min(0).max(64).nullable(),
+  debitCol: z.number().int().min(0).max(64).nullable(),
+  creditCol: z.number().int().min(0).max(64).nullable(),
+  balanceCol: z.number().int().min(0).max(64).nullable(),
+});
+
 export const csvImportPreviewSchema = z.object({
   csvText: z.string().min(5, 'CSV 內容不可為空').max(2_000_000, '單次匯入檔案上限為 2 MB'),
   accountId: z.string().uuid('請選擇匯入目標帳戶'),
+  columnMapping: csvColumnMappingSchema.optional(),
 });
 
 export const csvImportCommitRowSchema = z

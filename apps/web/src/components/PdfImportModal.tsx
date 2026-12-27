@@ -60,6 +60,7 @@ import {
   findOtherBankAccountForFps,
   getRecommendedAccountSpecForHint,
   isLikelyCreditCardStatement,
+  markStatementDuplicates,
   matchAccountForBankHint,
   parseHkBankStatementLines,
   PdfPasswordRequiredError,
@@ -67,6 +68,7 @@ import {
   type ParsedStatementRow,
 } from '../lib/pdf-statement';
 import { ModalSheet } from './ModalSheet';
+import { StatementReconcileBar } from './StatementReconcileBar';
 
 interface PdfImportModalProps {
   open: boolean;
@@ -252,9 +254,10 @@ export function PdfImportModal({
       let detectedHint = appendExisting ? bankHint : null;
       const combinedRawLines: string[] = appendExisting ? [...rawLines] : [];
       const combinedRows: EnrichedStatementRow[] = appendExisting ? [...rows] : [];
-      const seenBatchFp = new Set<string>(
+      const previousFilesFp = new Set<string>(
         combinedRows.map(
-          (r) => `${r.dateKey}|${r.amountCents}|${normalizeMerchantName(r.merchantName)}`,
+          (r) =>
+            `${r.dateKey}|${r.amountCents}|${r.txKind}|${r.transferDirection ?? ''}|${normalizeMerchantName(r.merchantName)}`,
         ),
       );
       const lockedRemainder: File[] = [];
@@ -306,10 +309,12 @@ export function PdfImportModal({
             learningMemory: vault.learningMemory,
           });
 
+          const currentFileFps: string[] = [];
           for (const row of parsed) {
-            const fp = `${row.dateKey}|${row.amountCents}|${normalizeMerchantName(row.merchantName)}`;
-            const isCrossFileDup = seenBatchFp.has(fp);
-            seenBatchFp.add(fp);
+            const fp = `${row.dateKey}|${row.amountCents}|${row.txKind}|${row.transferDirection ?? ''}|${normalizeMerchantName(row.merchantName)}`;
+            // v9.1: 僅比對跨檔案重複，避免同份月結單同日成對 FPS ±$1,000 被誤判為重複
+            const isCrossFileDup = previousFilesFp.has(fp);
+            currentFileFps.push(fp);
             combinedRows.push({
               ...row,
               id: `${file.name}_${i}_${row.id}`,
@@ -318,6 +323,7 @@ export function PdfImportModal({
               selected: row.selected && !isCrossFileDup,
             });
           }
+          for (const fp of currentFileFps) previousFilesFp.add(fp);
         } catch (fileErr) {
           if (fileErr instanceof PdfPasswordRequiredError) {
             lockedRemainder.push(file, ...files.slice(i + 1));
@@ -588,7 +594,17 @@ export function PdfImportModal({
         merchantRules: vault.merchantRules,
         learningMemory: vault.learningMemory,
       });
-      setRows(reEvaluated);
+      const dupFlags = markStatementDuplicates(reEvaluated, vault.entries, nextId);
+      setRows(
+        reEvaluated.map((r, idx) => {
+          const isDuplicate = Boolean(dupFlags[idx]);
+          return {
+            ...r,
+            isDuplicate,
+            selected: !isDuplicate && !r.isPaymentNotice && !r.coveredByRealMerchant,
+          };
+        }),
+      );
     } catch {
       setRows((prev) =>
         prev.map((r) => (r.counterAccountId === nextId ? { ...r, counterAccountId: null } : r)),
@@ -1471,6 +1487,18 @@ export function PdfImportModal({
                 🔗 已自動識別並取消勾選 <strong>{coveredFpsSkippedCount} 筆銀行 FPS 扣款</strong>（帳本內已有同額真實商戶收據／記錄，避免重複計算）。
               </div>
             )}
+
+            <StatementReconcileBar
+              isCreditCard={paymentAccounts.find((a) => a.id === targetAccountId)?.kind === 'liability'}
+              rows={rows.map((r) => ({
+                id: r.id,
+                selected: r.selected,
+                txKind: r.txKind,
+                amountCents: r.amountCents,
+                transferDirection: r.transferDirection,
+                merchantName: r.merchantName,
+              }))}
+            />
 
             {fpsUpgradeCandidateRows.length > 0 && (
               <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#007AFF]/30 bg-[#007AFF]/8 px-3.5 py-2.5 dark:border-[#0A84FF]/30 dark:bg-[#0A84FF]/14">

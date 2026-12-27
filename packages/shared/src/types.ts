@@ -394,6 +394,15 @@ export interface CsvImportPreviewRowDto {
   note: string | null;
 }
 
+export interface CsvColumnMappingDto {
+  dateCol: number;
+  descCol: number | null;
+  amountCol: number | null;
+  debitCol: number | null;
+  creditCol: number | null;
+  balanceCol: number | null;
+}
+
 export interface CsvImportPreviewResponseDto {
   totalParsed: number;
   duplicateCount: number;

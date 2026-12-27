@@ -1721,6 +1721,73 @@ export function applySharedStatementSemantics<T extends StatementSemanticRow>(
 }
 
 /**
+ * v9.1: 計數型月結單重複比對引擎（支援 CSV/PDF 跨格式重匯、收入／轉帳／退款及同日同額多筆配對，忽略 adjustment 校準分錄）。
+ */
+export function markStatementDuplicates<
+  T extends {
+    dateKey?: string;
+    occurredAt: string;
+    amountCents: number;
+    merchantName: string;
+    rawMerchantName?: string;
+    txKind: string;
+  },
+>(
+  rows: T[],
+  existingEntries: JournalEntryDto[],
+  targetAccountId?: string | null,
+): boolean[] {
+  const exactCounts = new Map<string, number>();
+  const accountDateAmtCounts = new Map<string, number>();
+  const globalDateAmtCounts = new Map<string, number>();
+  const inc = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
+  const dec = (m: Map<string, number>, k: string) => {
+    const v = m.get(k) ?? 0;
+    if (v > 0) m.set(k, v - 1);
+    return v > 0;
+  };
+
+  for (const e of existingEntries) {
+    if (e.txKind === 'adjustment') continue;
+    const dk = getHkDateKey(e.occurredAt);
+    const norm = normalizeMerchantName(e.merchantName);
+    inc(exactCounts, `${dk}|${e.amountCents}|${norm}`);
+    inc(globalDateAmtCounts, `${dk}|${e.amountCents}`);
+    if (targetAccountId && e.lines.some((l) => l.accountId === targetAccountId)) {
+      inc(accountDateAmtCounts, `${dk}|${e.amountCents}`);
+    }
+  }
+
+  return rows.map((row) => {
+    const dk = row.dateKey ?? getHkDateKey(row.occurredAt);
+    const daKey = `${dk}|${row.amountCents}`;
+    const fp1 = `${daKey}|${normalizeMerchantName(row.merchantName)}`;
+    const fp2 = row.rawMerchantName
+      ? `${daKey}|${normalizeMerchantName(row.rawMerchantName)}`
+      : null;
+
+    if (dec(exactCounts, fp1)) {
+      if (targetAccountId) dec(accountDateAmtCounts, daKey);
+      dec(globalDateAmtCounts, daKey);
+      return true;
+    }
+    if (fp2 && fp2 !== fp1 && dec(exactCounts, fp2)) {
+      if (targetAccountId) dec(accountDateAmtCounts, daKey);
+      dec(globalDateAmtCounts, daKey);
+      return true;
+    }
+    if (targetAccountId && dec(accountDateAmtCounts, daKey)) {
+      dec(globalDateAmtCounts, daKey);
+      return true;
+    }
+    if (!targetAccountId && dec(globalDateAmtCounts, daKey)) {
+      return true;
+    }
+    return false;
+  });
+}
+
+/**
  * 純本機規則解析香港銀行／信用卡 PDF 文字行，產出可預覽編輯與去重的交易清單。
  */
 export function parseHkBankStatementLines(
@@ -1982,11 +2049,24 @@ export function parseHkBankStatementLines(
       merchantRules,
       learningMemory,
     });
-    return sem.map((r) => ({
-      ...r,
-      selected: !r.isDuplicate && !r.isPaymentNotice,
-    }));
+    const dupFlags = markStatementDuplicates(sem, existingEntries, targetAccountId);
+    return sem.map((r, idx) => {
+      const isDuplicate = Boolean(dupFlags[idx]);
+      return {
+        ...r,
+        isDuplicate,
+        selected: !isDuplicate && !r.isPaymentNotice,
+      };
+    });
   }
 
-  return results;
+  const dupFlags = markStatementDuplicates(results, existingEntries, targetAccountId);
+  return results.map((r, idx) => {
+    const isDuplicate = Boolean(dupFlags[idx]);
+    return {
+      ...r,
+      isDuplicate,
+      selected: !isDuplicate && !r.isPaymentNotice,
+    };
+  });
 }

@@ -34,6 +34,7 @@ export interface ParsedGmailAlertRow {
   suggestedAccountId: string | null;
   expenseAccountId: string | null;
   expenseAccountName: string | null;
+  revenueAccountId?: string | null;
   learningMatched?: boolean;
   isDuplicate: boolean;
   isPaymentNotice: boolean;

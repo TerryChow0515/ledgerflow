@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Check, Mail, RefreshCw, ShieldCheck, X } from 'lucide-react';
+import { AlertCircle, Check, Mail, RefreshCw, ShieldCheck, Upload, X } from 'lucide-react';
 import { formatHkd, type AccountDto } from '@ledgerflow/shared';
 import { api } from '../lib/api';
 import { scanGmailBankAlerts, type ParsedGmailAlertRow } from '../lib/gmail-alerts';
+import { loadVault } from '../lib/local-engine/vault-store';
+import { parseOfflineEmailReceipts } from '../lib/offline-email-import';
 import { triggerHaptic } from '../lib/native';
+import { resolveRevenueAccountForIncome } from '../lib/pdf-statement';
 import { ModalSheet } from './ModalSheet';
 
 interface GmailImportModalProps {
@@ -32,11 +35,15 @@ export function GmailImportModal({
     [expenseAccounts],
   );
 
+  const [mode, setMode] = useState<'offline' | 'oauth'>('offline');
+  const [offlineText, setOfflineText] = useState('');
+  const [revenueAccounts, setRevenueAccounts] = useState<AccountDto[]>([]);
+  const emlInputRef = useRef<HTMLInputElement | null>(null);
   const [days, setDays] = useState<7 | 14 | 30>(14);
   const [scanning, setScanning] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [scannedEmails, setScannedEmails] = useState<number | null>(null);
-  const [rows, setRows] = useState<ParsedGmailAlertRow[]>([]);
+  const [rows, setRows] = useState<Array<ParsedGmailAlertRow & { revenueAccountId?: string | null }>>([]);
   const initialRowsRef = useRef<Map<string, ParsedGmailAlertRow>>(new Map());
   const [targetAccountId, setTargetAccountId] = useState<string>('');
   const [preserveCurrentBalance, setPreserveCurrentBalance] = useState(true);
@@ -46,10 +53,58 @@ export function GmailImportModal({
     if (!open) return;
     setError(null);
     setRows([]);
+    setOfflineText('');
     setScannedEmails(null);
     setPreserveCurrentBalance(true);
     setTargetAccountId(paymentAccounts[0]?.id ?? '');
+    void loadVault().then((v) => {
+      setRevenueAccounts(v.accounts.filter((a) => a.kind === 'revenue' && a.isActive));
+    });
   }, [open, paymentAccounts]);
+
+  async function handleParseOfflineEmails(inputs: Array<{ fileName?: string; rawText: string }>) {
+    if (scanning) return;
+    const valid = inputs.filter((it) => it.rawText.trim().length > 0);
+    if (valid.length === 0) {
+      setError('請先貼上電郵內文或選取 .eml / .txt 檔案');
+      return;
+    }
+    setError(null);
+    setScanning(true);
+    try {
+      const vault = await loadVault();
+      setRevenueAccounts(vault.accounts.filter((a) => a.kind === 'revenue' && a.isActive));
+      const res = parseOfflineEmailReceipts(valid, vault);
+      setScannedEmails(valid.length);
+      initialRowsRef.current = new Map(res.rows.map((r) => [r.id, { ...r }]));
+      setRows(res.rows);
+      const firstSuggested = res.rows.find((r) => r.suggestedAccountId)?.suggestedAccountId;
+      if (firstSuggested) setTargetAccountId(firstSuggested);
+      if (res.rows.length > 0) {
+        triggerHaptic('success');
+      } else if (res.skippedOtpCount > 0) {
+        setError(`已自動攔截 ${res.skippedOtpCount} 封 OTP／登入安全電郵，未找到交易收據。`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '本機解析電郵收據失敗');
+    } finally {
+      setScanning(false);
+    }
+  }
+
+  async function handleEmlFilesChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const fileList = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    if (fileList.length === 0) return;
+    try {
+      const inputs = await Promise.all(
+        fileList.map(async (f) => ({ fileName: f.name, rawText: await f.text() })),
+      );
+      await handleParseOfflineEmails(inputs);
+    } catch {
+      setError('讀取 .eml 檔案失敗，請確認檔案為純文字電郵格式');
+    }
+  }
 
   async function handleScan() {
     if (scanning) return;
@@ -109,8 +164,17 @@ export function GmailImportModal({
                 r.txKind === 'expense' || r.txKind === 'refund'
                   ? (r.expenseAccountId ?? defaultExp)
                   : null,
+              revenueAccountId:
+                r.txKind === 'income'
+                  ? (r.revenueAccountId ??
+                    resolveRevenueAccountForIncome(r.merchantName, revenueAccounts)?.id ??
+                    null)
+                  : null,
               excludeFromBudget: false,
-              note: `Gmail 交易通知匯入${r.bankHint ? `（${r.bankHint}）` : ''}`,
+              note:
+                mode === 'offline'
+                  ? `離線電郵收據匯入${r.bankHint ? `（${r.bankHint}）` : ''}`
+                  : `Gmail 交易通知匯入${r.bankHint ? `（${r.bankHint}）` : ''}`,
             })),
           },
           { preserveCurrentBalance },
@@ -170,11 +234,11 @@ export function GmailImportModal({
           <div>
             <h2 className="flex items-center gap-1.5 text-[18px] font-bold tracking-tight text-[#1D1D1F] dark:text-white">
               <Mail className="h-5 w-5 text-[#007AFF] dark:text-[#0A84FF]" />
-              Gmail 銀行／AlipayHK 通知匯入
+              電郵收據／Gmail 通知匯入
             </h2>
             <p className="mt-0.5 flex items-center gap-1 text-[11px] text-[#34C759] dark:text-[#30D158]">
               <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-              唯讀權限 · 100% 瀏覽器本機解析並自動去重，絕不經第三方伺服器
+              免登入離線解析 .eml 或貼上內文 · OAuth Gmail 掃描屬選填
             </p>
           </div>
           <button
@@ -187,7 +251,87 @@ export function GmailImportModal({
           </button>
         </div>
 
-        {/* Lookback & Scan Controls */}
+        {/* 2-Tab Segmented Control */}
+        <div className="ios-segmented grid grid-cols-2 p-0.5">
+          <button
+            type="button"
+            onClick={() => {
+              setMode('offline');
+              setError(null);
+            }}
+            className={`py-1.5 text-[12px] font-semibold transition ${
+              mode === 'offline'
+                ? 'ios-segmented-item-active'
+                : 'text-[#6E6E73] dark:text-[#98989D]'
+            }`}
+          >
+            離線貼上 / .eml 檔
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode('oauth');
+              setError(null);
+            }}
+            className={`py-1.5 text-[12px] font-semibold transition ${
+              mode === 'oauth'
+                ? 'ios-segmented-item-active'
+                : 'text-[#6E6E73] dark:text-[#98989D]'
+            }`}
+          >
+            授權掃描 Gmail
+          </button>
+        </div>
+
+        {mode === 'offline' ? (
+          <div className="space-y-2.5 rounded-2xl bg-[#F2F2F7]/85 p-3 dark:bg-[#2C2C2E]">
+            <input
+              ref={emlInputRef}
+              type="file"
+              accept=".eml,.txt,message/rfc822,text/plain"
+              multiple
+              className="hidden"
+              onChange={(e) => void handleEmlFilesChange(e)}
+            />
+            <button
+              type="button"
+              onClick={() => emlInputRef.current?.click()}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                const files = Array.from(e.dataTransfer.files);
+                if (files.length === 0) return;
+                void Promise.all(
+                  files.map(async (f) => ({ fileName: f.name, rawText: await f.text() })),
+                ).then((inputs) => handleParseOfflineEmails(inputs));
+              }}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[#007AFF]/40 bg-white/80 py-3 text-[12px] font-semibold text-[#007AFF] transition active:scale-[0.99] dark:bg-[#1C1C1E] dark:text-[#64D2FF]"
+            >
+              <Upload className="h-4 w-4" />
+              選擇或拖入 .eml / .txt 電郵檔（支援多檔）
+            </button>
+            <textarea
+              rows={4}
+              value={offlineText}
+              onChange={(e) => setOfflineText(e.target.value)}
+              placeholder="或直接貼上 Apple、Uber、Keeta、Foodpanda、HKTVmall 或銀行消費通知電郵內文（100% 本機解析＋自動去敏）"
+              className="w-full rounded-xl bg-white p-2.5 text-[11px] text-[#1D1D1F] outline-none dark:bg-[#1C1C1E] dark:text-white"
+            />
+            <button
+              type="button"
+              disabled={scanning || !offlineText.trim()}
+              onClick={() => void handleParseOfflineEmails([{ rawText: offlineText }])}
+              className="lf-accent-bg flex w-full items-center justify-center gap-1.5 rounded-xl py-2.5 text-[13px] font-bold transition active:scale-[0.98] disabled:opacity-50"
+            >
+              <Mail className="h-4 w-4" />
+              {scanning ? '本機解析中...' : '本機解析電郵'}
+            </button>
+            <p className="text-[10px] leading-relaxed text-[#8E8E93]">
+              免 Google 登入即用：自動解碼 UTF-8／Base64／HTML 收據，攔截 OTP 驗證碼並去除個人私隱資訊。
+            </p>
+          </div>
+        ) : (
+        /* Lookback & Scan Controls */
         <div className="space-y-2.5 rounded-2xl bg-[#F2F2F7]/85 p-3 dark:bg-[#2C2C2E]">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[12px] font-semibold text-[#1D1D1F] dark:text-white">
@@ -225,6 +369,7 @@ export function GmailImportModal({
             支援中銀、滙豐、恒生、Mox、Citi、渣打、DBS、AlipayHK、PayMe 交易通知電郵（請確保已於銀行 App 開啟電郵通知，並於 Google Cloud Console 啟用 Gmail API）。
           </p>
         </div>
+        )}
 
         {error && (
           <div className="flex items-start gap-2 rounded-2xl bg-[#FF3B30]/12 px-3.5 py-2.5 text-[12px] font-medium text-[#FF3B30] dark:bg-[#FF453A]/18 dark:text-[#FF453A]">
@@ -340,6 +485,31 @@ export function GmailImportModal({
                         </span>
                       )}
                     </div>
+
+                    {row.txKind === 'income' && (
+                      <select
+                        value={
+                          row.revenueAccountId ??
+                          resolveRevenueAccountForIncome(row.merchantName, revenueAccounts)?.id ??
+                          revenueAccounts[0]?.id ??
+                          ''
+                        }
+                        onChange={(e) =>
+                          setRows((prev) =>
+                            prev.map((r) =>
+                              r.id === row.id ? { ...r, revenueAccountId: e.target.value || null } : r,
+                            ),
+                          )
+                        }
+                        className="rounded-lg bg-[#34C759]/14 px-2 py-0.5 text-[11px] font-semibold text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]"
+                      >
+                        {revenueAccounts.map((rev) => (
+                          <option key={rev.id} value={rev.id}>
+                            {rev.icon} {rev.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
 
                     {(row.txKind === 'expense' || row.txKind === 'refund') && (
                       <select

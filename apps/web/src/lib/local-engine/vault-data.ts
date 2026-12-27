@@ -23,9 +23,11 @@ import {
   normalizeLearningMemory,
   recordLearningFeedbackInMemory,
 } from '../learning-memory';
+import { loadCsvLayoutFingerprint } from '../csv-column-fingerprint';
 import {
   applySharedStatementSemantics,
   guessCategoryForStatementMerchant,
+  markStatementDuplicates,
   resolveRevenueAccountForIncome,
 } from '../pdf-statement';
 import { insertManualIntoVault, LocalEngineError } from './vault-core';
@@ -370,18 +372,30 @@ export async function localPreviewCsvImport(
   }
 
   const header = matrix[0]!.map((h) => h.toLowerCase());
+  const savedMapping = loadCsvLayoutFingerprint(matrix[0]!);
+  const effectiveMapping = payload.columnMapping ?? savedMapping;
   const findCol = (pats: string[]) =>
     header.findIndex((h) => pats.some((p) => h.includes(p)));
 
-  const dateCol = findCol(['date', 'time', '日期', '時間']);
-  const descCol = findCol(['desc', 'merchant', 'details', 'particulars', '商戶', '摘要', '項目', '詳情', '備註']);
-  const debitCol = findCol(['debit', 'withdrawal', '支出', '提款', '扣款']);
-  const creditCol = findCol(['credit', 'deposit', '收入', '存入', '入帳']);
-  const amtCol = header.findIndex(
-    (h) =>
-      ['amount', 'hkd', '金額'].some((p) => h.includes(p)) &&
-      !/(?:balance|結餘|餘額|debit|withdraw|credit|deposit|支出|提款|扣款|存入|入帳)/i.test(h),
-  );
+  const dateCol = effectiveMapping ? effectiveMapping.dateCol : findCol(['date', 'time', '日期', '時間']);
+  const descCol = effectiveMapping
+    ? (effectiveMapping.descCol ?? -1)
+    : findCol(['desc', 'merchant', 'details', 'particulars', '商戶', '摘要', '項目', '詳情', '備註']);
+  const debitCol = effectiveMapping
+    ? (effectiveMapping.debitCol ?? -1)
+    : findCol(['debit', 'withdrawal', '支出', '提款', '扣款']);
+  const creditCol = effectiveMapping
+    ? (effectiveMapping.creditCol ?? -1)
+    : findCol(['credit', 'deposit', '收入', '存入', '入帳']);
+  const amtCol = effectiveMapping
+    ? (effectiveMapping.amountCol !== null && effectiveMapping.amountCol !== effectiveMapping.balanceCol
+        ? effectiveMapping.amountCol
+        : -1)
+    : header.findIndex(
+        (h) =>
+          ['amount', 'hkd', '金額'].some((p) => h.includes(p)) &&
+          !/(?:balance|結餘|餘額|debit|withdraw|credit|deposit|支出|提款|扣款|存入|入帳)/i.test(h),
+      );
 
   if (dateCol < 0 || (amtCol < 0 && debitCol < 0 && creditCol < 0)) {
     throw new LocalEngineError('未能自動識別 CSV 的日期與金額欄位，請確認標題列名稱', 400);
@@ -396,7 +410,7 @@ export async function localPreviewCsvImport(
     .filter((r) => r.isActive)
     .sort((a, b) => a.priority - b.priority);
 
-  const rows: CsvImportPreviewRowDto[] = [];
+  const rows: Array<CsvImportPreviewRowDto & { rawMerchantName?: string }> = [];
   let duplicateCount = 0;
   let skippedCount = 0;
 
@@ -481,19 +495,11 @@ export async function localPreviewCsvImport(
         ? null
         : (guess?.id ?? matchedRule?.expenseAccountId ?? uncat?.id ?? null);
 
-    const dayKey = getHkDateKey(occurredAt);
-    const isDuplicate = vault.entries.some(
-      (e) =>
-        getHkDateKey(e.occurredAt) === dayKey &&
-        e.amountCents === amountCents &&
-        normalizeMerchantName(e.merchantName) === normalizeMerchantName(finalMerchant),
-    );
-    if (isDuplicate) duplicateCount += 1;
-
     rows.push({
       rowIndex: i,
       occurredAt,
       merchantName: finalMerchant,
+      rawMerchantName: merchantName,
       txKind:
         guess?.learningMatched &&
         guess.preferredTxKind === 'transfer' &&
@@ -507,24 +513,34 @@ export async function localPreviewCsvImport(
       counterAccountId: guess?.counterAccountId ?? null,
       counterAccountName: guess?.counterAccountId ? (byId.get(guess.counterAccountId)?.name ?? null) : null,
       matchedKeyword: matchedRule?.keyword ?? null,
-      isDuplicate,
+      isDuplicate: false,
       note: null,
     });
   }
 
-  const enrichedRows = applySharedStatementSemantics(rows, {
+  const semRows = applySharedStatementSemantics(rows, {
     accounts: vault.accounts,
     targetAccountId: payload.accountId,
     merchantRules: vault.merchantRules,
     learningMemory: vault.learningMemory,
-  }).map((r) => ({
-    ...r,
-    revenueAccountId:
-      r.txKind === 'income'
-        ? (r.revenueAccountId ?? resolveRevenueAccountForIncome(r.merchantName, vault.accounts)?.id ?? null)
-        : null,
-    counterAccountName: r.counterAccountId ? (byId.get(r.counterAccountId)?.name ?? null) : null,
-  }));
+  });
+  // v9.1: 計數型跨格式去重（支援 CSV/PDF 重匯、收入／轉帳／退款及 rawMerchantName 比對）
+  const dupFlags = markStatementDuplicates(semRows, vault.entries, payload.accountId);
+  duplicateCount = 0;
+  const enrichedRows: CsvImportPreviewRowDto[] = semRows.map((r, idx) => {
+    const isDuplicate = Boolean(dupFlags[idx]);
+    if (isDuplicate) duplicateCount += 1;
+    const { rawMerchantName: _raw, ...cleanRow } = r;
+    return {
+      ...cleanRow,
+      isDuplicate,
+      revenueAccountId:
+        r.txKind === 'income'
+          ? (r.revenueAccountId ?? resolveRevenueAccountForIncome(r.merchantName, vault.accounts)?.id ?? null)
+          : null,
+      counterAccountName: r.counterAccountId ? (byId.get(r.counterAccountId)?.name ?? null) : null,
+    };
+  });
 
   return {
     totalParsed: enrichedRows.length,

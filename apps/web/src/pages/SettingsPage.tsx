@@ -30,7 +30,7 @@ import {
 } from '../lib/local-engine/vault-core';
 import { getActiveLedgerMeta, listLedgers } from '../lib/local-engine/vault-store';
 import { displayHkd } from '../lib/privacy';
-import { checkForPwaUpdateNow } from '../lib/pwa-update';
+import { checkForPwaUpdateNow, getDisplayAppVersion } from '../lib/pwa-update';
 import {
   ACCENT_THEMES,
   applyAccentTheme,
@@ -685,7 +685,7 @@ export function SettingsPage({
           {/* 版本與公開私隱／條款連結（符合 Google OAuth 驗證規範） */}
           <div className="space-y-1.5 pb-2 text-center text-[11px] text-[#8E8E93]">
             <p className="flex items-center justify-center gap-2">
-              <span>智帳通 LedgerFlow v9.0 · 零伺服器本機優先版</span>
+              <span>智帳通 LedgerFlow v{getDisplayAppVersion()} · 零伺服器本機優先版</span>
               <button
                 type="button"
                 disabled={checkingUpdate}
@@ -698,7 +698,7 @@ export function SettingsPage({
                     } else if (status === 'offline') {
                       showToast('離線模式，連線後自動檢查更新');
                     } else {
-                      showToast('目前已是最新版本 v9.0');
+                      showToast(`目前已是最新版本 v${getDisplayAppVersion()}`);
                     }
                   } finally {
                     setCheckingUpdate(false);

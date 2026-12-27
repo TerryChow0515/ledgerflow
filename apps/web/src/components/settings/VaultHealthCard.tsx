@@ -3,6 +3,7 @@ import { Activity, CheckCircle2, RefreshCw, Wrench } from 'lucide-react';
 import {
   repairVaultHealth,
   runFullVaultHealthCheck,
+  trashLegacyPollutedEntries,
   type VaultHealthReport,
 } from '../../lib/vault-health';
 import { triggerHaptic } from '../../lib/native';
@@ -49,6 +50,23 @@ export function VaultHealthCard({ showToast, setError, onRepaired }: VaultHealth
       onRepaired();
     } catch (err) {
       setError(err instanceof Error ? err.message : '修復失敗');
+    } finally {
+      setRepairing(false);
+    }
+  }
+
+  async function handleTrashLegacyPolluted() {
+    if (!report || report.legacyPollutedEntryIds.length === 0 || repairing) return;
+    setRepairing(true);
+    setError(null);
+    try {
+      const res = await trashLegacyPollutedEntries(report.legacyPollutedEntryIds);
+      setReport(res.report);
+      triggerHaptic('success');
+      showToast(`已將 ${res.movedToTrashCount} 筆疑似舊結餘欄污染分錄移至回收桶（30 天可還原）`);
+      onRepaired();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '清理疑似舊污染分錄失敗');
     } finally {
       setRepairing(false);
     }
@@ -161,6 +179,22 @@ export function VaultHealthCard({ showToast, setError, onRepaired }: VaultHealth
               </p>
             </div>
           </div>
+
+          {report.legacyPollutedEntriesCount > 0 && (
+            <div className="space-y-2 rounded-xl border border-[#FF9500]/30 bg-[#FF9500]/10 p-3 dark:border-[#FF9F0A]/30 dark:bg-[#FF9F0A]/14">
+              <p className="text-[11px] leading-relaxed text-[#C93400] dark:text-[#FF9F0A]">
+                偵測到 <strong>{report.legacyPollutedEntriesCount} 筆</strong> 疑似早期版本（v8.0–v8.8）誤讀結餘欄（Balance）作為交易金額的分錄。可安全移至回收桶並重算報表，30 天內隨時可還原。
+              </p>
+              <button
+                type="button"
+                disabled={repairing}
+                onClick={() => void handleTrashLegacyPolluted()}
+                className="w-full rounded-[10px] bg-[#FF9500] py-1.5 text-[11px] font-bold text-white transition active:scale-[0.98] disabled:opacity-50"
+              >
+                移至回收桶並重算報表（30 天可還原）
+              </button>
+            </div>
+          )}
 
           <button
             type="button"

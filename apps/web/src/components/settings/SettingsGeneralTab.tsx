@@ -21,6 +21,7 @@ import {
   type SettingsResponseDto,
 } from '@ledgerflow/shared';
 import { api, type RefreshScope } from '../../lib/api';
+import { getDisplayAppVersion } from '../../lib/pwa-update';
 import { VaultHealthCard } from './VaultHealthCard';
 import {
   getDailyReminderEnabled,
@@ -788,7 +789,7 @@ export function SettingsGeneralTab({
         </div>
         <div className="space-y-2 text-[12px] leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
           <p>
-            智帳通 v8.9 採用純本機優先（Local-First）PWA 架構，無須任何第三方資料庫或後端伺服器：
+            智帳通 v{getDisplayAppVersion()} 採用純本機優先（Local-First）PWA 架構，無須任何第三方資料庫或後端伺服器：
           </p>
           <ul className="list-disc space-y-1 pl-4">
             <li>

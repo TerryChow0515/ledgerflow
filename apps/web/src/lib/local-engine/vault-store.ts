@@ -398,7 +398,7 @@ export async function createLedger(
   list.push(meta);
   saveLedgerRegistry(list);
   switchActiveLedger(meta.id);
-  const starter = createStarterVault();
+  const starter = createStarterVault(new Date(), { blank: true });
   await saveVault(starter, { silentSync: false, bumpRevision: false });
   return meta;
 }
@@ -503,7 +503,11 @@ export function nextUuid(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-export function createStarterVault(now = new Date()): LedgerVaultData {
+export function createStarterVault(
+  now = new Date(),
+  options?: { blank?: boolean },
+): LedgerVaultData {
+  const isBlank = Boolean(options?.blank);
   const iso = now.toISOString();
   const cycle = getHkBillingCycle(DEFAULT_PAYDAY, now);
 
@@ -575,14 +579,16 @@ export function createStarterVault(now = new Date()): LedgerVaultData {
     [catHealth, 50000, true],
   ];
 
-  const envelopes: StoredEnvelope[] = defaultEnvelopes.map(([acc, allocatedCents, isEssential]) => ({
-    id: nextUuid(),
-    expenseAccountId: acc.id,
-    monthKey: cycle.cycleKey,
-    icon: acc.icon,
-    allocatedCents,
-    isEssential,
-  }));
+  const envelopes: StoredEnvelope[] = isBlank
+    ? []
+    : defaultEnvelopes.map(([acc, allocatedCents, isEssential]) => ({
+        id: nextUuid(),
+        expenseAccountId: acc.id,
+        monthKey: cycle.cycleKey,
+        icon: acc.icon,
+        allocatedCents,
+        isEssential,
+      }));
 
   return {
     version: '3.0',
@@ -596,32 +602,34 @@ export function createStarterVault(now = new Date()): LedgerVaultData {
     },
     accounts,
     envelopes,
-    merchantRules: [
-      {
-        id: nextUuid(),
-        keyword: '譚仔',
-        expenseAccountId: catFood.id,
-        expenseAccountName: catFood.name,
-        priority: 10,
-        isActive: true,
-      },
-      {
-        id: nextUuid(),
-        keyword: 'MTR',
-        expenseAccountId: catTransport.id,
-        expenseAccountName: catTransport.name,
-        priority: 10,
-        isActive: true,
-      },
-      {
-        id: nextUuid(),
-        keyword: '7-Eleven',
-        expenseAccountId: catDaily.id,
-        expenseAccountName: catDaily.name,
-        priority: 10,
-        isActive: true,
-      },
-    ],
+    merchantRules: isBlank
+      ? []
+      : [
+          {
+            id: nextUuid(),
+            keyword: '譚仔',
+            expenseAccountId: catFood.id,
+            expenseAccountName: catFood.name,
+            priority: 10,
+            isActive: true,
+          },
+          {
+            id: nextUuid(),
+            keyword: 'MTR',
+            expenseAccountId: catTransport.id,
+            expenseAccountName: catTransport.name,
+            priority: 10,
+            isActive: true,
+          },
+          {
+            id: nextUuid(),
+            keyword: '7-Eleven',
+            expenseAccountId: catDaily.id,
+            expenseAccountName: catDaily.name,
+            priority: 10,
+            isActive: true,
+          },
+        ],
     recurringRules: [],
     quickTemplates: [],
     sinkingFunds: [],

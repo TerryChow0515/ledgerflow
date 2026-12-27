@@ -2216,7 +2216,7 @@ export function QuickEntryModal({
                     <span className="truncate">
                       {isSelectedGrace
                         ? `免息期最長：${bestGrace.accountName}（${bestGrace.graceDays} 日 · ${bestGrace.paymentDueDateKey.slice(5)} 還款）`
-                        : `今日最長免息：${bestGrace.accountName}（${bestGrace.graceDays} 日）`}
+                        : `今日新簽最長免息：${bestGrace.accountName}（${bestGrace.graceDays} 日 · ${bestGrace.paymentDueDateKey.slice(5)} 還款）`}
                     </span>
                   </span>
                   {!isSelectedGrace && (

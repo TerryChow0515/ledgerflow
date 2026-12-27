@@ -1082,7 +1082,7 @@ export function DashboardPage({
                 className={`mt-0.5 truncate text-[18px] font-bold leading-tight tabular-nums ${
                   billGuard && !billGuard.isSafe
                     ? 'text-[#FF3B30] dark:text-[#FF453A]'
-                    : safeToSpend.remainingFixedBillsCents === 0 && (!billGuard || billGuard.isSafe)
+                    : !billGuard || billGuard.upcomingTotalCents === 0
                       ? 'text-[#34C759] dark:text-[#30D158]'
                       : 'text-[#1D1D1F] dark:text-white'
                 }`}
@@ -1092,8 +1092,8 @@ export function DashboardPage({
                       showPrefix: false,
                       hideZeroCents: true,
                     })}`
-                  : safeToSpend.remainingFixedBillsCents > 0
-                    ? `待扣 ${displayHkd(safeToSpend.remainingFixedBillsCents, hideAmounts, {
+                  : billGuard && billGuard.upcomingTotalCents > 0
+                    ? `待扣 ${displayHkd(billGuard.upcomingTotalCents, hideAmounts, {
                         showPrefix: false,
                         hideZeroCents: true,
                       })}`
@@ -1102,9 +1102,11 @@ export function DashboardPage({
               <p className="mt-1 truncate text-[11px] text-[#8E8E93]">
                 {billGuard && billGuard.items.length > 0
                   ? `未來 14 日 ${billGuard.items.length} 項扣帳`
-                  : upcomingBills.length > 0
-                    ? `共 ${upcomingBills.length} 項固定訂閱`
-                    : '暫無待扣固定帳單'}
+                  : safeToSpend.remainingFixedBillsCents > 0
+                    ? `14 日內無扣帳 · 本期其餘待扣 ${displayHkd(safeToSpend.remainingFixedBillsCents, hideAmounts, { hideZeroCents: true })}`
+                    : upcomingBills.length > 0
+                      ? `未來 14 日無扣帳（共 ${upcomingBills.length} 項訂閱）`
+                      : '暫無待扣固定帳單'}
               </p>
             </div>
           </button>
@@ -1341,11 +1343,18 @@ export function DashboardPage({
                           <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-[#34C759] dark:text-[#30D158]">
                             <CheckCircle2 className="h-3 w-3" /> 已扣數
                           </span>
-                        ) : (
-                          <span className="text-[10px] font-medium text-[#FF9500] dark:text-[#FF9F0A]">
-                            待扣款
-                          </span>
-                        )}
+                        ) : (() => {
+                          const cd = getNextMonthlyDayCountdown(bill.dayOfMonth);
+                          return cd.daysUntil <= 14 ? (
+                            <span className="text-[10px] font-medium text-[#FF9500] dark:text-[#FF9F0A]">
+                              14 日內 · 剩 {cd.daysUntil} 天
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-medium text-[#8E8E93]">
+                              {cd.daysUntil} 天後到期（14 日後）
+                            </span>
+                          );
+                        })()}
                       </div>
                     </div>
                     {idx < upcomingBills.length - 1 && (

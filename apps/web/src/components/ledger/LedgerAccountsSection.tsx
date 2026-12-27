@@ -417,7 +417,10 @@ export function LedgerAccountsSection({
                                   : 'bg-[#767680]/12 text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]'
                             }`}
                           >
-                            還款 每月{acc.paymentDueDay}日（
+                            {cardGrace && cardGrace.paymentDueDateKey !== dueCountdown.nextDateKey
+                              ? '上期還款'
+                              : '還款'}{' '}
+                            每月{acc.paymentDueDay}日（
                             {dueCountdown.daysUntil === 0
                               ? '今天到期'
                               : `剩${dueCountdown.daysUntil}天`}
@@ -432,7 +435,8 @@ export function LedgerAccountsSection({
                                 : 'bg-[#767680]/12 text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]'
                             }`}
                           >
-                            今日免息 {cardGrace.graceDays} 日{isTopGraceCard && cardGrace.isOptimalWindow ? ' ★最抵' : ''}
+                            今日新簽免息 {cardGrace.graceDays} 日（{cardGrace.paymentDueDateKey.slice(5)} 還款）
+                            {isTopGraceCard && cardGrace.isOptimalWindow ? ' ★最抵' : ''}
                           </span>
                         )}
                       </div>

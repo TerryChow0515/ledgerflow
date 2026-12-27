@@ -1,4 +1,4 @@
-import { getHkDateParts } from '@ledgerflow/shared';
+import { getHkDateParts, type JournalEntryDto } from '@ledgerflow/shared';
 import {
   isEntryEffectiveForBalance,
   loadVault,
@@ -37,7 +37,61 @@ export interface VaultHealthReport {
   reservedFundDriftCents: number;
   /** v7.6: 同名同類重複帳戶數（常見於多裝置初次同步） */
   duplicateAccountsCount: number;
+  /** v9.1: 疑似早期版本誤把結餘欄 Balance 當交易金額匯入的污染分錄 */
+  legacyPollutedEntriesCount: number;
+  legacyPollutedEntryIds: string[];
   status: 'healthy' | 'attention';
+}
+
+const SMALL_HK_MERCHANT_BALANCE_RE =
+  /octopus|八達通|\bmtr\b|港鐵|wellcome|惠康|parknshop|百佳|7-eleven|7-11|circle\s*k|netflix|spotify|starbucks|mcdonald|麥當勞|tamjai|譚仔|alipayhk|csl\s*mobile|hk\s*electric/i;
+
+/**
+ * v9.1: 偵測 v8.0–v8.8 早期匯入時誤把「Balance 結餘欄」當作交易金額的污染分錄（絕不誤刪正常薪金／轉帳）。
+ */
+export function detectLegacyBalancePollutedEntries(
+  entries: JournalEntryDto[],
+): JournalEntryDto[] {
+  const candidates = entries.filter(
+    (e) =>
+      e.txKind !== 'adjustment' &&
+      Boolean(e.note && /(?:PDF 月結單匯入|CSV 批次匯入)/.test(e.note)),
+  );
+  const flagged = new Set<string>();
+
+  // 1) 常見小額日常商戶出現單筆 >= HK$5,000 支出（典型誤讀結餘欄特徵）
+  for (const e of candidates) {
+    if (
+      e.txKind === 'expense' &&
+      e.amountCents >= 500_000 &&
+      SMALL_HK_MERCHANT_BALANCE_RE.test(e.merchantName)
+    ) {
+      flagged.add(e.id);
+    }
+  }
+
+  // 2) 35 日內有 >= 3 筆 PDF 匯入交易皆 >= HK$5,000 且相鄰金額呈階梯微幅變化（<= 15%）
+  const pdfHigh = candidates
+    .filter((e) => e.note?.includes('PDF 月結單匯入') && e.amountCents >= 500_000)
+    .sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt));
+  if (pdfHigh.length >= 3) {
+    for (let i = 0; i <= pdfHigh.length - 3; i += 1) {
+      const a = pdfHigh[i]!;
+      const b = pdfHigh[i + 1]!;
+      const c = pdfHigh[i + 2]!;
+      const spanDays = (Date.parse(c.occurredAt) - Date.parse(a.occurredAt)) / 86_400_000;
+      if (spanDays > 35) continue;
+      const diff1 = Math.abs(b.amountCents - a.amountCents) / Math.max(a.amountCents, b.amountCents);
+      const diff2 = Math.abs(c.amountCents - b.amountCents) / Math.max(b.amountCents, c.amountCents);
+      if (diff1 <= 0.15 && diff2 <= 0.15) {
+        flagged.add(a.id);
+        flagged.add(b.id);
+        flagged.add(c.id);
+      }
+    }
+  }
+
+  return candidates.filter((e) => flagged.has(e.id));
 }
 
 /**
@@ -121,6 +175,8 @@ export function inspectVaultIntegritySync(
     (sum, g) => sum + (g.accounts.length - 1),
     0,
   );
+  const legacyPollutedEntries = detectLegacyBalancePollutedEntries(vault.entries);
+  const legacyPollutedEntryIds = legacyPollutedEntries.map((e) => e.id);
 
   const hasIssues =
     unbalancedEntriesCount > 0 ||
@@ -129,7 +185,8 @@ export function inspectVaultIntegritySync(
     staleInstallmentsCount > 0 ||
     staleDedupeKeysCount > 0 ||
     reservedFundDriftCents > 0 ||
-    duplicateAccountsCount > 0;
+    duplicateAccountsCount > 0 ||
+    legacyPollutedEntryIds.length > 0;
 
   return {
     checkedAt: new Date().toISOString(),
@@ -147,6 +204,8 @@ export function inspectVaultIntegritySync(
     staleDedupeKeysCount,
     reservedFundDriftCents,
     duplicateAccountsCount,
+    legacyPollutedEntriesCount: legacyPollutedEntryIds.length,
+    legacyPollutedEntryIds,
     status: hasIssues ? 'attention' : 'healthy',
   };
 }
@@ -208,4 +267,47 @@ export async function repairVaultHealth(): Promise<{
     closedInstallments,
     prunedDedupeKeys,
   };
+}
+
+/**
+ * v9.1: 將疑似早期版本誤讀結餘欄（Balance）的分錄安全移至 30 天回收桶，清理對應 dedupeKeys 並重算帳戶餘額（永不永久硬刪）。
+ */
+export async function trashLegacyPollutedEntries(
+  entryIds: string[],
+): Promise<{ movedToTrashCount: number; report: VaultHealthReport }> {
+  const idSet = new Set(entryIds);
+  let movedToTrashCount = 0;
+
+  if (idSet.size > 0) {
+    await runVaultTransaction(async () => {
+      const vault = await loadVault();
+      const nowIso = new Date().toISOString();
+      const kept = [];
+      const trashed = [...(vault.trashedEntries ?? [])];
+
+      for (const entry of vault.entries) {
+        if (idSet.has(entry.id)) {
+          trashed.unshift({ entry, deletedAt: nowIso });
+          movedToTrashCount += 1;
+        } else {
+          kept.push(entry);
+        }
+      }
+
+      if (movedToTrashCount > 0) {
+        vault.entries = kept;
+        vault.trashedEntries = trashed;
+        for (const [k, eid] of Object.entries(vault.dedupeKeys ?? {})) {
+          if (idSet.has(eid)) {
+            delete vault.dedupeKeys[k];
+          }
+        }
+        recomputeAllAccountBalances(vault);
+        await saveVault(vault);
+      }
+    });
+  }
+
+  const report = await runFullVaultHealthCheck();
+  return { movedToTrashCount, report };
 }

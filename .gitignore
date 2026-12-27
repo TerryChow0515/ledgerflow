@@ -15,3 +15,5 @@ apps/web/ios/App/App/public/
 apps/web/ios/DerivedData/
 *.ipa
 *.xcarchive
+graphify-out/
+.hallmark/

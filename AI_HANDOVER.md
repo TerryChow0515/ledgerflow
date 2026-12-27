@@ -1,5 +1,7 @@
 # 智帳通 LedgerFlow — 全新 AI 接管指南（Handover Guide）
 
+> **規則單一來源**：日常開發規則、Token 節流協議與情境指標已遷移至 [AGENTS.md](./AGENTS.md) 與 `docs/agents/`（[architecture.md](./docs/agents/architecture.md)、[release-checklist.md](./docs/agents/release-checklist.md)）。本文件保留作歷史架構背景與 Google Cloud（`ledgerflow-517615`）設定參考，版本號與測試數請直接以根目錄 `package.json` 與 `npm test` 為準。
+
 > **給接手的 AI 助手**：請在修改任何程式碼前先完整閱讀本文件。本專案已演進至 **v8.4**，為 **100% 零後端、零 Neon、零 Cloudflare** 的本機優先（Local-First）複式記帳 PWA 與 Capacitor iOS App。請以**簡潔香港繁體中文**與用戶溝通。
 
 ---

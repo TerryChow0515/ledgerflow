@@ -13,6 +13,7 @@ import {
   resetVaultCacheForTesting,
   saveVault,
 } from '../src/lib/local-engine/vault-store';
+import { maskAmountsInText } from '../src/lib/privacy';
 
 describe('v9.3 Seal Release — Zero-Bill Guard Fix & Global Preview Privacy Masking', () => {
   beforeEach(async () => {
@@ -103,5 +104,16 @@ describe('v9.3 Seal Release — Zero-Bill Guard Fix & Global Preview Privacy Mas
       expect(src, `${rel} must use displayHkd`).toContain('displayHkd(');
       expect(src, `${rel} must not contain raw formatHkd(`).not.toContain('formatHkd(');
     }
+
+    // v9.4: OCR 預覽修正提示與備註亦須遮蔽內嵌金額（例：「已自動修正為 HK$100.00」）
+    const ocrSrc = readFileSync(
+      resolve(__dirname, '../src/components/ReceiptOcrPreview.tsx'),
+      'utf8',
+    );
+    expect(ocrSrc).toContain('maskAmountsInText(draft.note, hideAmounts)');
+    expect(ocrSrc).toContain('maskAmountsInText(w, hideAmounts)');
+    const maskedWarn = maskAmountsInText('已自動修正為 HK$100.00', true);
+    expect(maskedWarn).toContain('HK$••••');
+    expect(maskedWarn).not.toContain('100');
   });
 });

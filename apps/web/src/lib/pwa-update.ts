@@ -25,7 +25,7 @@ export function getCurrentAppVersion(): string {
 /** 回傳簡短顯示用版本號（例如 `9.1.0` → `9.1`），單一來源杜絕寫死舊版本號 */
 export function getDisplayAppVersion(): string {
   const full = getCurrentAppVersion();
-  if (full === '0.0.0') return '9.3';
+  if (full === '0.0.0') return '9.4';
   const parts = full.replace(/^v/i, '').split('.');
   if (parts.length >= 2) {
     return `${parts[0]}.${parts[1]}`;

@@ -11,7 +11,7 @@ import {
   type ReceiptOcrDraftDto,
 } from '@ledgerflow/shared';
 import { findFpsPassThroughMatches } from '../lib/fps-passthrough';
-import { displayHkd, usePrivacyMode } from '../lib/privacy';
+import { displayHkd, maskAmountsInText, usePrivacyMode } from '../lib/privacy';
 
 interface ReceiptOcrPreviewProps {
   draft: ReceiptOcrDraftDto;
@@ -394,7 +394,7 @@ export function ReceiptOcrPreview({
 
       {draft.note && (
         <p className="truncate text-[11px] text-[#6E6E73] dark:text-[#98989D]">
-          備註：{draft.note}
+          備註：{maskAmountsInText(draft.note, hideAmounts)}
         </p>
       )}
 
@@ -403,7 +403,7 @@ export function ReceiptOcrPreview({
           {draft.warnings.map((w, i) => (
             <div key={i} className="flex items-start gap-1.5">
               <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-              <span>{w}</span>
+              <span>{maskAmountsInText(w, hideAmounts)}</span>
             </div>
           ))}
         </div>

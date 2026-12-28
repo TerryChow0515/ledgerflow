@@ -1,4 +1,11 @@
-import type { AccountDto, AccountSubType } from '@ledgerflow/shared';
+import {
+  doesAccountMatchInstitutionKey,
+  getHkInstitutionByKey,
+  HK_INSTITUTIONS,
+  inferInstitutionKeyFromText,
+  type AccountDto,
+  type AccountSubType,
+} from '@ledgerflow/shared';
 import { api } from './api';
 import { extractImageTextLocally } from './local-ocr';
 import { redactPiiText } from './pii-redact';
@@ -14,6 +21,8 @@ export interface AccountScreenshotDraft {
   subType: EditableAccountSubType;
   currency: string;
   icon: string;
+  /** 穩定機構代碼（改名後仍自動對齊） */
+  institutionKey?: string | null;
   /** 資產為現有可用餘額；信用卡為現時未還欠款／已用額度（港仙／原幣分，信用卡必 >= 0） */
   balanceCents: number;
   /** 僅信用卡適用：總信用額度（分） */
@@ -51,6 +60,7 @@ export interface ApplyScreenshotAccountSetupResult {
 }
 
 interface BrandRule {
+  key?: string;
   re: RegExp;
   label: string;
   kind: 'asset' | 'liability';
@@ -60,50 +70,48 @@ interface BrandRule {
   shortBrand?: string;
 }
 
-// 順序重要：特定信用卡產品與錢包優先於泛用銀行名稱
-const HK_CREDIT_CARD_RULES: BrandRule[] = [
-  { re: /中銀\s*chill(?:\s*platinum)?|boc\s*chill/i, label: '中銀 Chill Platinum', kind: 'liability', subType: 'credit_card', icon: '💳', shortBrand: '中銀' },
-  { re: /hsbc\s*red(?:\s*card)?|滙豐\s*red|匯豐\s*red/i, label: 'HSBC Red 信用卡', kind: 'liability', subType: 'credit_card', icon: '💳', shortBrand: 'HSBC' },
-  { re: /hsbc\s*everymile|everymile/i, label: 'HSBC EveryMile', kind: 'liability', subType: 'credit_card', icon: '💳', shortBrand: 'HSBC' },
-  { re: /hsbc\s*visa\s*signature|\bvisa\s*signature\b/i, label: 'HSBC Visa Signature', kind: 'liability', subType: 'credit_card', icon: '💳', shortBrand: 'HSBC' },
-  { re: /mmpower|恒生\s*mmpower|恆生\s*mmpower/i, label: '恒生 MMPOWER', kind: 'liability', subType: 'credit_card', icon: '💳', shortBrand: '恒生' },
-  { re: /mox\s*credit/i, label: 'Mox Credit', kind: 'liability', subType: 'credit_card', icon: '💳', shortBrand: 'Mox' },
-  { re: /za\s*card/i, label: 'ZA Card', kind: 'liability', subType: 'credit_card', icon: '💳', shortBrand: 'ZA' },
-  { re: /citi\s*cash\s*back/i, label: 'Citi Cash Back', kind: 'liability', subType: 'credit_card', icon: '💳', shortBrand: 'Citi' },
-  { re: /simply\s*cash|渣打\s*simply\s*cash/i, label: '渣打 Simply Cash', kind: 'liability', subType: 'credit_card', icon: '💳', shortBrand: '渣打' },
-  { re: /dbs\s*live\s*fresh|live\s*fresh/i, label: 'DBS Live Fresh', kind: 'liability', subType: 'credit_card', icon: '💳', shortBrand: 'DBS' },
-  { re: /\bwewa\b/i, label: 'WeWa 信用卡', kind: 'liability', subType: 'credit_card', icon: '💳' },
-  { re: /\bearnmore\b/i, label: 'EarnMORE 信用卡', kind: 'liability', subType: 'credit_card', icon: '💳' },
-  { re: /\baeon\b.*(?:card|信用卡|visa|master)/i, label: 'AEON 信用卡', kind: 'liability', subType: 'credit_card', icon: '💳' },
-];
+// 統一由全港機構規則庫 @ledgerflow/shared 產生（順序：特定信用卡 > 電子錢包/券商/定期 > 銀行/數字銀行）
+const HK_CREDIT_CARD_RULES: BrandRule[] = HK_INSTITUTIONS.filter(
+  (r) => r.group === 'credit_card',
+).map((r) => ({
+  key: r.key,
+  re: r.matchPattern,
+  label: r.label,
+  kind: 'liability',
+  subType: 'credit_card',
+  icon: r.icon,
+  shortBrand: r.shortBrand,
+}));
 
 const HK_WALLET_AND_ASSET_RULES: BrandRule[] = [
-  { re: /\bpayme\b/i, label: 'PayMe', kind: 'asset', subType: 'ewallet', icon: '📱' },
-  { re: /\balipay(?:\s*hk)?\b|支付寶/i, label: 'AlipayHK', kind: 'asset', subType: 'ewallet', icon: '💙' },
-  { re: /wechat\s*pay(?:\s*hk)?|微信支付/i, label: 'WeChat Pay HK', kind: 'asset', subType: 'ewallet', icon: '💚' },
-  { re: /\boctopus\b|八達通/i, label: '八達通', kind: 'asset', subType: 'octopus', icon: '🐙' },
-  { re: /強積金|\bmpf\b/i, label: '強積金 MPF', kind: 'asset', subType: 'mpf', icon: '🛡️' },
-  { re: /富途|futu|moomoo/i, label: '富途牛牛', kind: 'asset', subType: 'investment', icon: '📈' },
-  { re: /\bibkr\b|interactive\s*brokers/i, label: 'IBKR 投資戶口', kind: 'asset', subType: 'investment', icon: '📈' },
+  ...HK_INSTITUTIONS.filter((r) => r.group === 'ewallet' || r.group === 'broker').map((r) => ({
+    key: r.key,
+    re: r.matchPattern,
+    label: r.label,
+    kind: r.defaultKind,
+    subType: r.defaultSubType,
+    icon: r.icon,
+    shortBrand: r.shortBrand,
+  })),
   { re: /定期存款|time\s*deposit|fixed\s*deposit/i, label: '定期存款', kind: 'asset', subType: 'time_deposit', icon: '🏛️' },
   { re: /股票|\betf\b|證券|投資組合|投資戶口|securities/i, label: '投資戶口', kind: 'asset', subType: 'investment', icon: '📈' },
 ];
 
 const HK_BANK_RULES: BrandRule[] = [
-  { re: /\bhsbc\s*one\b/i, label: 'HSBC One', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: 'HSBC' },
-  { re: /\bhsbc\b|滙豐|匯豐/i, label: 'HSBC 滙豐', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: 'HSBC' },
-  { re: /\bbochk\b|\bboc\b|中銀|bank\s+of\s+china/i, label: '中銀香港 BOC', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: '中銀' },
-  { re: /hang\s*seng|恒生|恆生/i, label: '恒生銀行', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: '恒生' },
-  { re: /standard\s*chartered|渣打/i, label: '渣打銀行', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: '渣打' },
-  { re: /citi(?:bank)?|花旗/i, label: '花旗銀行 Citi', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: 'Citi' },
-  { re: /\bdbs\b|星展/i, label: '星展銀行 DBS', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: 'DBS' },
-  { re: /\bbea\b|東亞銀行|bank\s+of\s+east\s+asia/i, label: '東亞銀行 BEA', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: '東亞' },
-  { re: /\bmox\s*bank\b|\bmox\b/i, label: 'Mox Bank', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: 'Mox' },
-  { re: /\bza\s*bank\b|眾安銀行|眾安/i, label: 'ZA Bank', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: 'ZA' },
-  { re: /welab(?:\s*bank)?/i, label: 'WeLab Bank', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: 'WeLab' },
-  { re: /livi(?:\s*bank)?/i, label: 'Livi Bank', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: 'Livi' },
-  { re: /paobank|平安壹賬通/i, label: 'PAObank', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: 'PAObank' },
-  { re: /fusion\s*bank|富融銀行/i, label: '富融銀行 Fusion', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: '富融' },
+  { key: 'hsbc', re: /\bhsbc\s*one\b/i, label: 'HSBC One', kind: 'asset', subType: 'bank', icon: '🏦', shortBrand: 'HSBC' },
+  ...HK_INSTITUTIONS.filter(
+    (r) =>
+      (r.group === 'retail_bank' || r.group === 'digital_bank') &&
+      !r.screenshotOnlyWhenExplicit,
+  ).map((r) => ({
+    key: r.key,
+    re: r.matchPattern,
+    label: r.label,
+    kind: r.defaultKind,
+    subType: r.defaultSubType,
+    icon: r.icon,
+    shortBrand: r.shortBrand,
+  })),
 ];
 
 const CARD_GENERIC_HEADING_RE = /信用卡|credit\s*card|mastercard|\bvisa\b|unionpay|銀聯|\bamex\b/i;
@@ -300,39 +308,72 @@ function detectCurrencyOnBlock(lines: string[]): string {
 }
 
 function matchExistingAccount(
-  candidate: { name: string; kind: 'asset' | 'liability'; subType: EditableAccountSubType; currency: string },
+  candidate: {
+    name: string;
+    kind: 'asset' | 'liability';
+    subType: EditableAccountSubType;
+    currency: string;
+    institutionKey?: string | null;
+  },
   existingAccounts: AccountDto[],
 ): AccountDto | null {
   const active = existingAccounts.filter((a) => a.isActive && a.kind === candidate.kind);
+  const candCurrency = candidate.currency.toUpperCase();
+
+  // 1) 最優先：穩定 institutionKey 精確匹配（用戶改名為「買餸錢包」「出糧戶口」仍 100% 對齊）
+  if (candidate.institutionKey) {
+    const exactKeyHit = active.find(
+      (a) =>
+        a.currency.toUpperCase() === candCurrency &&
+        doesAccountMatchInstitutionKey(a, candidate.institutionKey, {
+          allowParentFallback: false,
+        }),
+    );
+    if (exactKeyHit) return exactKeyHit;
+
+    // 2) 若截圖只辨識出母銀行而同幣種同性質僅有一個子卡／帳戶，才做安全對齊（不與定期存款混配）
+    const parentRule = getHkInstitutionByKey(candidate.institutionKey);
+    if (parentRule && !parentRule.parentKey) {
+      const parentHits = active.filter(
+        (a) =>
+          a.currency.toUpperCase() === candCurrency &&
+          a.subType === candidate.subType &&
+          doesAccountMatchInstitutionKey(a, candidate.institutionKey, {
+            allowParentFallback: true,
+          }),
+      );
+      if (parentHits.length === 1) return parentHits[0]!;
+    }
+  }
+
   const candNorm = normalizeNameForMatch(candidate.name);
   if (!candNorm) return null;
 
-  // 1) 完全同名（忽略大小寫與符號）
+  // 3) 完全同名（忽略大小寫與符號）
   const exact = active.find((a) => normalizeNameForMatch(a.name) === candNorm);
   if (exact) return exact;
 
-  // 2) 強品牌匹配（僅限明確非泛用名稱，例如 PayMe、AlipayHK、八達通、WeChat Pay、中銀香港 BOC 等）
+  // 4) 強品牌與子字串回退（兼容舊有未綁定 institutionKey 的帳戶）
   const brandKeys: Array<{ re: RegExp; matchExisting: RegExp }> = [
     { re: /\bpayme\b/i, matchExisting: /\bpayme\b/i },
     { re: /\balipay|支付寶/i, matchExisting: /\balipay|支付寶/i },
     { re: /wechat|微信/i, matchExisting: /wechat|微信/i },
     { re: /octopus|八達通/i, matchExisting: /octopus|八達通/i },
+    { re: /tap\s*(?:&|and)\s*go|拍住賞/i, matchExisting: /tap\s*(?:&|and)\s*go|拍住賞/i },
+    { re: /\bboc\s*pay\b/i, matchExisting: /\bboc\s*pay\b/i },
   ];
   for (const bk of brandKeys) {
     if (bk.re.test(candidate.name)) {
       const hit = active.find(
-        (a) =>
-          a.currency.toUpperCase() === candidate.currency.toUpperCase() &&
-          bk.matchExisting.test(a.name),
+        (a) => a.currency.toUpperCase() === candCurrency && bk.matchExisting.test(a.name),
       );
       if (hit) return hit;
     }
   }
 
-  // 3) 若兩邊都不是系統預設泛用名稱，且較長名包含完整品牌名稱
   for (const acc of active) {
     if (GENERIC_STARTER_NAMES.has(acc.name.trim())) continue;
-    if (acc.currency.toUpperCase() !== candidate.currency.toUpperCase()) continue;
+    if (acc.currency.toUpperCase() !== candCurrency) continue;
     if (acc.subType !== candidate.subType) continue;
     const exNorm = normalizeNameForMatch(acc.name);
     if (exNorm.length >= 4 && (candNorm.includes(exNorm) || exNorm.includes(candNorm))) {
@@ -627,8 +668,13 @@ function parseSingleBlock(
     return null;
   }
 
+  const resolvedInstitutionKey =
+    subType === 'time_deposit' || subType === 'investment' || subType === 'mpf'
+      ? (rule?.key ?? null)
+      : (rule?.key ?? inferInstitutionKeyFromText(name, { kind, subType }));
+
   const matched = matchExistingAccount(
-    { name, kind, subType, currency },
+    { name, kind, subType, currency, institutionKey: resolvedInstitutionKey },
     options.existingAccounts,
   );
 
@@ -641,6 +687,7 @@ function parseSingleBlock(
     subType,
     currency,
     icon,
+    institutionKey: resolvedInstitutionKey,
     balanceCents,
     creditLimitCents: isCard ? creditLimitCents : null,
     availableCreditCents: isCard ? availableCreditCents : null,
@@ -1018,6 +1065,8 @@ export async function applyScreenshotAccountSetupBatch(
         subType: d.subType,
         currency,
         icon: d.icon || (d.kind === 'liability' ? '💳' : '🏦'),
+        institutionKey:
+          d.institutionKey ?? inferInstitutionKeyFromText(cleanName, { kind: d.kind, subType: d.subType }),
         initialBalanceCents: d.balanceCents,
         creditLimitCents: d.kind === 'liability' ? d.creditLimitCents : null,
       });
@@ -1025,8 +1074,15 @@ export async function applyScreenshotAccountSetupBatch(
       affectedAccountIds.push(account.id);
     } else if (d.matchedAccountId) {
       const existing = byId.get(d.matchedAccountId)!;
+      const metaPatch: { creditLimitCents?: number | null; institutionKey?: string | null } = {};
       if (existing.kind === 'liability' && d.creditLimitCents !== null) {
-        await api.updateAccount(existing.id, { creditLimitCents: d.creditLimitCents });
+        metaPatch.creditLimitCents = d.creditLimitCents;
+      }
+      if (!existing.institutionKey && d.institutionKey) {
+        metaPatch.institutionKey = d.institutionKey;
+      }
+      if (Object.keys(metaPatch).length > 0) {
+        await api.updateAccount(existing.id, metaPatch);
       }
       if (existing.balanceCents !== d.balanceCents) {
         await api.reconcileAccount(existing.id, {

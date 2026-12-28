@@ -9,6 +9,7 @@ import {
   formatHkd,
   getHkBillingCycle,
   getHkDateParts,
+  inferInstitutionKeyFromText,
   learningFeedbackInputSchema,
   manualBatchTransactionsSchema,
   manualTransactionSchema,
@@ -1060,6 +1061,10 @@ export async function localCreateAccount(
       sortOrder: maxSort + 10,
       balanceCents: 0,
       isActive: true,
+      institutionKey:
+        d.institutionKey !== undefined
+          ? d.institutionKey
+          : inferInstitutionKeyFromText(d.name, { kind: d.kind, subType: d.subType }),
       statementDay: d.kind === 'liability' ? (d.statementDay ?? null) : null,
       paymentDueDay: d.kind === 'liability' ? (d.paymentDueDay ?? null) : null,
       creditLimitCents: d.kind === 'liability' ? (d.creditLimitCents ?? null) : null,
@@ -1142,6 +1147,16 @@ export async function localUpdateAccount(
   if (!acc) throw new LocalEngineError('找不到指定的帳戶', 404);
 
   const d = parsed.data;
+  const previousName = acc.name;
+  const nextSubType = d.subType ?? acc.subType;
+  if (d.institutionKey !== undefined) {
+    acc.institutionKey = d.institutionKey;
+  } else if (d.name !== undefined && !acc.institutionKey) {
+    // 改名前先從舊名鎖定機構代碼（例：把「AlipayHK」改名成「買餸錢包」仍自動保留 alipayhk）
+    acc.institutionKey =
+      inferInstitutionKeyFromText(previousName, { kind: acc.kind, subType: nextSubType }) ??
+      inferInstitutionKeyFromText(d.name, { kind: acc.kind, subType: nextSubType });
+  }
   if (d.name !== undefined) {
     acc.name = d.name;
     for (const e of vault.entries) {

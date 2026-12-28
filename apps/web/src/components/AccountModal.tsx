@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react';
 import { Wallet, X } from 'lucide-react';
 import {
+  HK_INSTITUTIONS,
+  HK_INSTITUTION_GROUP_LABELS,
   centsToDecimalString,
   getCurrencyInfo,
+  inferInstitutionKeyFromText,
   isNonLiquidAssetSubType,
   parseHkdStringToCents,
   type AccountDto,
   type AccountSubType,
+  type HkInstitutionGroup,
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
 import { resolveLiveRateToHkd } from '../lib/fx-portfolio';
@@ -45,6 +49,8 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
   const [kind, setKind] = useState<'asset' | 'liability'>('asset');
   const [name, setName] = useState('');
   const [subType, setSubType] = useState<Exclude<AccountSubType, 'adjustment'>>('bank');
+  const [institutionKey, setInstitutionKey] = useState('');
+  const [institutionManuallySet, setInstitutionManuallySet] = useState(false);
   const [currency, setCurrency] = useState('HKD');
   const [icon, setIcon] = useState('🏦');
   const [initialBalanceText, setInitialBalanceText] = useState('0.00');
@@ -70,6 +76,14 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
       const validSubType =
         account.subType === 'adjustment' ? 'general' : account.subType;
       setSubType(validSubType);
+      const inferredExisting =
+        account.institutionKey ??
+        inferInstitutionKeyFromText(account.name, {
+          kind: account.kind,
+          subType: account.subType,
+        });
+      setInstitutionKey(inferredExisting && inferredExisting !== 'fps' ? inferredExisting : '');
+      setInstitutionManuallySet(Boolean(account.institutionKey));
       setCurrency(account.currency || 'HKD');
       setIcon(
         account.icon ||
@@ -126,6 +140,8 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
       setKind('asset');
       setName('');
       setSubType('bank');
+      setInstitutionKey('');
+      setInstitutionManuallySet(false);
       setCurrency('HKD');
       setIcon('🏦');
       setInitialBalanceText('0.00');
@@ -303,6 +319,7 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
           statementDay,
           paymentDueDay,
           creditLimitCents,
+          institutionKey: institutionKey || null,
         });
         targetAccountId = account.id;
       } else {
@@ -316,6 +333,7 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
           statementDay,
           paymentDueDay,
           creditLimitCents,
+          institutionKey: institutionKey || null,
         });
         targetAccountId = created.account.id;
       }
@@ -435,7 +453,14 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
               <input
                 type="text"
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => {
+                  const nextName = e.target.value;
+                  setName(nextName);
+                  if (!isEdit && !institutionManuallySet) {
+                    const inferred = inferInstitutionKeyFromText(nextName, { kind, subType });
+                    setInstitutionKey(inferred && inferred !== 'fps' ? inferred : '');
+                  }
+                }}
                 maxLength={40}
                 placeholder="例如：HSBC One / Mox 信用卡"
                 className="min-w-0 flex-1 rounded-xl border border-black/[0.08] bg-white px-3 py-2 text-sm text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF]"
@@ -513,6 +538,41 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
                 ))}
               </div>
             </div>
+          </div>
+
+          {/* v9.8: 所屬銀行／支付機構（改名仍自動對齊） */}
+          <div>
+            <label
+              htmlFor="account-institution-select"
+              className="mb-1 block text-xs font-medium text-[#6E6E73] dark:text-[#98989D]"
+            >
+              所屬銀行／支付機構（改名仍自動對齊）
+            </label>
+            <select
+              id="account-institution-select"
+              value={institutionKey}
+              onChange={(e) => {
+                setInstitutionKey(e.target.value);
+                setInstitutionManuallySet(true);
+              }}
+              className="w-full rounded-xl border border-black/[0.08] bg-white px-2.5 py-2 text-xs font-medium text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF]"
+            >
+              <option value="">無／自訂</option>
+              {(
+                ['ewallet', 'digital_bank', 'retail_bank', 'credit_card', 'broker'] as HkInstitutionGroup[]
+              ).map((group) => (
+                <optgroup key={group} label={HK_INSTITUTION_GROUP_LABELS[group]}>
+                  {HK_INSTITUTIONS.filter((rule) => rule.group === group).map((rule) => (
+                    <option key={rule.key} value={rule.key}>
+                      {rule.icon} {rule.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+            <p className="mt-1 text-[10px] text-[#8E8E93]">
+              綁定機構後，即使帳戶改名（例如「買餸錢包」、「出糧主戶口」），截圖與月結單匯入仍會自動對齊。
+            </p>
           </div>
 
           {/* v3.7: 多幣別外幣原幣結餘與匯兌成本（任何非 HKD 帳戶） */}

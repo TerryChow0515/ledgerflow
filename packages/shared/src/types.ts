@@ -45,6 +45,8 @@ export interface AccountDto {
   sortOrder: number;
   balanceCents: number;
   isActive: boolean;
+  /** 穩定香港銀行／電子支付機構代碼（改名後仍自動對齊截圖／月結單） */
+  institutionKey?: string | null;
   statementDay?: number | null;
   paymentDueDay?: number | null;
   creditLimitCents?: number | null;

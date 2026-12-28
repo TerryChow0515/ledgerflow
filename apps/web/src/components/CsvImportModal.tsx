@@ -243,6 +243,7 @@ export function CsvImportModal({
         icon: spec.icon,
         currency: 'HKD',
         initialBalanceCents: 0,
+        institutionKey: spec.institutionKey ?? null,
       });
       setCreatedAccounts((prev) => [...prev, account]);
       if (scope === 'file') {

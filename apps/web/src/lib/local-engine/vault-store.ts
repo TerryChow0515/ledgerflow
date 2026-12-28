@@ -517,6 +517,7 @@ export function createStarterVault(
     subType: AccountDto['subType'],
     icon: string,
     sortOrder: number,
+    institutionKey: string | null = null,
   ): AccountDto => ({
     id: nextUuid(),
     name,
@@ -527,14 +528,15 @@ export function createStarterVault(
     sortOrder,
     balanceCents: 0,
     isActive: true,
+    institutionKey,
     statementDay: null,
     paymentDueDay: null,
     createdAt: iso,
   });
 
   const bank = mkAcc('銀行戶口', 'asset', 'bank', '🏦', 10);
-  const payme = mkAcc('PayMe', 'asset', 'ewallet', '📱', 20);
-  const octopus = mkAcc('八達通', 'asset', 'octopus', '🚇', 30);
+  const payme = mkAcc('PayMe', 'asset', 'ewallet', '📱', 20, 'payme');
+  const octopus = mkAcc('八達通', 'asset', 'octopus', '🚇', 30, 'octopus');
   const cash = mkAcc('現金', 'asset', 'cash', '💵', 40);
   const creditCard = mkAcc('信用卡', 'liability', 'credit_card', '💳', 50);
 

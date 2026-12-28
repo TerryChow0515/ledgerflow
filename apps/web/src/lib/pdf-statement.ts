@@ -1,8 +1,11 @@
 import {
   cleanBankMerchantPrefix,
+  doesAccountMatchInstitutionKey,
+  findHkInstitutionByLabel,
   getDaysInMonth,
   getHkDateKey,
   getHkDateParts,
+  HK_INSTITUTIONS,
   normalizeMerchantName,
   parseHkdStringToCents,
   type AccountDto,
@@ -78,43 +81,26 @@ const MONTH_MAP: Record<string, number> = {
 };
 
 interface BankHintRule {
+  key: string;
   keyword: RegExp;
   label: string;
   accountTokens: string[];
   kind: 'bank' | 'wallet' | 'fps';
 }
 
+// 統一由全港機構規則庫 @ledgerflow/shared 產生（電子錢包優先，其次傳統／數字銀行，最後 FPS）
 const BANK_HINTS: BankHintRule[] = [
-  // 電子錢包（於標頭兩行內優先識別，避免「PayMe from HSBC」或錢包電郵正文提及綁定銀行時被覆蓋）
-  { keyword: /\bpayme\b/i, label: 'PayMe', accountTokens: ['payme'], kind: 'wallet' },
-  { keyword: /\balipay(?:\s*hk)?\b|支付寶/i, label: 'AlipayHK', accountTokens: ['alipay', '支付寶'], kind: 'wallet' },
-  { keyword: /wechat\s*pay(?:\s*hk)?|微信支付/i, label: 'WeChat Pay HK', accountTokens: ['wechat', '微信'], kind: 'wallet' },
-  { keyword: /\boctopus\b|八達通/i, label: '八達通', accountTokens: ['八達通', 'octopus'], kind: 'wallet' },
-
-  // 香港傳統銀行／信用卡／虛擬銀行
-  { keyword: /\bhsbc\b|滙豐|匯豐/i, label: 'HSBC 滙豐', accountTokens: ['hsbc', '滙豐', '匯豐', 'red', 'everymile'], kind: 'bank' },
-  { keyword: /hang\s*seng|恒生|恆生/i, label: '恒生銀行', accountTokens: ['恒生', '恆生', 'hang seng', 'mmpower'], kind: 'bank' },
-  { keyword: /\bboc\b|bochk|bank\s+of\s+china|中銀/i, label: '中銀香港 BOC', accountTokens: ['boc', 'bochk', '中銀', 'cheers', 'chill'], kind: 'bank' },
-  { keyword: /\bbea\b|bank\s+of\s+east\s+asia|東亞/i, label: '東亞銀行 BEA', accountTokens: ['bea', '東亞', 'supremegold'], kind: 'bank' },
-  { keyword: /\bmox\b/i, label: 'Mox Bank', accountTokens: ['mox'], kind: 'bank' },
-  { keyword: /\bciti(?:bank)?\b|花旗/i, label: 'Citi 花旗', accountTokens: ['citi', '花旗'], kind: 'bank' },
-  { keyword: /standard\s*chartered|\bsc\b\s*(?:bank|card|hk|simply|cathay)|渣打/i, label: '渣打銀行', accountTokens: ['渣打', 'sc', 'smart', 'cathay', '國泰'], kind: 'bank' },
-  { keyword: /\bdbs\b|星展/i, label: 'DBS 星展', accountTokens: ['dbs', '星展', 'live fresh', 'compass'], kind: 'bank' },
-  { keyword: /\bza\s*bank\b|\bza\s*card\b|眾安/i, label: 'ZA Bank', accountTokens: ['za', '眾安'], kind: 'bank' },
-  { keyword: /\blivi(?:\s*bank)?\b/i, label: 'Livi Bank', accountTokens: ['livi'], kind: 'bank' },
-  { keyword: /\bwelab(?:\s*bank)?\b|匯立/i, label: 'WeLab Bank', accountTokens: ['welab', '匯立'], kind: 'bank' },
-  { keyword: /\bairstar\b|天星/i, label: 'Airstar 天星', accountTokens: ['airstar', '天星'], kind: 'bank' },
-  { keyword: /\bpaobank\b|\bpao\s*bank\b|平安壹賬通/i, label: 'PAObank', accountTokens: ['paobank', 'pao'], kind: 'bank' },
-  { keyword: /american\s*express|\bamex\b|美國運通/i, label: 'American Express', accountTokens: ['amex', 'american express', '美國運通'], kind: 'bank' },
-
-  // 通用 FPS 轉數快（僅於標頭兩行內未命中銀行或錢包時採用）
-  {
-    keyword: /\bfps\b\s*(?:payment|faster|transfer|edda|advice)|faster\s+payment\s+system|轉數快/i,
-    label: 'FPS 轉數快',
-    accountTokens: ['fps', '轉數快'],
-    kind: 'fps',
-  },
-];
+  ...HK_INSTITUTIONS.filter((r) => r.statementKind === 'wallet'),
+  ...HK_INSTITUTIONS.filter((r) => r.statementKind === 'bank' && r.group !== 'credit_card'),
+  ...HK_INSTITUTIONS.filter((r) => r.statementKind === 'bank' && r.group === 'credit_card'),
+  ...HK_INSTITUTIONS.filter((r) => r.statementKind === 'fps'),
+].map((r) => ({
+  key: r.key,
+  keyword: r.matchPattern,
+  label: r.label,
+  accountTokens: r.accountTokens,
+  kind: r.statementKind,
+}));
 
 const NOISE_PATTERNS: RegExp[] = [
   /previous\s+balance/i,
@@ -297,20 +283,25 @@ export function getRecommendedAccountSpecForHint(hint: string): {
   kind: 'asset' | 'liability';
   subType: 'bank' | 'ewallet' | 'octopus' | 'credit_card';
   icon: string;
+  institutionKey?: string | null;
 } {
-  if (/alipay|支付寶/i.test(hint)) {
-    return { name: 'AlipayHK', kind: 'asset', subType: 'ewallet', icon: '💙' };
+  const matched = findHkInstitutionByLabel(hint);
+  if (matched) {
+    const subType =
+      matched.defaultSubType === 'ewallet' ||
+      matched.defaultSubType === 'octopus' ||
+      matched.defaultSubType === 'credit_card'
+        ? matched.defaultSubType
+        : 'bank';
+    return {
+      name: matched.label,
+      kind: matched.defaultKind,
+      subType,
+      icon: matched.icon,
+      institutionKey: matched.key,
+    };
   }
-  if (/payme/i.test(hint)) {
-    return { name: 'PayMe', kind: 'asset', subType: 'ewallet', icon: '🅿️' };
-  }
-  if (/wechat|微信/i.test(hint)) {
-    return { name: 'WeChat Pay HK', kind: 'asset', subType: 'ewallet', icon: '💚' };
-  }
-  if (/octopus|八達通/i.test(hint)) {
-    return { name: '八達通', kind: 'asset', subType: 'octopus', icon: '🚇' };
-  }
-  return { name: hint, kind: 'asset', subType: 'bank', icon: '🏦' };
+  return { name: hint, kind: 'asset', subType: 'bank', icon: '🏦', institutionKey: null };
 }
 
 export function findExactAccountForHint(
@@ -321,6 +312,42 @@ export function findExactAccountForHint(
 ): AccountDto | null {
   if (!bankHint || paymentAccounts.length === 0) return null;
 
+  const bank = BANK_HINTS.find((b) => b.label === bankHint);
+  const targetKey = bank?.key ?? findHkInstitutionByLabel(bankHint)?.key ?? null;
+  const preferCard = options?.isCreditCardStatement === true;
+  const preferredKind =
+    bank?.kind === 'wallet'
+      ? 'asset'
+      : preferCard
+        ? 'liability'
+        : options?.isCreditCardStatement === false
+          ? 'asset'
+          : null;
+
+  // 1) 最優先：穩定 institutionKey 匹配（帳戶改名為「出糧戶口」「買餸錢包」仍 100% 自動對齊）
+  if (targetKey) {
+    const exactKeyMatches = paymentAccounts.filter((a) =>
+      doesAccountMatchInstitutionKey(a, targetKey, { allowParentFallback: false }),
+    );
+    if (preferredKind) {
+      const hit = exactKeyMatches.find((a) => a.kind === preferredKind);
+      if (hit) return hit;
+    } else if (exactKeyMatches.length > 0) {
+      return exactKeyMatches[0]!;
+    }
+
+    const parentKeyMatches = paymentAccounts.filter((a) =>
+      doesAccountMatchInstitutionKey(a, targetKey, { allowParentFallback: true }),
+    );
+    if (preferredKind) {
+      const hit = parentKeyMatches.find((a) => a.kind === preferredKind);
+      if (hit) return hit;
+    } else if (parentKeyMatches.length > 0) {
+      return parentKeyMatches[0]!;
+    }
+  }
+
+  // 2) 使用者學習記憶匹配
   if (learningMemory) {
     const validIds = new Set(paymentAccounts.map((a) => a.id));
     const learnedHint = lookupBankHintLearning(learningMemory, bankHint, validIds);
@@ -329,21 +356,11 @@ export function findExactAccountForHint(
     }
   }
 
-  const bank = BANK_HINTS.find((b) => b.label === bankHint);
+  // 3) 兼容未綁定 institutionKey 的舊帳戶名稱回退
   if (!bank) {
     const lowerHint = bankHint.toLowerCase();
     return paymentAccounts.find((a) => a.name.toLowerCase().includes(lowerHint)) ?? null;
   }
-
-  const preferCard = options?.isCreditCardStatement === true;
-  const preferredKind =
-    bank.kind === 'wallet'
-      ? 'asset'
-      : preferCard
-        ? 'liability'
-        : options?.isCreditCardStatement === false
-          ? 'asset'
-          : null;
 
   if (preferredKind) {
     const kindMatch = paymentAccounts.find((a) => {

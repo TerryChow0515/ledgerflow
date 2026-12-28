@@ -324,6 +324,7 @@ export const createAccountSchema = z
       .regex(/^[A-Z]{3}$/, '幣種須為 3 位大寫代碼 (如 HKD)')
       .default('HKD'),
     icon: z.string().trim().min(1).max(16).optional(),
+    institutionKey: z.string().trim().min(1).max(60).nullable().optional(),
     initialBalanceCents: z.number().int('初始餘額必須為整數分').optional().default(0),
     statementDay: monthlyDaySchema.nullable().optional(),
     paymentDueDay: monthlyDaySchema.nullable().optional(),
@@ -366,6 +367,7 @@ export const updateAccountSchema = z.object({
     .regex(/^[A-Z]{3}$/, '幣種須為 3 位大寫代碼 (如 HKD)')
     .optional(),
   icon: z.string().trim().min(1).max(16).optional(),
+  institutionKey: z.string().trim().min(1).max(60).nullable().optional(),
   isActive: z.boolean().optional(),
   statementDay: monthlyDaySchema.nullable().optional(),
   paymentDueDay: monthlyDaySchema.nullable().optional(),

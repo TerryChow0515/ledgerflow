@@ -2,6 +2,7 @@ import {
   cleanBankMerchantPrefix,
   getDaysInMonth,
   getHkDateParts,
+  HK_INSTITUTIONS,
   normalizeMerchantName,
   parseHkdStringToCents,
   type AccountDto,
@@ -15,19 +16,21 @@ import { getLocalReceipt, loadVault, SYSTEM_UNCAT_NAME } from './local-engine/va
 import { parseHkBankStatementLines } from './pdf-statement';
 
 const HK_WALLET_ACCOUNT_HINTS: Array<{ re: RegExp; label: string }> = [
-  { re: /\bpayme\b/i, label: 'PayMe' },
-  { re: /\balipay(?:\s*hk)?\b|支付寶/i, label: 'AlipayHK' },
-  { re: /wechat\s*pay(?:\s*hk)?|微信支付/i, label: 'WeChat Pay HK' },
-  { re: /\boctopus\b|八達通/i, label: '八達通' },
+  ...HK_INSTITUTIONS.filter((r) => r.group === 'ewallet').map((r) => ({
+    re: r.matchPattern,
+    label: r.label,
+  })),
   { re: /\bkeeta\b/i, label: 'Keeta' },
-  { re: /\bbochk\b|\bboc\b|中銀|bank\s+of\s+china|chill\s+platinum/i, label: '中銀香港 BOC' },
-  { re: /\bhsbc\b|滙豐|匯豐|\bred\s+card\b/i, label: 'HSBC 滙豐' },
-  { re: /hang\s*seng|恒生|恆生|\bmmpower\b/i, label: '恒生銀行' },
-  { re: /\bmox\b/i, label: 'Mox Bank' },
-  { re: /\bza\s*bank\b|\bza\s*card\b|眾安/i, label: 'ZA Bank' },
-  { re: /\bciti(?:bank)?\b|花旗/i, label: 'Citi 花旗' },
-  { re: /standard\s*chartered|渣打/i, label: '渣打銀行' },
-  { re: /\bdbs\b|星展/i, label: 'DBS 星展' },
+  ...HK_INSTITUTIONS.filter(
+    (r) => r.group === 'retail_bank' || r.group === 'digital_bank',
+  ).map((r) => ({
+    re: r.matchPattern,
+    label: r.label,
+  })),
+  ...HK_INSTITUTIONS.filter((r) => r.group === 'credit_card').map((r) => ({
+    re: r.matchPattern,
+    label: r.label,
+  })),
   { re: /轉數快|\bfps\b/i, label: 'FPS 轉數快' },
 ];
 

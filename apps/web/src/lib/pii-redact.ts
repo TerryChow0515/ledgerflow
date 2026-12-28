@@ -62,8 +62,8 @@ const NAME_HEADER_PATTERNS: RegExp[] = [
 ];
 
 const ACCOUNT_HEADER_PATTERNS: RegExp[] = [
-  /^\s*(?:account\s*(?:no\.?|number)|card\s*(?:no\.?|number)|statement\s+no\.?|customer\s*(?:id|no\.?))\s*[:：]/i,
-  /^\s*(?:戶口號碼|賬戶號碼|帳戶號碼|信用卡號碼|卡號|客戶編號)\s*[:：]/,
+  /^\s*(?:account\s*(?:no\.?|number)|card\s*(?:no\.?|number)|statement\s+no\.?|customer\s*(?:id|no\.?)|octopus\s*(?:card\s*)?(?:no\.?|number))\s*[:：]/i,
+  /^\s*(?:戶口號碼|賬戶號碼|帳戶號碼|信用卡號碼|卡號|客戶編號|八達通(?:卡)?號碼)\s*[:：]/,
 ];
 
 const ID_HEADER_PATTERNS: RegExp[] = [
@@ -177,8 +177,21 @@ export function redactPiiText(input: string): { text: string; redactions: number
   replaceCount(/(?:尾號\s*|ending\s+(?:in\s+)?)\d{4}\b/gi, '[CARD]', '[CARD]');
   replaceCount(/(?<!\d)\d{13,19}(?!\d)/g, '[CARD]', '[CARD]');
 
-  // 6. 香港銀行戶口號碼（中銀 012-875-1-012345-6、滙豐/恒生 123-456789-833 等）
-  replaceCount(/(?<!\d)\d{3}-\d{3}-\d-\d{6}-\d(?!\d)/g, '[ACCT]', '[ACCT]');
+  // 5b. 八達通卡號碼（如 12345678(9)、8765 4321（2）或有標籤格式）
+  replaceCount(
+    /((?:八達通(?:卡)?號碼|octopus\s*(?:card\s*)?(?:no\.?|number))\s*[:：]?\s*)\d[\d\s-]{6,11}(?:\s*[(\uff08]\d[)\uff09])?/gi,
+    (_m, prefix) => `${prefix}[OCTOPUS_NO]`,
+    '[OCTOPUS_NO]',
+  );
+  replaceCount(
+    /(?<!\d)\d{4}\s?\d{4}\s*[(\uff08]\d[)\uff09]/g,
+    '[OCTOPUS_NO]',
+    '[OCTOPUS_NO]',
+  );
+
+  // 6. 香港銀行戶口號碼（中銀 012-875-1-012345-6 或空白分隔 012 875 1 012345 6、滙豐/恒生 123-456789-833 等）
+  replaceCount(/(?<!\d)\d{3}[\s-]\d{3}[\s-]\d[\s-]\d{6}[\s-]\d(?!\d)/g, '[ACCT]', '[ACCT]');
+  replaceCount(/(?<!\d)\d{3}[\s-]\d{3}[\s-]\d{7,9}(?!\d)/g, '[ACCT]', '[ACCT]');
   replaceCount(/(?<!\d)\d{3}-\d{6,9}-\d{2,3}(?!\d)/g, '[ACCT]', '[ACCT]');
   replaceCount(/(?<!\d)\d{3}-\d{2,4}-\d{5,8}(?!\d)/g, '[ACCT]', '[ACCT]');
 

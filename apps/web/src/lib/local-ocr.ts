@@ -45,13 +45,13 @@ const TOTAL_KEYWORD_RE =
   /(?:實付|實際支付|應付金額|應付|總計|合計|總額|結帳金額|付款金額|消費金額|total\s*amount|grand\s*total|amount\s*paid|net\s*total|\btotal\b|\bpaid\b)/i;
 
 const IGNORE_AMOUNT_LINE_RE =
-  /(?:找贖|找零|change|現金\s*cash|tendered|可用餘額|帳戶餘額|錢包餘額|available\s*balance|credit\s*limit|信用額度|最低還款|minimum\s*payment|優惠券?|折扣券?|禮券|現金券|消費券|穩定幣券?|消費賺回贈|至抵優惠|即慳|兼賺|\brchkd\b|策劃人生|立減金|可領取補貼|領取補貼|尚未領取|未領取補貼|補貼金額|好賞嘟積分|獎賞錢|reward\s*cash|\+fun\s*dollars?|fun\s*dollars?|萬應錢|分期萬應錢|易達錢|中銀分期易|卡數一筆清|za\s*coin|百萬勁抽|加息券|推薦獎賞|開戶獎賞|現金套現|可借高達|coupon|voucher|用戶專屬|立即領取|倍分|返現|立減|狂歡減|推廣|獎賞|中移動|昨日收益|今日收益|累計收益|a\.?\s*point|a\+\s*rewards|信用卡還款|繳費服務|北上消費|為你推薦|交通|折扣|discount|積分|points|單號|order\s*no|invoice\s*no|tel\b|電話)/i;
+  /(?:找贖|找零|change|現金\s*cash|tendered|可用餘額|帳戶餘額|錢包餘額|available\s*balance|credit\s*limit|信用額度|最低還款|minimum\s*payment|優惠券?|折扣券?|禮券|現金券|消費券|穩定幣券?|消費賺回贈|至抵優惠|即慳|兼賺|\brchkd\b|策劃人生|wep?points|內地團購外賣|拼多多|限時推廣|優惠專區|搭車碼|滴滴出行|立減金|可領取補貼|領取補貼|尚未領取|未領取補貼|補貼金額|好賞嘟積分|獎賞錢|reward\s*cash|\+fun\s*dollars?|fun\s*dollars?|萬應錢|分期萬應錢|易達錢|中銀分期易|卡數一筆清|za\s*coin|百萬勁抽|加息券|推薦獎賞|開戶獎賞|現金套現|可借高達|coupon|voucher|用戶專屬|立即領取|倍分|返現|立減|狂歡減|推廣|獎賞|中移動|昨日收益|今日收益|累計收益|a\.?\s*point|a\+\s*rewards|信用卡還款|繳費服務|北上消費|為你推薦|交通|折扣|discount|積分|points|單號|order\s*no|invoice\s*no|tel\b|電話)/i;
 
 const WALLET_BALANCE_SCREEN_RE =
-  /(?:總餘額|總結餘|總存款|綜合理財總值|零錢|alipay\s*hk\s*餘額|錢包餘額|港幣錢包|可用餘額|戶口結餘|帳戶結餘|賬戶結餘|total\s*balance|available\s*balance)/i;
+  /(?:總餘額|總結餘|我的餘額|總存款|綜合理財總值|零錢|alipay\s*hk\s*餘額|錢包餘額|港幣錢包|可用餘額|戶口結餘|帳戶結餘|賬戶結餘|total\s*balance|available\s*balance)/i;
 
 const PROMO_BANNER_NEAR_RE =
-  /(?:優惠券|折扣券|禮券|現金券|消費券|穩定幣券?|消費賺回贈|至抵優惠|即慳|兼賺|\brchkd\b|策劃人生|立減金|可領取補貼|領取補貼|尚未領取|未領取補貼|補貼金額|好賞嘟積分|獎賞錢|reward\s*cash|\+fun\s*dollars?|fun\s*dollars?|萬應錢|分期萬應錢|易達錢|中銀分期易|卡數一筆清|za\s*coin|百萬勁抽|加息券|推薦獎賞|開戶獎賞|現金套現|可借高達|coupon|voucher|中移動|用戶專屬|立即領取|為你推薦|倍分|a\+\s*rewards|1\/1|交通)/i;
+  /(?:優惠券|折扣券|禮券|現金券|消費券|穩定幣券?|消費賺回贈|至抵優惠|即慳|兼賺|\brchkd\b|策劃人生|wep?points|內地團購外賣|拼多多|限時推廣|優惠專區|搭車碼|滴滴出行|立減金|可領取補貼|領取補貼|尚未領取|未領取補貼|補貼金額|好賞嘟積分|獎賞錢|reward\s*cash|\+fun\s*dollars?|fun\s*dollars?|萬應錢|分期萬應錢|易達錢|中銀分期易|卡數一筆清|za\s*coin|百萬勁抽|加息券|推薦獎賞|開戶獎賞|現金套現|可借高達|coupon|voucher|中移動|用戶專屬|立即領取|為你推薦|倍分|a\+\s*rewards|1\/1|交通)/i;
 
 /**
  * 辨識 PayMe iOS 首頁截圖特徵（保留舊匯出以兼容現有呼叫方，底層統一委派至 @ledgerflow/shared）。
@@ -76,6 +76,13 @@ export function collapseCjkOcrSpaces(text: string): string {
       );
       // 收合小數點兩側空白
       line = line.replace(/(\d)[ \t]*\.[ \t]*(\d{2})\b/g, '$1.$2');
+      // 修正 Tesseract 將「HK$」誤讀為「HKS」或「HK5」（如 WeChat 我的餘額：HKS0 00 → HK$0 00）
+      line = line.replace(/\bHK[S5][ \t]*(?=\d)/gi, 'HK$');
+      // 收合幣種後方「整數 兩位仙」之斷開小數點（如 HK$0 00 → HK$0.00、HK$128 50 → HK$128.50）
+      line = line.replace(
+        /(HK\$|\bHKD\b|港元|港幣|\$)[ \t]*(\d{1,3}(?:,\d{3})*|\d+)[ \t]+(\d{2})(?!\d)/gi,
+        '$1$2.$3',
+      );
       return line;
     })
     .join('\n');
@@ -380,10 +387,13 @@ export function parseHkReceiptOrScreenshotOcrText(
     .filter((l) => l.length > 0);
 
   const joinedTop = lines.slice(0, 10).join(' ');
+  const specificHints = HK_WALLET_ACCOUNT_HINTS.filter((h) => h.label !== 'FPS 轉數快');
   const accountHint =
+    specificHints.find((h) => h.re.test(joinedTop))?.label ??
+    specificHints.find((h) => h.re.test(normalizedRawText))?.label ??
+    detectHkAppHomeScreenFingerprint(normalizedRawText)?.label ??
     HK_WALLET_ACCOUNT_HINTS.find((h) => h.re.test(joinedTop))?.label ??
     HK_WALLET_ACCOUNT_HINTS.find((h) => h.re.test(normalizedRawText))?.label ??
-    detectHkAppHomeScreenFingerprint(normalizedRawText)?.label ??
     null;
 
   // 1) 嘗試單行月結單／列表解析 + 多行手機銀行卡片式截圖解析，取辨識筆數較多者
@@ -826,7 +836,23 @@ async function getOrInitTesseractWorker(onProgress?: (msg: string) => void): Pro
 }
 
 /**
- * 對小尺寸收據／截圖進行 2x–3x 灰階對比放大（白底），保留 2px 小數點與清晰字母邊緣以提升 Tesseract 辨識準確率。
+ * 判斷 RGBA 像素緩衝區是否屬深色模式截圖（平均亮度 < 115）。
+ */
+export function isDarkModeRgbaPixels(data: Uint8ClampedArray): boolean {
+  const pixelCount = Math.floor(data.length / 4);
+  if (pixelCount === 0) return false;
+  let totalLuma = 0;
+  for (let i = 0; i < pixelCount; i += 1) {
+    const idx = i * 4;
+    totalLuma += 0.299 * data[idx]! + 0.587 * data[idx + 1]! + 0.114 * data[idx + 2]!;
+  }
+  return totalLuma / pixelCount < 115;
+}
+
+/**
+ * 對小尺寸收據／深色模式截圖進行本機前處理（100% 相容 iOS Safari / Android WebView）：
+ * - 深色模式截圖（如 WeChat Pay HK 夜間服務頁）：像素反轉為高對比白底黑字，大幅提升 Tesseract 辨識率
+ * - 淺色小尺寸截圖：2x–3x 灰階對比放大（白底），保留 2px 小數點與清晰字母邊緣
  */
 async function preprocessSmallReceiptForOcr(blob: Blob): Promise<Blob> {
   if (typeof document === 'undefined' || typeof createImageBitmap !== 'function') {
@@ -835,13 +861,34 @@ async function preprocessSmallReceiptForOcr(blob: Blob): Promise<Blob> {
   try {
     const bitmap = await createImageBitmap(blob);
     const { width, height } = bitmap;
-    if (width >= 1000 && height >= 1000) {
+
+    // 先以 48×48 縮圖快速偵測是否為深色模式截圖
+    let isDark = false;
+    try {
+      const sampleCanvas = document.createElement('canvas');
+      sampleCanvas.width = 48;
+      sampleCanvas.height = 48;
+      const sampleCtx = sampleCanvas.getContext('2d');
+      if (sampleCtx) {
+        sampleCtx.drawImage(bitmap, 0, 0, 48, 48);
+        isDark = isDarkModeRgbaPixels(sampleCtx.getImageData(0, 0, 48, 48).data);
+      }
+    } catch {
+      isDark = false;
+    }
+
+    if (!isDark && width >= 1000 && height >= 1000) {
       bitmap.close?.();
       return blob;
     }
+
     const minSide = Math.max(1, Math.min(width, height));
     const maxSide = Math.max(1, Math.max(width, height));
-    const scale = Math.min(3, Math.max(1.5, Math.min(1000 / minSide, 2200 / maxSide)));
+    const scale = isDark
+      ? minSide < 900
+        ? Math.min(2, 900 / minSide)
+        : Math.min(1, 1800 / maxSide)
+      : Math.min(3, Math.max(1.5, Math.min(1000 / minSide, 2200 / maxSide)));
     const targetW = Math.max(1, Math.round(width * scale));
     const targetH = Math.max(1, Math.round(height * scale));
     const canvas = document.createElement('canvas');
@@ -854,9 +901,26 @@ async function preprocessSmallReceiptForOcr(blob: Blob): Promise<Blob> {
     }
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, targetW, targetH);
-    ctx.filter = 'grayscale(1) contrast(1.28)';
+    if (!isDark) {
+      ctx.filter = 'grayscale(1) contrast(1.28)';
+    }
     ctx.drawImage(bitmap, 0, 0, targetW, targetH);
     bitmap.close?.();
+
+    if (isDark) {
+      const imgData = ctx.getImageData(0, 0, targetW, targetH);
+      const px = imgData.data;
+      for (let i = 0; i < px.length; i += 4) {
+        const gray = 0.299 * px[i]! + 0.587 * px[i + 1]! + 0.114 * px[i + 2]!;
+        const inv = 255 - gray;
+        const boosted = Math.max(0, Math.min(255, Math.round((inv - 128) * 1.45 + 128)));
+        px[i] = boosted;
+        px[i + 1] = boosted;
+        px[i + 2] = boosted;
+      }
+      ctx.putImageData(imgData, 0, 0);
+    }
+
     const out = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob((b) => resolve(b), 'image/png'),
     );

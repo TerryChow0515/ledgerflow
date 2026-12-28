@@ -998,6 +998,13 @@ export function detectHkAppHomeScreenFingerprint(
   const s = normalizedText.trim();
   if (!s) return null;
 
+  // 0. 香港金管局官方 SVF 儲值支付工具牌照號碼（100% 無歧義）
+  if (/\bsvf0001\b/i.test(s)) return getHkInstitutionByKey('octopus') ?? null;
+  if (/\bsvf0002\b/i.test(s)) return getHkInstitutionByKey('tap_and_go') ?? null;
+  if (/\bsvf0004\b/i.test(s)) return getHkInstitutionByKey('alipayhk') ?? null;
+  if (/\bsvf0005\b/i.test(s)) return getHkInstitutionByKey('wechat_pay_hk') ?? null;
+  if (/\bsvf0020\b/i.test(s)) return getHkInstitutionByKey('payme') ?? null;
+
   const hasOtherWallet = FINGERPRINT_OTHER_WALLET_RE.test(s);
 
   // 1. PayMe
@@ -1017,7 +1024,19 @@ export function detectHkAppHomeScreenFingerprint(
 
   // 2. WeChat Pay HK
   if (!/港幣錢包/.test(s) && !/a\.?\s*point|a\+\s*rewards/i.test(s)) {
-    if (/微信香港錢包|港幣零錢|零錢餘額/.test(s)) {
+    if (/微信香港錢包|港幣零錢|零錢餘額|wep?points|內地團購外賣/i.test(s)) {
+      return getHkInstitutionByKey('wechat_pay_hk') ?? null;
+    }
+    if (
+      /支付與服務/.test(s) &&
+      /wep?points|內地遊|內地團購|電訊繳費|生活繳費|生活服務|資金服務|搭車碼|滴滴出行|拼多多/i.test(s)
+    ) {
+      return getHkInstitutionByKey('wechat_pay_hk') ?? null;
+    }
+    if (
+      /我的餘額/.test(s) &&
+      /轉數快收款[賬帳]戶|餘額明細|身份認證/.test(s)
+    ) {
       return getHkInstitutionByKey('wechat_pay_hk') ?? null;
     }
     if (/零錢|錢包/.test(s)) {

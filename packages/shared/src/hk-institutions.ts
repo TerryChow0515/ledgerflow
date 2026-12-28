@@ -984,3 +984,109 @@ export function doesAccountMatchInstitutionKey(
 
   return false;
 }
+
+const FINGERPRINT_OTHER_WALLET_RE =
+  /alipay(?:\s*hk)?|支付寶|wechat\s*pay|微信支付|八達通|\boctopus\b|tap\s*(?:&|and)\s*go|拍住賞|\bboc\s*pay\b/i;
+
+/**
+ * 辨識香港 8 大常用銀行／電子錢包「無品牌字樣」主頁 UI 指紋（例如 PayMe、WeChat Pay HK、八達通、HSBC、中銀、恒生、ZA、Mox）。
+ * 僅於 OCR 截圖標題／全文未直接出現明確 App 品牌名稱時作為後備識別，避免誤認。
+ */
+export function detectHkAppHomeScreenFingerprint(
+  normalizedText: string,
+): HkInstitutionRule | null {
+  const s = normalizedText.trim();
+  if (!s) return null;
+
+  const hasOtherWallet = FINGERPRINT_OTHER_WALLET_RE.test(s);
+
+  // 1. PayMe
+  if (!hasOtherWallet) {
+    if (
+      /港幣錢包/.test(s) &&
+      /(?:策劃人生|消費賺回贈|至抵優惠|向商店付款|利是|快捷功能|總結餘)/.test(s)
+    ) {
+      return getHkInstitutionByKey('payme') ?? null;
+    }
+    let paymeHits = 0;
+    for (const re of [/策劃人生/, /消費賺回贈/, /向商店付款/, /至抵優惠/, /港幣錢包/]) {
+      if (re.test(s)) paymeHits += 1;
+    }
+    if (paymeHits >= 2) return getHkInstitutionByKey('payme') ?? null;
+  }
+
+  // 2. WeChat Pay HK
+  if (!/港幣錢包/.test(s) && !/a\.?\s*point|a\+\s*rewards/i.test(s)) {
+    if (/微信香港錢包|港幣零錢|零錢餘額/.test(s)) {
+      return getHkInstitutionByKey('wechat_pay_hk') ?? null;
+    }
+    if (/零錢|錢包/.test(s)) {
+      let wxHits = 0;
+      for (const re of [
+        /零錢|錢包餘額/,
+        /生活繳費/,
+        /跨境遊|跨境支付/,
+        /電子利是|利是/,
+        /收付款/,
+        /立減金/,
+      ]) {
+        if (re.test(s)) wxHits += 1;
+      }
+      if (wxHits >= 2) return getHkInstitutionByKey('wechat_pay_hk') ?? null;
+    }
+  }
+
+  // 3. 八達通 Octopus
+  if (/好賞嘟|八達通銀包|公共交通費用補貼|自動增值服務/.test(s)) {
+    return getHkInstitutionByKey('octopus') ?? null;
+  }
+  {
+    let octHits = 0;
+    for (const re of [
+      /交通(?:費用)?補貼/,
+      /自動增值/,
+      /拍卡|查閱餘額/,
+      /手機八達通|成人八達通|長者八達通|學生八達通/,
+    ]) {
+      if (re.test(s)) octHits += 1;
+    }
+    if (octHits >= 2) return getHkInstitutionByKey('octopus') ?? null;
+  }
+
+  // 4. ZA Bank
+  if (/za\s*coin|錢罌|活期寶|百萬勁抽|za\s*quest/i.test(s)) {
+    return getHkInstitutionByKey('za_bank') ?? null;
+  }
+  {
+    let zaHits = 0;
+    for (const re of [/錢罌/, /活期寶/, /百萬勁抽/, /加息券/]) {
+      if (re.test(s)) zaHits += 1;
+    }
+    if (zaHits >= 2) return getHkInstitutionByKey('za_bank') ?? null;
+  }
+
+  // 5. Mox Bank
+  if (
+    /flip\s*to\s*credit|mox\s*bonus|mox\s*invest/i.test(s) ||
+    (/(?:目標戶口|儲蓄目標)/.test(s) && /(?:每日派息|活期年利率)/.test(s))
+  ) {
+    return getHkInstitutionByKey('mox') ?? null;
+  }
+
+  // 6. HSBC HK
+  if (/獎賞錢|reward\s*cash|卓越理財|尚玉|綜合理財總值|分期萬應錢|萬應錢/i.test(s)) {
+    return getHkInstitutionByKey('hsbc') ?? null;
+  }
+
+  // 7. 中銀香港 BOCHK
+  if (/智盈理財|自在理財|中銀理財|中銀分期易|易達錢/.test(s)) {
+    return getHkInstitutionByKey('bochk') ?? null;
+  }
+
+  // 8. 恒生銀行 Hang Seng
+  if (/\+fun\s*dollars?|優進理財|優越理財|卡數一筆清|preferred\s*banking|prestige\s*banking/i.test(s)) {
+    return getHkInstitutionByKey('hang_seng') ?? null;
+  }
+
+  return null;
+}

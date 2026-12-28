@@ -1,5 +1,6 @@
 import {
   cleanBankMerchantPrefix,
+  detectHkAppHomeScreenFingerprint,
   getDaysInMonth,
   getHkDateParts,
   HK_INSTITUTIONS,
@@ -44,36 +45,19 @@ const TOTAL_KEYWORD_RE =
   /(?:實付|實際支付|應付金額|應付|總計|合計|總額|結帳金額|付款金額|消費金額|total\s*amount|grand\s*total|amount\s*paid|net\s*total|\btotal\b|\bpaid\b)/i;
 
 const IGNORE_AMOUNT_LINE_RE =
-  /(?:找贖|找零|change|現金\s*cash|tendered|可用餘額|帳戶餘額|錢包餘額|available\s*balance|credit\s*limit|信用額度|最低還款|minimum\s*payment|優惠券?|折扣券?|禮券|現金券|消費券|穩定幣券?|消費賺回贈|至抵優惠|即慳|兼賺|\brchkd\b|策劃人生|coupon|voucher|用戶專屬|立即領取|倍分|返現|立減|狂歡減|推廣|獎賞|中移動|昨日收益|今日收益|累計收益|a\.?\s*point|a\+\s*rewards|信用卡還款|繳費服務|北上消費|為你推薦|交通|折扣|discount|積分|points|單號|order\s*no|invoice\s*no|tel\b|電話)/i;
+  /(?:找贖|找零|change|現金\s*cash|tendered|可用餘額|帳戶餘額|錢包餘額|available\s*balance|credit\s*limit|信用額度|最低還款|minimum\s*payment|優惠券?|折扣券?|禮券|現金券|消費券|穩定幣券?|消費賺回贈|至抵優惠|即慳|兼賺|\brchkd\b|策劃人生|立減金|可領取補貼|領取補貼|尚未領取|未領取補貼|補貼金額|好賞嘟積分|獎賞錢|reward\s*cash|\+fun\s*dollars?|fun\s*dollars?|萬應錢|分期萬應錢|易達錢|中銀分期易|卡數一筆清|za\s*coin|百萬勁抽|加息券|推薦獎賞|開戶獎賞|現金套現|可借高達|coupon|voucher|用戶專屬|立即領取|倍分|返現|立減|狂歡減|推廣|獎賞|中移動|昨日收益|今日收益|累計收益|a\.?\s*point|a\+\s*rewards|信用卡還款|繳費服務|北上消費|為你推薦|交通|折扣|discount|積分|points|單號|order\s*no|invoice\s*no|tel\b|電話)/i;
 
 const WALLET_BALANCE_SCREEN_RE =
-  /(?:總餘額|總結餘|alipay\s*hk\s*餘額|錢包餘額|港幣錢包|可用餘額|戶口結餘|帳戶結餘|賬戶結餘|total\s*balance|available\s*balance)/i;
+  /(?:總餘額|總結餘|總存款|綜合理財總值|零錢|alipay\s*hk\s*餘額|錢包餘額|港幣錢包|可用餘額|戶口結餘|帳戶結餘|賬戶結餘|total\s*balance|available\s*balance)/i;
 
 const PROMO_BANNER_NEAR_RE =
-  /(?:優惠券|折扣券|禮券|現金券|消費券|穩定幣券?|消費賺回贈|至抵優惠|即慳|兼賺|\brchkd\b|策劃人生|coupon|voucher|中移動|用戶專屬|立即領取|為你推薦|倍分|a\+\s*rewards|1\/1|交通)/i;
-
-const OTHER_WALLET_BRAND_RE =
-  /alipay(?:\s*hk)?|支付寶|wechat\s*pay|微信支付|八達通|\boctopus\b|tap\s*(?:&|and)\s*go|拍住賞|\bboc\s*pay\b/i;
+  /(?:優惠券|折扣券|禮券|現金券|消費券|穩定幣券?|消費賺回贈|至抵優惠|即慳|兼賺|\brchkd\b|策劃人生|立減金|可領取補貼|領取補貼|尚未領取|未領取補貼|補貼金額|好賞嘟積分|獎賞錢|reward\s*cash|\+fun\s*dollars?|fun\s*dollars?|萬應錢|分期萬應錢|易達錢|中銀分期易|卡數一筆清|za\s*coin|百萬勁抽|加息券|推薦獎賞|開戶獎賞|現金套現|可借高達|coupon|voucher|中移動|用戶專屬|立即領取|為你推薦|倍分|a\+\s*rewards|1\/1|交通)/i;
 
 /**
- * 辨識 PayMe iOS 首頁截圖特徵（PayMe 主畫面本身不顯示「PayMe」字樣）。
+ * 辨識 PayMe iOS 首頁截圖特徵（保留舊匯出以兼容現有呼叫方，底層統一委派至 @ledgerflow/shared）。
  */
 export function detectPayMeHomeScreenFingerprint(normalizedText: string): boolean {
-  const s = normalizedText.trim();
-  if (!s || OTHER_WALLET_BRAND_RE.test(s)) return false;
-
-  if (
-    /港幣錢包/.test(s) &&
-    /(?:策劃人生|消費賺回贈|至抵優惠|向商店付款|利是|快捷功能|總結餘)/.test(s)
-  ) {
-    return true;
-  }
-
-  let hits = 0;
-  for (const re of [/策劃人生/, /消費賺回贈/, /向商店付款/, /至抵優惠/, /港幣錢包/]) {
-    if (re.test(s)) hits += 1;
-  }
-  return hits >= 2;
+  return detectHkAppHomeScreenFingerprint(normalizedText)?.key === 'payme';
 }
 
 /**
@@ -399,7 +383,8 @@ export function parseHkReceiptOrScreenshotOcrText(
   const accountHint =
     HK_WALLET_ACCOUNT_HINTS.find((h) => h.re.test(joinedTop))?.label ??
     HK_WALLET_ACCOUNT_HINTS.find((h) => h.re.test(normalizedRawText))?.label ??
-    (detectPayMeHomeScreenFingerprint(normalizedRawText) ? 'PayMe' : null);
+    detectHkAppHomeScreenFingerprint(normalizedRawText)?.label ??
+    null;
 
   // 1) 嘗試單行月結單／列表解析 + 多行手機銀行卡片式截圖解析，取辨識筆數較多者
   const statementParsedRows = parseHkBankStatementLines(lines, {
@@ -549,6 +534,10 @@ export function parseHkReceiptOrScreenshotOcrText(
 
   const isCompactPromoAmountNearBanner = (idx: number, rawLine: string): boolean => {
     const trimmed = rawLine.trim();
+    if (WALLET_BALANCE_SCREEN_RE.test(trimmed)) return false;
+    // 緊接於「可用餘額／總餘額／銀包餘額」標題之後的金額絕不視為優惠券金額（防止鄰近「可領取補貼」誤濾 HK$186.20）
+    const prev = lines[idx - 1];
+    if (prev && WALLET_BALANCE_SCREEN_RE.test(prev)) return false;
     if (
       !/^[+-]?\s*(?:HKD|HK\$|\$)\s*\d{1,4}(?:\.\d{1,2})?(?:[優惠券折扣禮].*)?$/i.test(trimmed) &&
       !/^HKD\s*\d{1,4}$/i.test(trimmed)
@@ -556,6 +545,7 @@ export function parseHkReceiptOrScreenshotOcrText(
       return false;
     }
     for (let offset = -3; offset <= 3; offset += 1) {
+      if (offset === 0) continue;
       const neighbor = lines[idx + offset];
       if (neighbor && PROMO_BANNER_NEAR_RE.test(neighbor)) return true;
     }

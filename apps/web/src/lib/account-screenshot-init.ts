@@ -1,4 +1,5 @@
 import {
+  detectHkAppHomeScreenFingerprint,
   doesAccountMatchInstitutionKey,
   getHkInstitutionByKey,
   HK_INSTITUTIONS,
@@ -9,7 +10,6 @@ import {
 import { api } from './api';
 import {
   collapseCjkOcrSpaces,
-  detectPayMeHomeScreenFingerprint,
   extractImageTextLocally,
 } from './local-ocr';
 import { redactPiiText } from './pii-redact';
@@ -129,18 +129,18 @@ const CARD_LIMIT_LABEL_RE =
   /(?:總?信用額度?|信貸限額|信用限額|核准信用額|credit\s*limit|total\s*limit|card\s*limit)/i;
 
 const ASSET_BALANCE_LABEL_RE =
-  /(?:可用餘額|戶口結餘|帳戶結餘|賬戶結餘|總結餘|存款結餘|錢包餘額|餘額|結餘|總資產|總市值|市值|現值|available\s*balance|account\s*balance|ledger\s*balance|total\s*balance|total\s*assets|\bbalance\b)/i;
+  /(?:可用餘額|戶口結餘|帳戶結餘|賬戶結餘|總結餘|總存款|綜合理財總值|存款結餘|錢包餘額|零錢|餘額|結餘|總資產|總市值|市值|現值|available\s*balance|account\s*balance|ledger\s*balance|total\s*balance|total\s*assets|\bbalance\b)/i;
 
 const IGNORE_TRAP_LINE_RE =
-  /(?:最低還款|minimum\s*payment|min\.?\s*pay|回贈|獎賞錢|reward\s*cash|cashback|points|積分|a\.?\s*point|截數日|到期日|還款日|statement\s*date|due\s*date|年利率|實際年利率|%?\s*p\.a\.|\bapr\b|電話|tel\b|熱線|hotline|優惠券|折扣券|禮券|現金券|消費券|穩定幣券?|消費賺回贈|至抵優惠|即慳|兼賺|\brchkd\b|策劃人生|coupon|voucher|用戶專屬|立即領取|立即登記|立即申請|立即參加|倍分|印花|返現|立減|狂歡減|推廣|獎賞|扭蛋|抽獎|昨日收益|今日收益|累計收益|七日年化|萬份收益|年度[賬帳]單|拎福利|查年度|信用卡還款|申請信用卡|繳費服務|購買禮券|兌換禮券|領取禮券|北上消費|本港生活|為你推薦|收\s*\/\s*付款|a\+\s*rewards|搶利是|派利是|電子利是|推薦朋友|推薦親友|推薦碼|迎新|萬應錢|私人貸款|稅務貸款|分期貸款|za\s*loan|貸款高達|貸款額|自動增值|轉數快增值|交通(?:費用)?補貼|好賞嘟|開立定期賞|現金回贈高達|高達\s*(?:HK\$|HKD|\$))/i;
+  /(?:最低還款|minimum\s*payment|min\.?\s*pay|回贈|獎賞錢|reward\s*cash|cashback|points|積分|a\.?\s*point|截數日|到期日|還款日|statement\s*date|due\s*date|年利率|實際年利率|%?\s*p\.a\.|\bapr\b|電話|tel\b|熱線|hotline|優惠券|折扣券|禮券|現金券|消費券|穩定幣券?|消費賺回贈|至抵優惠|即慳|兼賺|\brchkd\b|策劃人生|立減金|可領取補貼|領取補貼|尚未領取|未領取補貼|補貼金額|好賞嘟積分|\+fun\s*dollars?|fun\s*dollars?|分期萬應錢|易達錢|中銀分期易|卡數一筆清|za\s*coin|百萬勁抽|加息券|推薦獎賞|開戶獎賞|現金套現|可借高達|coupon|voucher|用戶專屬|立即領取|立即登記|立即申請|立即參加|倍分|印花|返現|立減|狂歡減|推廣|獎賞|扭蛋|抽獎|昨日收益|今日收益|累計收益|七日年化|萬份收益|年度[賬帳]單|拎福利|查年度|信用卡還款|申請信用卡|繳費服務|購買禮券|兌換禮券|領取禮券|北上消費|本港生活|為你推薦|收\s*\/\s*付款|a\+\s*rewards|搶利是|派利是|電子利是|推薦朋友|推薦親友|推薦碼|迎新|萬應錢|私人貸款|稅務貸款|分期貸款|za\s*loan|貸款高達|貸款額|自動增值|轉數快增值|交通(?:費用)?補貼|好賞嘟|開立定期賞|現金回贈高達|高達\s*(?:HK\$|HKD|\$))/i;
 
 // 錢包／銀行首頁常見捷徑按鈕、分頁標籤與促銷橫額（絕不可觸發建立新帳戶或誤判為信用卡）
 const UI_SHORTCUT_OR_PROMO_LINE_RE =
-  /(?:信用卡\s*還款|申請信用卡|銀聯.*學費|學費.*倍|繳費服務|旅行\+|查看全部|北上消費|本港生活|為你推薦|收\s*\/\s*付款|收付款|過數|掃描|掃描付款|跨境匯款|內地消費|轉[賬帳]至銀行|我的|入錢|購買禮券|兌換禮券|領取禮券|查年度[賬帳]單|拎福利|a\+\s*rewards|a\.?\s*point|優惠券|折扣券|禮券|現金券|消費券|穩定幣券?|消費賺回贈|至抵優惠|即慳|兼賺|\brchkd\b|策劃人生|coupon|voucher|用戶專屬|立即領取|立即登記|立即申請|立即參加|倍分|印花|返現|立減|狂歡減|推廣|獎賞|扭蛋|抽獎|昨日收益|今日收益|累計收益|搶利是|派利是|電子利是|推薦朋友|推薦親友|推薦碼|迎新|萬應錢|私人貸款|稅務貸款|分期貸款|za\s*loan|貸款高達|貸款額|自動增值|轉數快增值|交通(?:費用)?補貼|好賞嘟|開立定期賞|現金回贈高達|實際年利率|高達\s*(?:HK\$|HKD|\$))/i;
+  /(?:信用卡\s*還款|申請信用卡|銀聯.*學費|學費.*倍|繳費服務|旅行\+|查看全部|北上消費|本港生活|為你推薦|收\s*\/\s*付款|收付款|過數|掃描|掃描付款|跨境匯款|內地消費|轉[賬帳]至銀行|我的|入錢|購買禮券|兌換禮券|領取禮券|查年度[賬帳]單|拎福利|a\+\s*rewards|a\.?\s*point|優惠券|折扣券|禮券|現金券|消費券|穩定幣券?|消費賺回贈|至抵優惠|即慳|兼賺|\brchkd\b|策劃人生|立減金|可領取補貼|領取補貼|尚未領取|未領取補貼|補貼金額|好賞嘟積分|\+fun\s*dollars?|fun\s*dollars?|分期萬應錢|易達錢|中銀分期易|卡數一筆清|za\s*coin|百萬勁抽|加息券|推薦獎賞|開戶獎賞|現金套現|可借高達|coupon|voucher|用戶專屬|立即領取|立即登記|立即申請|立即參加|倍分|印花|返現|立減|狂歡減|推廣|獎賞|扭蛋|抽獎|昨日收益|今日收益|累計收益|搶利是|派利是|電子利是|推薦朋友|推薦親友|推薦碼|迎新|萬應錢|私人貸款|稅務貸款|分期貸款|za\s*loan|貸款高達|貸款額|自動增值|轉數快增值|交通(?:費用)?補貼|好賞嘟|開立定期賞|現金回贈高達|實際年利率|高達\s*(?:HK\$|HKD|\$))/i;
 
 // 促銷標籤鄰近關鍵字：若前後 3 行出現這些詞，獨立的 HKD10／-$25 多屬優惠券或角標
 const PROMO_ADJACENT_RE =
-  /(?:優惠券|折扣券|禮券|現金券|消費券|穩定幣券?|消費賺回贈|至抵優惠|即慳|兼賺|\brchkd\b|策劃人生|coupon|voucher|用戶專屬|立即領取|倍分|返現|立減|狂歡減|獎賞|中移動|交通|a\+\s*rewards|搶利是|派利是|電子利是|推薦朋友|推薦親友|推薦碼|迎新|貸款|自動增值|扭蛋|抽獎|1\/1|為你推薦|查看全部|淘寶|apple\s*pay|北上消費|信用卡\s*還款)/i;
+  /(?:優惠券|折扣券|禮券|現金券|消費券|穩定幣券?|消費賺回贈|至抵優惠|即慳|兼賺|\brchkd\b|策劃人生|立減金|可領取補貼|領取補貼|尚未領取|未領取補貼|補貼金額|好賞嘟積分|\+fun\s*dollars?|fun\s*dollars?|分期萬應錢|易達錢|中銀分期易|卡數一筆清|za\s*coin|百萬勁抽|加息券|推薦獎賞|開戶獎賞|現金套現|可借高達|coupon|voucher|用戶專屬|立即領取|倍分|返現|立減|狂歡減|獎賞|中移動|交通|a\+\s*rewards|搶利是|派利是|電子利是|推薦朋友|推薦親友|推薦碼|迎新|貸款|自動增值|扭蛋|抽獎|1\/1|為你推薦|查看全部|淘寶|apple\s*pay|北上消費|信用卡\s*還款)/i;
 
 // 首頁浮動按鈕／圖示 OCR 雜訊（掃描「總餘額 HKD」下一行金額時可略過）
 const BALANCE_GAP_NOISE_RE =
@@ -771,6 +771,12 @@ export function parseAccountBalancesFromOcrText(
       break;
     }
   }
+  const fingerprintRule = !topBankShortBrand
+    ? detectHkAppHomeScreenFingerprint(redactedLines.join('\n'))
+    : null;
+  if (!topBankShortBrand && fingerprintRule?.shortBrand) {
+    topBankShortBrand = fingerprintRule.shortBrand;
+  }
 
   // 拆分多帳戶區塊
   const blocks: RawAccountBlock[] = [];
@@ -861,17 +867,25 @@ export function parseAccountBalancesFromOcrText(
   }
   if (current) blocks.push(current);
 
-  // PayMe iOS 首頁主畫面不顯示「PayMe」字樣，若無任何區塊識別出品牌且符合 PayMe UI 指紋，自動歸屬 PayMe
-  const hasAnyRule = blocks.some((b) => Boolean(b.rule));
-  if (!hasAnyRule && detectPayMeHomeScreenFingerprint(redactedLines.join('\n'))) {
-    const paymeRule = HK_WALLET_AND_ASSET_RULES.find((r) => r.key === 'payme') ?? null;
-    if (paymeRule) {
-      const targetBlock =
-        blocks.find((b) => blockHasMonetaryOrFieldSignal(b.lines)) ?? blocks[0];
-      if (targetBlock) {
-        targetBlock.rule = paymeRule;
-        targetBlock.isCardHint = false;
-      }
+  // 香港 8 大銀行／電子錢包無品牌字樣主頁指紋後備識別（PayMe、WeChat Pay HK、八達通、HSBC、中銀、恒生、ZA、Mox）
+  const hasRealRule = blocks.some((b) => Boolean(b.rule?.key));
+  const resolvedFingerprint =
+    !hasRealRule ? (fingerprintRule ?? detectHkAppHomeScreenFingerprint(redactedLines.join('\n'))) : null;
+  if (resolvedFingerprint) {
+    const matchedBrandRule: BrandRule = {
+      key: resolvedFingerprint.key,
+      re: resolvedFingerprint.matchPattern,
+      label: resolvedFingerprint.label,
+      kind: resolvedFingerprint.defaultKind,
+      subType: resolvedFingerprint.defaultSubType,
+      icon: resolvedFingerprint.icon,
+      shortBrand: resolvedFingerprint.shortBrand,
+    };
+    const targetBlock =
+      blocks.find((b) => blockHasMonetaryOrFieldSignal(b.lines)) ?? blocks[0];
+    if (targetBlock) {
+      targetBlock.rule = matchedBrandRule;
+      targetBlock.isCardHint = false;
     }
   }
 

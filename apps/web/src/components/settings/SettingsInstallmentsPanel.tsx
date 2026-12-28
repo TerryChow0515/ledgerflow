@@ -291,7 +291,7 @@ export function SettingsInstallmentsPanel({
                     </div>
                     <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/[0.08] dark:bg-white/[0.12]">
                       <div
-                        className={`h-full rounded-full transition-all duration-300 ${
+                        className={`h-full rounded-full transition-colors duration-300 ${
                           prog.isCompleted
                             ? 'bg-[#34C759] dark:bg-[#30D158]'
                             : 'bg-[#5856D6] dark:bg-[#A5A4FF]'

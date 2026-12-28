@@ -148,6 +148,7 @@
 @layer base {
   html,
   body {
+    overflow-x: clip;
     background-color: var(--ios-bg);
     color: var(--ios-label);
     font-family:
@@ -157,6 +158,11 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     overscroll-behavior-y: none;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--lf-accent);
+    outline-offset: 2px;
   }
 
   button,

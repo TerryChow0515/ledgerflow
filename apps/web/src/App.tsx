@@ -1258,7 +1258,7 @@ export function App() {
       >
         {pullDistance > 12 && (
           <div
-            className="mb-2 flex items-center justify-center overflow-hidden transition-all"
+            className="mb-2 flex items-center justify-center overflow-hidden transition-opacity"
             style={{ height: `${Math.min(44, pullDistance * 0.65)}px` }}
           >
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/90 px-3 py-1 text-[11px] font-semibold text-[#6E6E73] shadow-xs dark:bg-[#2C2C2E] dark:text-[#AEAEB2]">

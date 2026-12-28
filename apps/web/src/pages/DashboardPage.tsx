@@ -464,7 +464,7 @@ export function DashboardPage({
           </div>
           <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-[#767680]/15 dark:bg-[#767680]/30">
             <div
-              className={`h-full rounded-full transition-all duration-300 ${pacingStyle.barColor}`}
+              className={`h-full rounded-full transition-colors duration-300 ${pacingStyle.barColor}`}
               style={{ width: hideAmounts ? '0%' : `${spendPercent}%` }}
             />
             <div
@@ -568,7 +568,7 @@ export function DashboardPage({
                   }
                 >
                   <span
-                    className={`h-2.5 w-2.5 rounded-full transition-all ${
+                    className={`h-2.5 w-2.5 rounded-full transition-[background-color,transform] ${
                       day.status === 'logged'
                         ? 'bg-[#34C759] shadow-[0_0_6px_rgba(52,199,89,0.5)] dark:bg-[#30D158]'
                         : day.status === 'no_spend'
@@ -950,7 +950,7 @@ export function DashboardPage({
             </div>
             <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#767680]/15 dark:bg-[#767680]/30">
               <div
-                className={`h-full rounded-full transition-all duration-300 ${
+                className={`h-full rounded-full transition-colors duration-300 ${
                   overBudgetCount > 0
                     ? 'bg-[#FF3B30] dark:bg-[#FF453A]'
                     : spendPercent > 85
@@ -1005,7 +1005,7 @@ export function DashboardPage({
             </div>
             <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#767680]/15 dark:bg-[#767680]/30">
               <div
-                className="h-full rounded-full bg-[#34C759] transition-all duration-300 dark:bg-[#30D158]"
+                className="h-full rounded-full bg-[#34C759] transition-colors duration-300 dark:bg-[#30D158]"
                 style={{
                   width: hideAmounts ? '0%' : `${Math.min(100, Math.max(0, fundsOverallPct ?? 0))}%`,
                 }}
@@ -1221,7 +1221,7 @@ export function DashboardPage({
                           </div>
                           <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#767680]/15 dark:bg-[#767680]/30">
                             <div
-                              className={`h-full rounded-full transition-all duration-300 ${
+                              className={`h-full rounded-full transition-colors duration-300 ${
                                 isOver
                                   ? 'bg-[#FF3B30] dark:bg-[#FF453A]'
                                   : ratio > 0.85

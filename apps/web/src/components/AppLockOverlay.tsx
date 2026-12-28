@@ -135,7 +135,7 @@ export function AppLockOverlay({ config, onUnlocked }: AppLockOverlayProps) {
           {[0, 1, 2, 3, 4, 5].map((idx) => (
             <span
               key={idx}
-              className={`h-3.5 w-3.5 rounded-full transition-all ${
+              className={`h-3.5 w-3.5 rounded-full transition-[background-color,transform] ${
                 idx < pin.length
                   ? 'scale-110 lf-accent-bg'
                   : idx < 4

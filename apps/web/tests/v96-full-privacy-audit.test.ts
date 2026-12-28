@@ -214,4 +214,26 @@ describe('v9.6 full privacy mask sweep & duplicate alert date fix', () => {
       expect(read(rel), `${rel} should support optional receipt blur`).toContain('blur-md');
     }
   });
+
+  it('enforces Hallmark floor polish (:focus-visible, overflow-x: clip, zero transition-all)', () => {
+    const css = fs.readFileSync(path.join(SRC_ROOT, 'index.css'), 'utf8');
+    expect(css).toContain(':focus-visible');
+    expect(css).toContain('overflow-x: clip');
+
+    const hits: string[] = [];
+    const scanDir = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) scanDir(full);
+        else if (/\.(?:ts|tsx|css)$/.test(entry.name)) {
+          const text = fs.readFileSync(full, 'utf8');
+          if (/transition-all|transition:\s*all/.test(text)) {
+            hits.push(path.relative(SRC_ROOT, full).replace(/\\/g, '/'));
+          }
+        }
+      }
+    };
+    scanDir(SRC_ROOT);
+    expect(hits).toEqual([]);
+  });
 });

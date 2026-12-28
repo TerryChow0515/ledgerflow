@@ -414,7 +414,7 @@ export function SettingsCardRewardsPanel({
                           {sum.capProgressPercent !== null && (
                             <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E5E5EA] dark:bg-[#3A3A3C]">
                               <div
-                                className={`h-full rounded-full transition-all ${
+                                className={`h-full rounded-full transition-colors ${
                                   sum.isCapReached
                                     ? 'bg-[#FF3B30] dark:bg-[#FF453A]'
                                     : sum.capProgressPercent >= 80

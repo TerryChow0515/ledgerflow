@@ -187,7 +187,7 @@ export function SinkingFundsSection({
                 {/* Progress bar */}
                 <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[#767680]/15 dark:bg-[#767680]/30">
                   <div
-                    className="h-full rounded-full transition-all duration-300"
+                    className="h-full rounded-full transition-colors duration-300"
                     style={{
                       width: hideAmounts ? '0%' : `${pctWidth}%`,
                       backgroundColor: fund.color,

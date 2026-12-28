@@ -114,7 +114,7 @@ export function SavingsRateTrendCard({
                 <div
                   style={{ height: `${barPct}%` }}
                   title={`${pt.shortLabel}：淨儲蓄 ${displayHkd(pt.netSavingsCents, hideAmounts)}`}
-                  className={`w-full rounded-lg transition-all ${
+                  className={`w-full rounded-lg transition-colors ${
                     rate === null
                       ? 'bg-[#C7C7CC]/50 dark:bg-[#48484A]/60'
                       : isPositive

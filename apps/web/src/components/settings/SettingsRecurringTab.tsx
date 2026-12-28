@@ -269,7 +269,7 @@ export function SettingsRecurringTab({
           <div className="mt-3">
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#767680]/15 dark:bg-[#767680]/30">
               <div
-                className="h-full rounded-full bg-[#34C759] transition-all duration-300 dark:bg-[#30D158]"
+                className="h-full rounded-full bg-[#34C759] transition-colors duration-300 dark:bg-[#30D158]"
                 style={{ width: hideAmounts ? '0%' : `${radar.paidProgressPct}%` }}
               />
             </div>

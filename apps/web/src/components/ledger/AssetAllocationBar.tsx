@@ -113,7 +113,7 @@ export function AssetAllocationBar({
           slices.map((s) => (
             <div
               key={s.key}
-              className={`${s.colorClass} h-full transition-all duration-300`}
+              className={`${s.colorClass} h-full transition-colors duration-300`}
               style={{ width: `${s.pct}%` }}
               title={`${s.label} ${s.pct}% (${displayHkd(s.amountCents, false)})`}
             />

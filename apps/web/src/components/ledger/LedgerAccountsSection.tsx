@@ -315,7 +315,7 @@ export function LedgerAccountsSection({
           return (
             <div
               key={acc.id}
-              className={`py-2.5 first:pt-0 last:pb-0 transition-all ${
+              className={`py-2.5 first:pt-0 last:pb-0 transition-colors ${
                 isDraggingThis
                   ? 'rounded-xl bg-[#007AFF]/8 px-2 ring-2 ring-[#007AFF]/40 dark:bg-[#0A84FF]/14 dark:ring-[#0A84FF]/50'
                   : ''

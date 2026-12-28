@@ -258,7 +258,7 @@ export function CardSpendGoalsCard({ hideAmounts, refreshNonce = 0 }: CardSpendG
 
               <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#767680]/15 dark:bg-[#767680]/30">
                 <div
-                  className={`h-full rounded-full transition-all duration-300 ${
+                  className={`h-full rounded-full transition-colors duration-300 ${
                     item.isCompleted
                       ? 'bg-[#34C759] dark:bg-[#30D158]'
                       : item.isExpired

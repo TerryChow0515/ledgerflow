@@ -116,7 +116,7 @@ export function TagStatsSection({
 
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#767680]/15 dark:bg-[#767680]/30">
                     <div
-                      className="h-full rounded-full bg-[#5856D6] transition-all dark:bg-[#5E5CE6]"
+                      className="h-full rounded-full bg-[#5856D6] transition-colors dark:bg-[#5E5CE6]"
                       style={{ width: `${barPct}%` }}
                     />
                   </div>

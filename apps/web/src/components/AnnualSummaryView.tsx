@@ -744,7 +744,7 @@ export function AnnualSummaryView({
                     <div className="flex items-center gap-2">
                       <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#767680]/15 dark:bg-[#767680]/30">
                         <div
-                          className="h-full rounded-full transition-all"
+                          className="h-full rounded-full transition-colors"
                           style={{ width: `${barWidth}%`, backgroundColor: color }}
                         />
                       </div>

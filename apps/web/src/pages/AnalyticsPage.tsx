@@ -640,7 +640,7 @@ export function AnalyticsPage({
                         strokeDasharray={seg.dashArray}
                         strokeDashoffset={seg.dashOffset}
                         opacity={dimmed ? 0.25 : 1}
-                        className="cursor-pointer transition-all duration-200"
+                        className="cursor-pointer transition-opacity duration-200"
                         onClick={() => {
                           const nextId =
                             selectedCategoryId === seg.slice.expenseAccountId
@@ -749,7 +749,7 @@ export function AnalyticsPage({
                         <div className="mt-1.5 flex items-center gap-2 pl-4">
                           <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#767680]/15 dark:bg-[#767680]/30">
                             <div
-                              className="h-full rounded-full transition-all"
+                              className="h-full rounded-full transition-colors"
                               style={{
                                 width: `${budgetPct}%`,
                                 backgroundColor: overBudget ? '#FF3B30' : color,
@@ -853,7 +853,7 @@ export function AnalyticsPage({
                   <div className="flex h-28 w-full items-end justify-center gap-1">
                     {trendMode === 'compare' && (
                       <div
-                        className="w-2.5 rounded-t-md bg-[#34C759] transition-all dark:bg-[#30D158]"
+                        className="w-2.5 rounded-t-md bg-[#34C759] transition-colors dark:bg-[#30D158]"
                         style={{ height: `${incPct}%` }}
                         title={`收入 ${displayHkd(pt.incomeCents, hideAmounts)}`}
                       />
@@ -861,7 +861,7 @@ export function AnalyticsPage({
                     <div
                       className={`${
                         trendMode === 'compare' ? 'w-2.5' : 'w-6'
-                      } rounded-t-md transition-all ${
+                      } rounded-t-md transition-colors ${
                         isCurrent
                           ? 'bg-[#007AFF] dark:bg-[#0A84FF]'
                           : 'bg-[#C7C7CC] dark:bg-[#48484A]'

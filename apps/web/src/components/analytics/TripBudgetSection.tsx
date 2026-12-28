@@ -326,7 +326,7 @@ export function TripBudgetSection({
                 <div className="h-2 overflow-hidden rounded-full bg-black/[0.08] dark:bg-white/[0.12]">
                   <div
                     style={{ width: `${barWidth}%` }}
-                    className={`h-full rounded-full transition-all ${
+                    className={`h-full rounded-full transition-colors ${
                       p.isOverBudget
                         ? 'bg-[#FF3B30] dark:bg-[#FF453A]'
                         : p.progressPct >= 80

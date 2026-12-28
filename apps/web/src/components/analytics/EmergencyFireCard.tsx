@@ -134,7 +134,7 @@ export function EmergencyFireCard({ hideAmounts, refreshNonce = 0 }: EmergencyFi
 
           <div className="h-2 w-full overflow-hidden rounded-full bg-[#F2F2F7] dark:bg-[#2C2C2E]">
             <div
-              className={`h-full rounded-full transition-all ${levelMeta.bar}`}
+              className={`h-full rounded-full transition-colors ${levelMeta.bar}`}
               style={{ width: hideAmounts ? '0%' : `${emergencyBarPct}%` }}
             />
           </div>
@@ -163,7 +163,7 @@ export function EmergencyFireCard({ hideAmounts, refreshNonce = 0 }: EmergencyFi
 
           <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#F2F2F7] dark:bg-[#2C2C2E]">
             <div
-              className="h-full rounded-full bg-[#5856D6] transition-all dark:bg-[#5E5CE6]"
+              className="h-full rounded-full bg-[#5856D6] transition-colors dark:bg-[#5E5CE6]"
               style={{
                 width: hideAmounts
                   ? '0%'

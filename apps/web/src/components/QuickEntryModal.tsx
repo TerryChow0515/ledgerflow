@@ -428,23 +428,43 @@ export function QuickEntryModal({
     clearToast();
     setOcrDraft(null);
     setPreserveCurrentBalance(false);
-    setExpr('');
-    setMerchantName('');
-    setNote('');
-    setShowNoteInput(false);
-    setIncludeInBudget(true);
-    setDatePreset('today');
-    setCustomDateTimeLocal(toHkDateTimeLocalValue(new Date().toISOString()));
-    setCurrency('HKD');
-    setFxRateText('1');
     setSplitMode(false);
     setSplitRows([]);
-    setTags([]);
     setAaOpen(false);
     setAaDraftRows([]);
-    setAccountId('');
-    setCounterAccountId('');
-    setExpenseAccountId('');
+
+    const savedId = readSavedLastAccountId();
+    const firstLiquidAsset =
+      assetAccounts.find((a) => !isNonLiquidAssetSubType(a.subType))?.id ?? '';
+    const firstAsset = firstLiquidAsset || assetAccounts[0]?.id || '';
+    const firstLiability = liabilityAccounts[0]?.id ?? '';
+    if (nextKind === 'income') {
+      const keepAsset = Boolean(accountId && assetAccounts.some((a) => a.id === accountId));
+      const nextAsset = keepAsset
+        ? accountId
+        : savedId && assetAccounts.some((a) => a.id === savedId)
+          ? savedId
+          : firstAsset;
+      setAccountId(nextAsset);
+      setCounterAccountId('');
+      setRevenueAccountId((prev) =>
+        prev && revenueAccounts.some((r) => r.id === prev)
+          ? prev
+          : (revenueAccounts[0]?.id ?? ''),
+      );
+    } else if (nextKind === 'transfer') {
+      const keepPay = Boolean(accountId && paymentAccounts.some((a) => a.id === accountId));
+      const nextFrom = keepPay ? accountId : firstAsset || firstLiability;
+      setAccountId(nextFrom);
+      const nextTo =
+        paymentAccounts.find((a) => a.id !== nextFrom && a.kind === 'liability')?.id ??
+        paymentAccounts.find((a) => a.id !== nextFrom)?.id ??
+        '';
+      setCounterAccountId(nextTo);
+    } else if (!accountId || !paymentAccounts.some((a) => a.id === accountId)) {
+      setAccountId(firstAsset || firstLiability);
+      setCounterAccountId('');
+    }
   }
 
   // (b) 當帳戶／分類資料載入或切換帳本後，嚴格校驗所選 ID 是否存在於當前帳本有效清單，避免 HTML <select> 視覺顯示首項但提交失效舊 ID
@@ -497,8 +517,15 @@ export function QuickEntryModal({
     } else {
       const defaultIncomeAcc = hasSavedInAsset ? savedId! : firstAsset;
       if (defaultIncomeAcc) setAccountId((prev) => (isValidAsset(prev) ? prev : defaultIncomeAcc));
+      if (revenueAccounts.length > 0) {
+        setRevenueAccountId((prev) =>
+          prev && revenueAccounts.some((r) => r.id === prev)
+            ? prev
+            : (revenueAccounts[0]?.id ?? ''),
+        );
+      }
     }
-  }, [open, txKind, accountId, assetAccounts, liabilityAccounts, expenseAccounts]);
+  }, [open, txKind, accountId, assetAccounts, liabilityAccounts, expenseAccounts, revenueAccounts]);
 
   // 切換至外幣時才惰性拉取最新參考匯率（避免平時多打請求）
   async function handleCurrencyChange(nextCode: string) {
@@ -651,7 +678,8 @@ export function QuickEntryModal({
     if (tpl.amountCents && tpl.amountCents > 0) {
       setExpr(centsToInputStr(tpl.amountCents));
     }
-    if (tpl.accountId && paymentAccounts.some((a) => a.id === tpl.accountId)) {
+    const allowedTplAccounts = tpl.txKind === 'income' ? assetAccounts : paymentAccounts;
+    if (tpl.accountId && allowedTplAccounts.some((a) => a.id === tpl.accountId)) {
       manualAccountOverrideRef.current = true;
       setAccountId(tpl.accountId);
     }
@@ -1427,6 +1455,11 @@ export function QuickEntryModal({
   async function submitEntry(keepOpen: boolean, bypassGuard = false) {
     setError(null);
 
+    const effectiveAssetAccounts =
+      assetAccounts.length > 0
+        ? assetAccounts
+        : (vaultSnapshot?.accounts.filter((a) => a.kind === 'asset' && a.isActive) ?? []);
+
     const prepared = prepareQuickEntrySubmission({
       txKind,
       expr,
@@ -1452,6 +1485,7 @@ export function QuickEntryModal({
       aaDraftRows,
       visibleExpenseAccounts,
       revenueAccounts,
+      assetAccounts: effectiveAssetAccounts,
       hideAmounts,
       bypassGuard,
       clientDedupeKey: `qm_${nextUuid()}`,

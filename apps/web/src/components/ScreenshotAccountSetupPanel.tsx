@@ -8,6 +8,7 @@ import {
   Loader2,
   Plus,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Upload,
   X,
@@ -17,8 +18,19 @@ import {
   parseHkdStringToCents,
   type AccountDto,
 } from '@ledgerflow/shared';
+import {
+  parseRedactedAccountScreenshotsWithByokAi,
+  readByokAiSettingsSync,
+} from '../lib/byok-ai';
 import { displayHkd, maskAmountsInText, usePrivacyMode } from '../lib/privacy';
 import { formatPiiTagLabel, splitRedactedTextSegments } from '../lib/pii-redact';
+import {
+  deleteCustomScreenshotRule,
+  listCustomScreenshotRules,
+  saveApprovedScreenshotRule,
+  type CustomScreenshotRule,
+  type SuggestedScreenshotRuleInput,
+} from '../lib/screenshot-rules';
 import {
   applyScreenshotAccountSetupBatch,
   mergeAccountScreenshotDrafts,
@@ -78,9 +90,16 @@ export function ScreenshotAccountSetupPanel({
   const [redactedTexts, setRedactedTexts] = useState<RedactedScreenshotText[]>([]);
   const [totalRedactions, setTotalRedactions] = useState(0);
   const [showRedacted, setShowRedacted] = useState(false);
+  const [aiAssisting, setAiAssisting] = useState(false);
+  const [suggestedRules, setSuggestedRules] = useState<SuggestedScreenshotRuleInput[]>([]);
+  const [customRules, setCustomRules] = useState<CustomScreenshotRule[]>(() =>
+    listCustomScreenshotRules(),
+  );
+  const [showCustomRules, setShowCustomRules] = useState(false);
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const hasByokAiKey = Boolean(readByokAiSettingsSync());
 
   const activeAccounts = useMemo(
     () => accounts.filter((a) => a.isActive && (a.kind === 'asset' || a.kind === 'liability')),
@@ -262,8 +281,51 @@ export function ScreenshotAccountSetupPanel({
     setRedactedTexts([]);
     setTotalRedactions(0);
     setShowRedacted(false);
+    setSuggestedRules([]);
     setError(null);
     setSuccessMsg(null);
+  }
+
+  async function handleRunAiRedactedFallback() {
+    if (aiAssisting || redactedTexts.length === 0) return;
+    setError(null);
+    setSuccessMsg(null);
+    setAiAssisting(true);
+    try {
+      const res = await parseRedactedAccountScreenshotsWithByokAi(redactedTexts, activeAccounts);
+      if (res.drafts.length > 0) {
+        setDrafts(res.drafts);
+        syncInputsForDrafts(res.drafts);
+        setSuccessMsg(
+          `AI 已僅根據去敏文字兜底解析 ${res.drafts.length} 個帳戶（未傳送原圖），請核對後確認套用。`,
+        );
+      } else {
+        setError('AI 未能從去敏文字辨識出明確帳戶餘額，請確認截圖內容或手動輸入。');
+      }
+      if (res.suggestedRules.length > 0) {
+        setSuggestedRules(res.suggestedRules);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'AI 去敏文字兜底解析失敗');
+    } finally {
+      setAiAssisting(false);
+    }
+  }
+
+  function handleApproveSuggestedRule(rule: SuggestedScreenshotRuleInput, idx: number) {
+    try {
+      saveApprovedScreenshotRule(rule);
+      setCustomRules(listCustomScreenshotRules());
+      setSuggestedRules((prev) => prev.filter((_, i) => i !== idx));
+      setSuccessMsg(`已批准並將「${rule.accountName}」加入本機規則庫，下次免 AI 離線秒認！`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '儲存本機規則失敗');
+    }
+  }
+
+  function handleDeleteCustomRule(id: string) {
+    deleteCustomScreenshotRule(id);
+    setCustomRules(listCustomScreenshotRules());
   }
 
   const selectedCount = drafts.filter((d) => d.selected).length;
@@ -418,6 +480,90 @@ export function ScreenshotAccountSetupPanel({
         <div className="mt-2.5 flex items-center gap-1.5 rounded-xl bg-[#34C759]/12 px-3 py-2 text-[11px] font-semibold text-[#248A3D] dark:bg-[#30D158]/18 dark:text-[#30D158]">
           <Check className="h-3.5 w-3.5 shrink-0" />
           <span>{successMsg}</span>
+        </div>
+      )}
+
+      {/* 去敏文字專屬 AI 兜底解析按鈕（絕不傳原圖，須手動點按） */}
+      {redactedTexts.length > 0 && hasByokAiKey && (
+        <div className="mt-2.5">
+          <button
+            type="button"
+            disabled={aiAssisting || scanning || applying}
+            onClick={() => void handleRunAiRedactedFallback()}
+            className={`flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-[11.5px] font-semibold transition active:opacity-80 disabled:opacity-50 ${
+              drafts.length === 0 ||
+              drafts.some(
+                (d) =>
+                  d.confidence !== 'high' ||
+                  d.name === '新銀行戶口' ||
+                  d.name === '新信用卡',
+              )
+                ? 'bg-[#5856D6] text-white dark:bg-[#5E5CE6]'
+                : 'border border-[#5856D6]/30 bg-[#5856D6]/10 text-[#5856D6] dark:border-[#5E5CE6]/35 dark:bg-[#5E5CE6]/16 dark:text-[#A5A4FF]'
+            }`}
+          >
+            {aiAssisting ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                AI 僅解析去敏文字中...
+              </>
+            ) : (
+              <>
+                <Sparkles className="h-3.5 w-3.5" />
+                用個人 AI 去敏文字兜底解析（絕不傳原圖）
+              </>
+            )}
+          </button>
+        </div>
+      )}
+
+      {/* AI 建議新規則批准卡片（須用戶明確點擊「批准」才會寫入本機規則庫） */}
+      {suggestedRules.length > 0 && (
+        <div className="mt-2.5 space-y-2 rounded-xl border border-[#5856D6]/25 bg-[#5856D6]/[0.06] p-3 dark:border-[#5E5CE6]/30 dark:bg-[#5E5CE6]/[0.12]">
+          <p className="flex items-center gap-1.5 text-[11px] font-bold text-[#5856D6] dark:text-[#A5A4FF]">
+            <Sparkles className="h-3.5 w-3.5 shrink-0" />
+            AI 建議新增本機規則（批准後下次免 AI 離線秒認）
+          </p>
+          {suggestedRules.map((rule, idx) => (
+            <div
+              key={`${rule.accountName}-${idx}`}
+              className="space-y-1.5 rounded-lg bg-white p-2.5 text-[11px] dark:bg-[#2C2C2E]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-[#1D1D1F] dark:text-white">
+                  {rule.icon || '🏦'} {rule.accountName}
+                </span>
+                <span className="rounded bg-[#767680]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[#6E6E73] dark:bg-white/10 dark:text-[#AEAEB2]">
+                  {rule.kind === 'liability' ? '信用卡' : '資產戶口'}
+                </span>
+              </div>
+              <p className="text-[10px] leading-relaxed text-[#6E6E73] dark:text-[#AEAEB2]">
+                識別字：{rule.brandKeywords.join('、')}
+                {rule.balanceKeywords && rule.balanceKeywords.length > 0
+                  ? ` · 餘額詞：${rule.balanceKeywords.join('、')}`
+                  : ''}
+                {rule.ignoreKeywords && rule.ignoreKeywords.length > 0
+                  ? ` · 忽略詞：${rule.ignoreKeywords.join('、')}`
+                  : ''}
+              </p>
+              <div className="flex items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => handleApproveSuggestedRule(rule, idx)}
+                  className="flex-1 rounded-lg bg-[#34C759] py-1.5 text-[11px] font-bold text-white transition active:opacity-80 dark:bg-[#30D158]"
+                >
+                  批准加入本機規則庫
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSuggestedRules((prev) => prev.filter((_, i) => i !== idx))}
+                  className="rounded-lg bg-[#767680]/12 px-3 py-1.5 text-[11px] font-semibold text-[#6E6E73] dark:bg-white/10 dark:text-[#AEAEB2]"
+                >
+                  略過
+                </button>
+              </div>
+            </div>
+          ))}
         </div>
       )}
 
@@ -746,6 +892,51 @@ export function ScreenshotAccountSetupPanel({
               </>
             )}
           </button>
+        </div>
+      )}
+
+      {/* 已批准之本機自訂截圖規則管理抽屜 */}
+      {customRules.length > 0 && (
+        <div className="mt-3 overflow-hidden rounded-xl bg-white/80 dark:bg-[#1C1C1E]/80">
+          <button
+            type="button"
+            onClick={() => setShowCustomRules((v) => !v)}
+            className="flex w-full items-center justify-between px-3 py-2 text-[11px] font-semibold text-[#6E6E73] dark:text-[#AEAEB2]"
+          >
+            <span>已批准本機截圖規則（{customRules.length} 條）</span>
+            {showCustomRules ? (
+              <ChevronUp className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" />
+            )}
+          </button>
+          {showCustomRules && (
+            <div className="space-y-1.5 border-t border-black/[0.06] px-3 py-2 dark:border-white/[0.08]">
+              {customRules.map((rule) => (
+                <div
+                  key={rule.id}
+                  className="flex items-center justify-between gap-2 rounded-lg bg-[#F2F2F7] px-2.5 py-1.5 text-[11px] dark:bg-[#2C2C2E]"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold text-[#1D1D1F] dark:text-white">
+                      {rule.icon} {rule.accountName}
+                    </p>
+                    <p className="truncate text-[10px] text-[#8E8E93]">
+                      {rule.brandKeywords.join('、')}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteCustomRule(rule.id)}
+                    aria-label={`刪除規則 ${rule.accountName}`}
+                    className="shrink-0 rounded p-1 text-[#8E8E93] hover:text-[#FF3B30]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

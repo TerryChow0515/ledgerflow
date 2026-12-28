@@ -1073,7 +1073,7 @@ export function detectHkAppHomeScreenFingerprint(
   }
 
   // 4. ZA Bank
-  if (/za\s*coin|錢罌|活期寶|百萬勁抽|za\s*quest/i.test(s)) {
+  if (/za\s*coin|錢罌|活期寶|百萬勁抽|za\s*quest|za\s*card|za\s*familiar|眾安銀行/i.test(s)) {
     return getHkInstitutionByKey('za_bank') ?? null;
   }
   {
@@ -1098,13 +1098,34 @@ export function detectHkAppHomeScreenFingerprint(
   }
 
   // 7. 中銀香港 BOCHK
-  if (/智盈理財|自在理財|中銀理財|中銀分期易|易達錢/.test(s)) {
+  if (/智盈理財|自在理財|中銀理財|私人財富|中銀分期易|易達錢|中銀香港/i.test(s)) {
+    return getHkInstitutionByKey('bochk') ?? null;
+  }
+  if (
+    /(?:資產總值|港幣等值|港元等值)/.test(s) &&
+    /(?:儲蓄|往來)/.test(s) &&
+    !/(?:hsbc|滙豐|匯豐|恒生|恆生|hang\s*seng|渣打|za\s*bank|mox)/i.test(s)
+  ) {
     return getHkInstitutionByKey('bochk') ?? null;
   }
 
   // 8. 恒生銀行 Hang Seng
-  if (/\+fun\s*dollars?|優進理財|優越理財|卡數一筆清|preferred\s*banking|prestige\s*banking/i.test(s)) {
+  if (
+    /(?:\+?\s*fun\s*dollars?|優進理財|優越理財|優卓理財|簡易理財|卡數一筆清|preferred\s*banking|prestige\s*banking|signature\s*banking|simplyfund|simplystock|\bharo\b|\bhase\b|萬用錢|p\.?p\s*支付|enjoy\s*dollars?)/i.test(
+      s,
+    )
+  ) {
     return getHkInstitutionByKey('hang_seng') ?? null;
+  }
+  if (
+    /(?:綜合戶口|integrated\s*account)/i.test(s) &&
+    !/(?:hsbc|滙豐|匯豐|中銀|bochk|渣打|za\s*bank|mox)/i.test(s)
+  ) {
+    let hsHits = 0;
+    for (const re of [/\byuu\b/i, /轉賬及付款/, /我的戶口/, /財富管理/, /儲蓄戶口/]) {
+      if (re.test(s)) hsHits += 1;
+    }
+    if (hsHits >= 1) return getHkInstitutionByKey('hang_seng') ?? null;
   }
 
   return null;

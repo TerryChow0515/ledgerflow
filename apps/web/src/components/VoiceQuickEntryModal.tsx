@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Mic, MicOff, Sparkles, Trash2, X } from 'lucide-react';
 import {
+  isNonLiquidAssetSubType,
   parseHkdStringToCents,
   type AccountDto,
   type ManualTransactionInput,
@@ -63,6 +64,10 @@ export function VoiceQuickEntryModal({
   const recognitionRef = useRef<any>(null);
 
   const defaultAccountId = paymentAccounts[0]?.id ?? '';
+  const defaultAssetAccountId =
+    assetAccounts.find((a) => !isNonLiquidAssetSubType(a.subType))?.id ??
+    assetAccounts[0]?.id ??
+    '';
   const defaultExpenseId = visibleExpenseAccounts[0]?.id ?? expenseAccounts[0]?.id ?? '';
 
   useEffect(() => {
@@ -97,7 +102,10 @@ export function VoiceQuickEntryModal({
       parsed.map((item, idx) => ({
         ...item,
         id: `vd_${idx}_${Date.now()}`,
-        accountId: defaultAccountId,
+        accountId:
+          item.txKind === 'income'
+            ? defaultAssetAccountId || defaultAccountId
+            : defaultAccountId,
         expenseAccountId: resolveExpenseId(item.suggestedCategoryHint),
       })),
     );
@@ -165,14 +173,23 @@ export function VoiceQuickEntryModal({
       const items: ManualTransactionInput[] = drafts.map((d) => {
         const cents = parseHkdStringToCents(d.amountText);
         if (cents <= 0) throw new Error(`「${d.merchantName}」金額必須大於 HK$0`);
-        if (!d.accountId) throw new Error('請為每筆項目選擇帳戶');
+        let targetAccountId = d.accountId;
+        if (d.txKind === 'income') {
+          if (!assetAccounts.some((a) => a.id === targetAccountId)) {
+            targetAccountId = defaultAssetAccountId;
+          }
+          if (!targetAccountId) {
+            throw new Error('收入必須記入資產帳戶，請先建立銀行或現金戶口');
+          }
+        }
+        if (!targetAccountId) throw new Error('請為每筆項目選擇帳戶');
         return {
           txKind: d.txKind,
           merchantName: d.merchantName.trim() || '語音記帳',
           amountCents: cents,
           originalCurrency: 'HKD',
           fxRate: 1,
-          accountId: d.accountId,
+          accountId: targetAccountId,
           expenseAccountId: d.txKind === 'expense' ? d.expenseAccountId || undefined : undefined,
           revenueAccountId: d.txKind === 'income' ? revenueAccounts[0]?.id : undefined,
           note: d.aaReceivables?.length ? '本機語音記帳（自動拆 AA）' : '本機語音記帳',
@@ -319,11 +336,15 @@ export function VoiceQuickEntryModal({
                       type="button"
                       onClick={() =>
                         setDrafts((prev) =>
-                          prev.map((d) =>
-                            d.id === row.id
-                              ? { ...d, txKind: d.txKind === 'expense' ? 'income' : 'expense' }
-                              : d,
-                          ),
+                          prev.map((d) => {
+                            if (d.id !== row.id) return d;
+                            const nextKind = d.txKind === 'expense' ? 'income' : 'expense';
+                            const nextAccId =
+                              nextKind === 'income' && !assetAccounts.some((a) => a.id === d.accountId)
+                                ? defaultAssetAccountId || d.accountId
+                                : d.accountId;
+                            return { ...d, txKind: nextKind, accountId: nextAccId };
+                          }),
                         )
                       }
                       className={`shrink-0 rounded-lg px-2 py-1 text-[11px] font-bold ${
@@ -391,7 +412,7 @@ export function VoiceQuickEntryModal({
                       }
                       className="rounded-xl bg-white px-2.5 py-1.5 text-[12px] text-[#1D1D1F] dark:bg-[#1C1C1E] dark:text-white"
                     >
-                      {paymentAccounts.map((a) => (
+                      {(row.txKind === 'income' ? assetAccounts : paymentAccounts).map((a) => (
                         <option key={a.id} value={a.id}>
                           {a.name}
                         </option>

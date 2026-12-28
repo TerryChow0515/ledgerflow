@@ -2,6 +2,7 @@ import {
   formatForeignAmount,
   formatHkd,
   getHkDateParts,
+  isNonLiquidAssetSubType,
   parseHkdStringToCents,
   type AiAssistantResponseDto,
   type AiTransactionDraftItemDto,
@@ -643,17 +644,23 @@ export async function askOfflineLocalAssistant(
   const activePay = vault.accounts.filter(
     (a) => (a.kind === 'asset' || a.kind === 'liability') && a.isActive,
   );
+  const activeAssets = vault.accounts.filter((a) => a.kind === 'asset' && a.isActive);
   const activeExp = vault.accounts.filter((a) => a.kind === 'expense' && a.isActive);
   const activeRev = vault.accounts.filter((a) => a.kind === 'revenue' && a.isActive);
   const voiceItems = parseCantoneseVoiceBatch(message);
   const lowerMsg = message.toLowerCase();
   const matchedPayAcc =
     activePay.find((a) => lowerMsg.includes(a.name.toLowerCase())) ?? activePay[0];
+  const matchedIncomeAcc =
+    activeAssets.find((a) => lowerMsg.includes(a.name.toLowerCase())) ??
+    activeAssets.find((a) => !isNonLiquidAssetSubType(a.subType)) ??
+    activeAssets[0];
 
   const validDrafts: AiTransactionDraftItemDto[] = voiceItems
     .filter((v) => v.amountCents > 0)
     .map((v): AiTransactionDraftItemDto => {
       const txKind: 'expense' | 'income' = v.txKind === 'income' ? 'income' : 'expense';
+      const targetAcc = txKind === 'income' ? matchedIncomeAcc : matchedPayAcc;
       const expAcc =
         (v.suggestedCategoryHint
           ? activeExp.find((a) => a.name.includes(v.suggestedCategoryHint!))
@@ -668,8 +675,8 @@ export async function askOfflineLocalAssistant(
         originalCurrency: 'HKD',
         originalAmountCents: null,
         fxRate: 1,
-        accountId: matchedPayAcc?.id ?? '',
-        accountName: matchedPayAcc?.name ?? '帳戶',
+        accountId: targetAcc?.id ?? '',
+        accountName: targetAcc?.name ?? '帳戶',
         counterAccountId: null,
         counterAccountName: null,
         expenseAccountId: txKind === 'income' ? null : (expAcc?.id ?? null),

@@ -8,7 +8,11 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { formatForeignAmount, type AccountDto } from '@ledgerflow/shared';
+import {
+  formatForeignAmount,
+  isNonLiquidAssetSubType,
+  type AccountDto,
+} from '@ledgerflow/shared';
 import { formatFriendlyErrorMessage } from '../lib/error-i18n';
 import { displayHkd, usePrivacyMode } from '../lib/privacy';
 import {
@@ -74,6 +78,11 @@ export function SmsImportModal({
   const [committing, setCommitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const activeAssets = assetAccounts.filter((a) => a.isActive);
+  const defaultAssetId =
+    activeAssets.find((a) => !isNonLiquidAssetSubType(a.subType))?.id ??
+    activeAssets[0]?.id ??
+    '';
   const paymentAccounts = [...assetAccounts, ...liabilityAccounts].filter((a) => a.isActive);
   const activeExpenses = expenseAccounts.filter((a) => a.isActive);
 
@@ -132,8 +141,17 @@ export function SmsImportModal({
     try {
       let imported = 0;
       for (const row of selectedRows) {
-        if (!row.suggestedAccountId) continue;
-        if (row.txKind === 'transfer' && (!row.suggestedCounterAccountId || row.suggestedCounterAccountId === row.suggestedAccountId)) {
+        let targetAccountId = row.suggestedAccountId ?? '';
+        if (row.txKind === 'income') {
+          if (!activeAssets.some((a) => a.id === targetAccountId)) {
+            targetAccountId = defaultAssetId;
+          }
+          if (!targetAccountId) {
+            throw new Error(`「${row.merchantName}」為收入，請先建立銀行或現金資產帳戶`);
+          }
+        }
+        if (!targetAccountId) continue;
+        if (row.txKind === 'transfer' && (!row.suggestedCounterAccountId || row.suggestedCounterAccountId === targetAccountId)) {
           throw new Error(`「${row.merchantName}」尚未選擇有效的轉帳目標帳戶`);
         }
         await localCreateManualTransaction({
@@ -144,7 +162,7 @@ export function SmsImportModal({
           originalAmountCents:
             row.originalCurrency !== 'HKD' ? row.originalAmountCents : undefined,
           fxRate: row.fxRate,
-          accountId: row.suggestedAccountId,
+          accountId: targetAccountId,
           counterAccountId:
             row.txKind === 'transfer' ? (row.suggestedCounterAccountId ?? undefined) : undefined,
           expenseAccountId:
@@ -330,7 +348,7 @@ export function SmsImportModal({
                       onChange={(e) => updateRow(row.id, { suggestedAccountId: e.target.value })}
                       className="rounded-lg border border-black/[0.08] bg-[#F2F2F7] px-2 py-1.5 text-[11px] font-medium text-[#1D1D1F] outline-none dark:border-white/[0.1] dark:bg-[#1C1C1E] dark:text-white"
                     >
-                      {paymentAccounts.map((a) => (
+                      {(row.txKind === 'income' ? activeAssets : paymentAccounts).map((a) => (
                         <option key={a.id} value={a.id}>
                           {a.icon} {a.name}
                         </option>

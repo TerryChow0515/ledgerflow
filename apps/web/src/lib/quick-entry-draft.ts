@@ -2,6 +2,7 @@ import {
   convertForeignCentsToHkdCents,
   fromHkDateTimeLocalValue,
   getHkDateKey,
+  isNonLiquidAssetSubType,
   normalizeTags,
   parseHkdStringToCents,
   type AaReceivableInlineInput,
@@ -53,6 +54,7 @@ export interface QuickEntryDraftInput {
   aaDraftRows: QuickEntryAaRowInput[];
   visibleExpenseAccounts: AccountDto[];
   revenueAccounts: AccountDto[];
+  assetAccounts?: AccountDto[];
   hideAmounts: boolean;
   bypassGuard: boolean;
   clientDedupeKey: string;
@@ -202,7 +204,22 @@ export function prepareQuickEntrySubmission(
 
   const finalMerchant = input.merchantName.trim() || defaultLabel;
 
-  if (!input.accountId) {
+  let resolvedAccountId = input.accountId;
+  if (input.txKind === 'income' && input.assetAccounts !== undefined) {
+    if (input.assetAccounts.length === 0) {
+      return {
+        ok: false,
+        error: '目前沒有可用的資產帳戶，請先建立銀行或現金戶口再記錄收入',
+      };
+    }
+    if (!resolvedAccountId || !input.assetAccounts.some((a) => a.id === resolvedAccountId)) {
+      resolvedAccountId =
+        input.assetAccounts.find((a) => !isNonLiquidAssetSubType(a.subType))?.id ??
+        input.assetAccounts[0]!.id;
+    }
+  }
+
+  if (!resolvedAccountId) {
     return { ok: false, error: '請選擇付款／入帳帳戶' };
   }
 
@@ -210,7 +227,7 @@ export function prepareQuickEntrySubmission(
     if (!input.counterAccountId) {
       return { ok: false, error: '轉帳或還卡數必須指定轉入帳戶' };
     }
-    if (input.counterAccountId === input.accountId) {
+    if (input.counterAccountId === resolvedAccountId) {
       return { ok: false, error: '轉出與轉入帳戶不可相同' };
     }
   }
@@ -302,7 +319,7 @@ export function prepareQuickEntrySubmission(
     originalAmountCents: input.isForeign ? originalAmountCents : undefined,
     fxRate: input.isForeign ? finalFxRate : undefined,
     receiptKey: input.receiptKey ?? undefined,
-    accountId: input.accountId,
+    accountId: resolvedAccountId,
     counterAccountId: input.txKind === 'transfer' ? input.counterAccountId : undefined,
     expenseAccountId:
       !useSplits && (input.txKind === 'expense' || input.txKind === 'refund')
@@ -310,7 +327,11 @@ export function prepareQuickEntrySubmission(
         : undefined,
     revenueAccountId:
       input.txKind === 'income'
-        ? input.revenueAccountId || input.revenueAccounts[0]?.id
+        ? input.revenueAccounts.length > 0
+          ? input.revenueAccounts.some((r) => r.id === input.revenueAccountId)
+            ? input.revenueAccountId
+            : input.revenueAccounts[0]!.id
+          : input.revenueAccountId || undefined
         : undefined,
     note: input.note.trim() ? input.note.trim() : null,
     isRecurring: false,

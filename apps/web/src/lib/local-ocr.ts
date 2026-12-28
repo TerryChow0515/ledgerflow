@@ -44,13 +44,37 @@ const TOTAL_KEYWORD_RE =
   /(?:實付|實際支付|應付金額|應付|總計|合計|總額|結帳金額|付款金額|消費金額|total\s*amount|grand\s*total|amount\s*paid|net\s*total|\btotal\b|\bpaid\b)/i;
 
 const IGNORE_AMOUNT_LINE_RE =
-  /(?:找贖|找零|change|現金\s*cash|tendered|可用餘額|帳戶餘額|錢包餘額|available\s*balance|credit\s*limit|信用額度|最低還款|minimum\s*payment|優惠券?|折扣券?|禮券|現金券|消費券|coupon|voucher|用戶專屬|立即領取|倍分|返現|立減|狂歡減|推廣|獎賞|中移動|昨日收益|今日收益|累計收益|a\.?\s*point|a\+\s*rewards|信用卡還款|繳費服務|北上消費|為你推薦|交通|折扣|discount|積分|points|單號|order\s*no|invoice\s*no|tel\b|電話)/i;
+  /(?:找贖|找零|change|現金\s*cash|tendered|可用餘額|帳戶餘額|錢包餘額|available\s*balance|credit\s*limit|信用額度|最低還款|minimum\s*payment|優惠券?|折扣券?|禮券|現金券|消費券|穩定幣券?|消費賺回贈|至抵優惠|即慳|兼賺|\brchkd\b|策劃人生|coupon|voucher|用戶專屬|立即領取|倍分|返現|立減|狂歡減|推廣|獎賞|中移動|昨日收益|今日收益|累計收益|a\.?\s*point|a\+\s*rewards|信用卡還款|繳費服務|北上消費|為你推薦|交通|折扣|discount|積分|points|單號|order\s*no|invoice\s*no|tel\b|電話)/i;
 
 const WALLET_BALANCE_SCREEN_RE =
-  /(?:總餘額|alipay\s*hk\s*餘額|錢包餘額|可用餘額|戶口結餘|帳戶結餘|賬戶結餘|total\s*balance|available\s*balance)/i;
+  /(?:總餘額|總結餘|alipay\s*hk\s*餘額|錢包餘額|港幣錢包|可用餘額|戶口結餘|帳戶結餘|賬戶結餘|total\s*balance|available\s*balance)/i;
 
 const PROMO_BANNER_NEAR_RE =
-  /(?:優惠券|折扣券|禮券|現金券|消費券|coupon|voucher|中移動|用戶專屬|立即領取|為你推薦|倍分|a\+\s*rewards|1\/1|交通)/i;
+  /(?:優惠券|折扣券|禮券|現金券|消費券|穩定幣券?|消費賺回贈|至抵優惠|即慳|兼賺|\brchkd\b|策劃人生|coupon|voucher|中移動|用戶專屬|立即領取|為你推薦|倍分|a\+\s*rewards|1\/1|交通)/i;
+
+const OTHER_WALLET_BRAND_RE =
+  /alipay(?:\s*hk)?|支付寶|wechat\s*pay|微信支付|八達通|\boctopus\b|tap\s*(?:&|and)\s*go|拍住賞|\bboc\s*pay\b/i;
+
+/**
+ * 辨識 PayMe iOS 首頁截圖特徵（PayMe 主畫面本身不顯示「PayMe」字樣）。
+ */
+export function detectPayMeHomeScreenFingerprint(normalizedText: string): boolean {
+  const s = normalizedText.trim();
+  if (!s || OTHER_WALLET_BRAND_RE.test(s)) return false;
+
+  if (
+    /港幣錢包/.test(s) &&
+    /(?:策劃人生|消費賺回贈|至抵優惠|向商店付款|利是|快捷功能|總結餘)/.test(s)
+  ) {
+    return true;
+  }
+
+  let hits = 0;
+  for (const re of [/策劃人生/, /消費賺回贈/, /向商店付款/, /至抵優惠/, /港幣錢包/]) {
+    if (re.test(s)) hits += 1;
+  }
+  return hits >= 2;
+}
 
 /**
  * 清除 Tesseract 繁體中文 OCR 常見的字元間空白（如「總 餘 額」→「總餘額」、「信 用 卡 還 款」→「信用卡還款」）
@@ -375,7 +399,7 @@ export function parseHkReceiptOrScreenshotOcrText(
   const accountHint =
     HK_WALLET_ACCOUNT_HINTS.find((h) => h.re.test(joinedTop))?.label ??
     HK_WALLET_ACCOUNT_HINTS.find((h) => h.re.test(normalizedRawText))?.label ??
-    null;
+    (detectPayMeHomeScreenFingerprint(normalizedRawText) ? 'PayMe' : null);
 
   // 1) 嘗試單行月結單／列表解析 + 多行手機銀行卡片式截圖解析，取辨識筆數較多者
   const statementParsedRows = parseHkBankStatementLines(lines, {
@@ -451,11 +475,11 @@ export function parseHkReceiptOrScreenshotOcrText(
       .replace(/(\d{1,3}(?:,\d{3})*|\d+),(\d{2})(?!\d)/g, '$1.$2');
 
   const decimalMoneyPattern =
-    /(?:(港元|HKD|HK\$|\$|¥|JPY)\s*)?(\d{1,3}(?:,\d{3})*\.\d{2}|\d+\.\d{2})/gi;
+    /(?:(港元|港幣|\bHKD\b|HK\$|\$|¥|\bJPY\b)\s*)?(\d{1,3}(?:,\d{3})*\.\d{2}|\d+\.\d{2})/gi;
   const integerCurrencyPattern =
-    /(港元|HKD|HK\$|\$|¥|JPY)\s*(\d{1,3}(?:,\d{3})+|\d+)(?![.\d])/gi;
+    /(港元|港幣|\bHKD\b|HK\$|\$|¥|\bJPY\b)\s*(\d{1,3}(?:,\d{3})+|\d+)(?![.\d])/gi;
   const totalIntegerPattern =
-    /(?:總計|合計|總額|實付|應付(?:金額)?|結帳金額|付款金額|消費金額|grand\s*total|total\s*amount|amount\s*paid|net\s*total|\btotal\b|\bpaid\b)\s*[:：]?\s*(?:(港元|HKD|HK\$|\$|¥|JPY)\s*)?(\d{1,3}(?:,\d{3})+|\d+)(?![.\d])/gi;
+    /(?:總計|合計|總額|實付|應付(?:金額)?|結帳金額|付款金額|消費金額|grand\s*total|total\s*amount|amount\s*paid|net\s*total|\btotal\b|\bpaid\b)\s*[:：]?\s*(?:(港元|港幣|\bHKD\b|HK\$|\$|¥|\bJPY\b)\s*)?(\d{1,3}(?:,\d{3})+|\d+)(?![.\d])/gi;
   const trailingItemIntPattern = /\s(\d{1,4})\s*$/;
 
   const firstTotalIdx = lines.findIndex((l) => TOTAL_KEYWORD_RE.test(l));

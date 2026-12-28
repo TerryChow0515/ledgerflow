@@ -458,6 +458,53 @@ export function PurchasePlannerModal({
               )}
             </div>
 
+            {/* 估算依據（透明核對月儲蓄與收入來源） */}
+            <div className="space-y-1.5 rounded-2xl bg-[#F2F2F7]/85 p-3 text-[11px] dark:bg-[#2C2C2E]">
+              <p className="font-semibold text-[#6E6E73] dark:text-[#AEAEB2]">
+                估算依據（透明核對）
+              </p>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[#8E8E93]">自由流動資金</span>
+                <span className="font-semibold tabular-nums text-[#1D1D1F] dark:text-white">
+                  {fmt(plan.snapshot.freeLiquidCents)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[#8E8E93]">
+                  月均收入（
+                  {plan.snapshot.incomeCyclesCount === 0
+                    ? '近 3 期無收入紀錄'
+                    : plan.snapshot.currentCycleIncomeCents === 0
+                      ? `本期 ${fmt(0)} · 沿用近 3 期中 ${plan.snapshot.incomeCyclesCount} 期實測`
+                      : `近 3 期中 ${plan.snapshot.incomeCyclesCount} 期實測`}
+                  ）
+                </span>
+                <span className="shrink-0 font-semibold tabular-nums text-[#1D1D1F] dark:text-white">
+                  {fmt(plan.snapshot.monthlyIncomeCents)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[#8E8E93]">
+                  月均開支（
+                  {plan.snapshot.baselineSource === 'actual_cycles'
+                    ? `近 3 期中 ${Math.max(1, plan.snapshot.expenseCyclesCount)} 期實測`
+                    : '依預算／預設基準'}
+                  ）
+                </span>
+                <span className="shrink-0 font-semibold tabular-nums text-[#1D1D1F] dark:text-white">
+                  {fmt(plan.snapshot.monthlyExpenseCents)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 border-t border-black/[0.06] pt-1.5 dark:border-white/[0.08]">
+                <span className="font-medium text-[#6E6E73] dark:text-[#AEAEB2]">
+                  月均淨儲蓄（建議月存 = 淨儲蓄 × {plan.snapshot.savingsAllocationPct}%）
+                </span>
+                <span className="shrink-0 font-bold tabular-nums text-[#34C759] dark:text-[#30D158]">
+                  {fmt(plan.snapshot.monthlySavingsCents)} → {fmt(plan.savingsPlan.recommendedMonthlySaveCents)}
+                </span>
+              </div>
+            </div>
+
             {/* Recommended Price Bands (tap to apply) */}
             <div className="space-y-1.5">
               <p className="px-0.5 text-[11px] font-semibold text-[#6E6E73] dark:text-[#98989D]">

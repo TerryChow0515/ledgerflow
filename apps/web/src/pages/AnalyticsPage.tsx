@@ -560,7 +560,25 @@ export function AnalyticsPage({
               >
                 {incText}
               </p>
-              <p className="mt-1 text-[10px] text-[#8E8E93]">已計入收支</p>
+              {(() => {
+                if (analytics.totalIncomeCents > 0) {
+                  return <p className="mt-1 text-[10px] text-[#8E8E93]">已計入收支</p>;
+                }
+                const hasOtherCycleIncome = analytics.trend.some(
+                  (pt) => pt.cycleOffset !== analytics.cycleOffset && pt.incomeCents > 0,
+                );
+                return (
+                  <p
+                    className={`mt-1 text-[10px] ${
+                      hasOtherCycleIncome
+                        ? 'font-medium text-[#C93400] dark:text-[#FF9F0A]'
+                        : 'text-[#8E8E93]'
+                    }`}
+                  >
+                    {hasOtherCycleIncome ? '本期暫無（他期有收入）' : '本期暫無收入'}
+                  </p>
+                );
+              })()}
             </div>
 
             <div className="lf-bento-tile p-3.5">

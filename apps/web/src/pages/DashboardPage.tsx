@@ -139,10 +139,20 @@ export function DashboardPage({
         entries: recentEntries,
         paydayOfMonth,
         cycleKey: currentCycleId,
+        cycleStartDate: summary?.cycleStartDate,
+        cycleEndDate: summary?.cycleEndDate,
         dismissedCycleKey: dismissedPaydayCycle,
         asOfDateKey: summary?.asOfHkDate,
       }),
-    [recentEntries, paydayOfMonth, currentCycleId, dismissedPaydayCycle, summary?.asOfHkDate],
+    [
+      recentEntries,
+      paydayOfMonth,
+      currentCycleId,
+      summary?.cycleStartDate,
+      summary?.cycleEndDate,
+      dismissedPaydayCycle,
+      summary?.asOfHkDate,
+    ],
   );
   const habitStrip = useMemo(
     () => computeSevenDayHabitStrip(recentEntries, summary?.asOfHkDate),

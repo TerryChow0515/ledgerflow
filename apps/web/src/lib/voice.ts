@@ -163,11 +163,11 @@ const CATEGORY_HINTS: Array<{ keywords: string[]; category: string }> = [
     category: '日常',
   },
   {
-    keywords: ['戲飛', '電影', '遊戲', 'netflix', 'spotify', '唱k', '酒吧', '娛樂', '波', '旅行'],
+    keywords: ['戲飛', '電影', '遊戲', '唱k', '酒吧', '娛樂', '波', '旅行'],
     category: '娛樂',
   },
   {
-    keywords: ['水費', '電費', '煤氣', '電話費', '上網', '寬頻', '租金', '交租', '管理費', '保險', '帳單', '訂閱'],
+    keywords: ['水費', '電費', '煤氣', '電話費', '上網', '寬頻', '租金', '交租', '管理費', '保險', '帳單', '訂閱', 'netflix', 'spotify', 'disney+', 'icloud'],
     category: '訂閱',
   },
   {
@@ -249,27 +249,35 @@ function parseSingleSegment(segment: string): ParsedVoiceBatchItem | null {
 
   const txKind = detectTxKind(cleaned);
 
-  // 1. 阿拉伯數字（如 55、38.5、HK$120、64蚊）
-  const digitRe = /(?:HK\$|\$|港幣)?\s*(\d+(?:\.\d{1,2})?)\s*(?:蚊半|個半|蚊雞|蚊紙|蚊|元|個|毫|HKD)?/i;
-  const dm = digitRe.exec(cleaned);
-  if (dm?.[1]) {
-    let val = Number(dm[1]);
-    if (dm[0].includes('半')) val += 0.5;
-    const cents = Math.round(val * 100);
-    if (cents > 0) {
-      const withoutNum = cleaned.replace(dm[0], ' ');
-      const aa = txKind === 'expense' ? parseCantoneseAaSplit(withoutNum, cents) : null;
-      const merchant =
-        cleanMerchantLabel(aa ? aa.cleanedSegment : withoutNum) ||
-        (txKind === 'income' ? '收入' : '消費');
-      return {
-        txKind,
-        merchantName: merchant,
-        amountCents: cents,
-        amountText: Number.isInteger(val) ? String(val) : val.toFixed(2),
-        suggestedCategoryHint: txKind === 'expense' ? guessCategoryHint(cleaned) : null,
-        aaReceivables: aa?.aaReceivables,
-      };
+  // 1. 阿拉伯數字（如 55、38.5、HK$120、64蚊）；略過無幣種前綴之百分比／折數／倍數（如 50%、8折、10倍）
+  const digitRe = /(HK\$|\$|港幣|港元)?\s*(\d+(?:\.\d{1,2})?)\s*(蚊半|個半|蚊雞|蚊紙|蚊|元|個|毫|HKD)?/gi;
+  let dm: RegExpExecArray | null;
+  while ((dm = digitRe.exec(cleaned)) !== null) {
+    const hasCurrencyPrefix = Boolean(dm[1]);
+    const hasMoneySuffix = Boolean(dm[3]);
+    const trailing = cleaned.slice(dm.index + dm[0].length);
+    if (!hasCurrencyPrefix && !hasMoneySuffix && /^\s*(?:%|％|percent|折|倍|成|號)/i.test(trailing)) {
+      continue;
+    }
+    if (dm[2]) {
+      let val = Number(dm[2]);
+      if (dm[0].includes('半')) val += 0.5;
+      const cents = Math.round(val * 100);
+      if (cents > 0) {
+        const withoutNum = `${cleaned.slice(0, dm.index)} ${cleaned.slice(dm.index + dm[0].length)}`;
+        const aa = txKind === 'expense' ? parseCantoneseAaSplit(withoutNum, cents) : null;
+        const merchant =
+          cleanMerchantLabel(aa ? aa.cleanedSegment : withoutNum) ||
+          (txKind === 'income' ? '收入' : '消費');
+        return {
+          txKind,
+          merchantName: merchant,
+          amountCents: cents,
+          amountText: Number.isInteger(val) ? String(val) : val.toFixed(2),
+          suggestedCategoryHint: txKind === 'expense' ? guessCategoryHint(cleaned) : null,
+          aaReceivables: aa?.aaReceivables,
+        };
+      }
     }
   }
 

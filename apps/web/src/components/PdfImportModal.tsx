@@ -164,7 +164,9 @@ export function PdfImportModal({
   const [showRedactionPreview, setShowRedactionPreview] = useState(false);
   const [redactionTab, setRedactionTab] = useState<'removed' | 'outbound'>('removed');
   const [manualExcludedLines, setManualExcludedLines] = useState<Set<number>>(() => new Set());
-  const [preserveCurrentBalance, setPreserveCurrentBalance] = useState(true);
+  const [preserveCurrentBalance, setPreserveCurrentBalance] = useState(false);
+  const [preserveManuallyToggled, setPreserveManuallyToggled] = useState(false);
+  const [anchoredAccountIds, setAnchoredAccountIds] = useState<Set<string>>(() => new Set());
   const [autoPairFpsUpgrades, setAutoPairFpsUpgrades] = useState(true);
   const hasByokAi = Boolean(readByokAiSettingsSync());
 
@@ -207,7 +209,13 @@ export function PdfImportModal({
     setShowRedactionPreview(false);
     setRedactionTab('removed');
     setManualExcludedLines(new Set());
-    setPreserveCurrentBalance(true);
+    setPreserveCurrentBalance(false);
+    setPreserveManuallyToggled(false);
+    let active = true;
+    void loadVault().then((v) => {
+      if (!active) return;
+      setAnchoredAccountIds(new Set(Object.keys(v.balanceAnchors ?? {})));
+    });
     setAutoPairFpsUpgrades(true);
     setRows([]);
     setRowFilter('all');
@@ -223,7 +231,18 @@ export function PdfImportModal({
     // v9.0: 僅於存在另一間銀行戶口時預設 FPS 目標；絕不臆測 PayMe 或八達通
     setFpsTargetWalletId(findOtherBankAccountForFps(assetAccounts, defaultTarget)?.id ?? '');
     setBulkCategoryId(visibleExpenseAccounts[0]?.id ?? expenseAccounts[0]?.id ?? '');
+    return () => {
+      active = false;
+    };
   }, [open, assetAccounts, liabilityAccounts, visibleExpenseAccounts, expenseAccounts]);
+
+  useEffect(() => {
+    if (!open || preserveManuallyToggled || !targetAccountId) return;
+    const acc = paymentAccounts.find((a) => a.id === targetAccountId);
+    setPreserveCurrentBalance(
+      Boolean(acc && (acc.balanceCents !== 0 || anchoredAccountIds.has(acc.id))),
+    );
+  }, [open, targetAccountId, paymentAccounts, anchoredAccountIds, preserveManuallyToggled]);
 
   useEffect(() => {
     if (!targetAccountId) return;
@@ -1988,7 +2007,10 @@ export function PdfImportModal({
                 role="switch"
                 aria-checked={preserveCurrentBalance}
                 aria-label="僅補齊歷史資料（保持現時戶口餘額不變）"
-                onClick={() => setPreserveCurrentBalance((v) => !v)}
+                onClick={() => {
+                  setPreserveManuallyToggled(true);
+                  setPreserveCurrentBalance((v) => !v);
+                }}
                 className={`relative inline-flex h-[26px] w-[46px] shrink-0 items-center rounded-full transition-colors ${
                   preserveCurrentBalance
                     ? 'bg-[#34C759] dark:bg-[#30D158]'

@@ -711,7 +711,7 @@ export function QuickEntryModal({
       setReceiptKey(res.receiptKey);
       setReceiptPreviewUrl(URL.createObjectURL(compressed));
       triggerHaptic('success');
-      showBriefToast('收據已儲存並附加 ✓');
+      showBriefToast('收據已附加 ✓ — 點「一鍵讀單」即可自動辨識金額與商戶');
     } catch (err) {
       setError(err instanceof Error ? err.message : '儲存收據圖片失敗');
     } finally {
@@ -2416,18 +2416,33 @@ export function QuickEntryModal({
                     }`}
                   />
                 </button>
-                <span className="text-[12px] font-semibold text-[#34C759] dark:text-[#30D158]">
-                  {hideAmounts && blurReceiptPreview ? '已附收據（已模糊）' : '已附上收據圖片'}
-                </span>
+                <div className="min-w-0">
+                  <span className="block text-[12px] font-semibold text-[#34C759] dark:text-[#30D158]">
+                    {hideAmounts && blurReceiptPreview
+                      ? '已附收據（已模糊）'
+                      : ocrDraft
+                        ? '已附上收據圖片'
+                        : '已附上收據圖片（尚未自動讀單）'}
+                  </span>
+                  {!ocrDraft && !parsingOcr && (
+                    <span className="block text-[10px] text-[#8E8E93]">
+                      點右側「一鍵讀單」可自動辨識金額與商戶
+                    </span>
+                  )}
+                </div>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1.5">
                 <button
                   type="button"
                   disabled={parsingOcr || uploadingReceipt}
                   onClick={() => void handleAiOcrButtonClick()}
-                  className="lf-accent-soft rounded-full px-2.5 py-1 text-[11px] font-semibold"
+                  className={
+                    ocrDraft
+                      ? 'lf-accent-soft rounded-full px-2.5 py-1 text-[11px] font-semibold'
+                      : 'lf-accent-bg rounded-full px-3 py-1 text-[11px] font-bold shadow-xs'
+                  }
                 >
-                  {parsingOcr ? '辨識中...' : ocrDraft ? '重新讀單' : 'AI 讀單'}
+                  {parsingOcr ? '辨識中...' : ocrDraft ? '重新讀單' : '一鍵讀單'}
                 </button>
                 <button
                   type="button"

@@ -7,7 +7,7 @@ import {
   type AccountSubType,
 } from '@ledgerflow/shared';
 import { api } from './api';
-import { extractImageTextLocally } from './local-ocr';
+import { collapseCjkOcrSpaces, extractImageTextLocally } from './local-ocr';
 import { redactPiiText } from './pii-redact';
 
 export type EditableAccountSubType = Exclude<AccountSubType, 'adjustment'>;
@@ -132,15 +132,15 @@ const IGNORE_TRAP_LINE_RE =
 
 // 錢包／銀行首頁常見捷徑按鈕、分頁標籤與促銷橫額（絕不可觸發建立新帳戶或誤判為信用卡）
 const UI_SHORTCUT_OR_PROMO_LINE_RE =
-  /(?:信用卡還款|申請信用卡|繳費服務|旅行\+|查看全部|北上消費|本港生活|為你推薦|收\s*\/\s*付款|收付款|過數|掃描|掃描付款|跨境匯款|內地消費|轉[賬帳]至銀行|我的|入錢|購買禮券|兌換禮券|領取禮券|查年度[賬帳]單|拎福利|a\+\s*rewards|a\.?\s*point|優惠券|折扣券|禮券|現金券|消費券|coupon|voucher|用戶專屬|立即領取|立即登記|立即申請|立即參加|倍分|印花|返現|立減|狂歡減|推廣|獎賞|扭蛋|抽獎|昨日收益|今日收益|累計收益|搶利是|派利是|電子利是|推薦朋友|推薦親友|推薦碼|迎新|萬應錢|私人貸款|稅務貸款|分期貸款|za\s*loan|貸款高達|貸款額|自動增值|轉數快增值|交通(?:費用)?補貼|好賞嘟|開立定期賞|現金回贈高達|實際年利率|高達\s*(?:HK\$|HKD|\$))/i;
+  /(?:信用卡\s*還款|申請信用卡|銀聯.*學費|學費.*倍|繳費服務|旅行\+|查看全部|北上消費|本港生活|為你推薦|收\s*\/\s*付款|收付款|過數|掃描|掃描付款|跨境匯款|內地消費|轉[賬帳]至銀行|我的|入錢|購買禮券|兌換禮券|領取禮券|查年度[賬帳]單|拎福利|a\+\s*rewards|a\.?\s*point|優惠券|折扣券|禮券|現金券|消費券|coupon|voucher|用戶專屬|立即領取|立即登記|立即申請|立即參加|倍分|印花|返現|立減|狂歡減|推廣|獎賞|扭蛋|抽獎|昨日收益|今日收益|累計收益|搶利是|派利是|電子利是|推薦朋友|推薦親友|推薦碼|迎新|萬應錢|私人貸款|稅務貸款|分期貸款|za\s*loan|貸款高達|貸款額|自動增值|轉數快增值|交通(?:費用)?補貼|好賞嘟|開立定期賞|現金回贈高達|實際年利率|高達\s*(?:HK\$|HKD|\$))/i;
 
-// 促銷標籤鄰近關鍵字：若前一行或後一行出現這些詞，獨立的 HKD10／-$25 多屬優惠券或角標
+// 促銷標籤鄰近關鍵字：若前後 3 行出現這些詞，獨立的 HKD10／-$25 多屬優惠券或角標
 const PROMO_ADJACENT_RE =
-  /(?:優惠券|折扣券|禮券|現金券|消費券|coupon|voucher|用戶專屬|立即領取|倍分|返現|立減|狂歡減|獎賞|中移動|交通|a\+\s*rewards|搶利是|派利是|電子利是|推薦朋友|推薦親友|推薦碼|迎新|貸款|自動增值|扭蛋|抽獎)/i;
+  /(?:優惠券|折扣券|禮券|現金券|消費券|coupon|voucher|用戶專屬|立即領取|倍分|返現|立減|狂歡減|獎賞|中移動|交通|a\+\s*rewards|搶利是|派利是|電子利是|推薦朋友|推薦親友|推薦碼|迎新|貸款|自動增值|扭蛋|抽獎|1\/1|為你推薦|查看全部|淘寶|apple\s*pay|北上消費|信用卡\s*還款)/i;
 
 // 首頁浮動按鈕／圖示 OCR 雜訊（掃描「總餘額 HKD」下一行金額時可略過）
 const BALANCE_GAP_NOISE_RE =
-  /^(?:入錢|轉入|存入|增值|提取|轉出|隱藏|顯示|[©®@•·|｜/\\<>()[\]{}oO0一\-+*=]+)$/;
+  /^(?:入錢|轉入|存入|增值|提取|轉出|隱藏|顯示|昨日收益.*|今日收益.*|累計收益.*|a\.?\s*point.*|a\+\s*rewards.*|[©®@•·|｜/\\<>()[\]{}oO0一\-+*=]+)$/i;
 
 // 僅出現於錢包首頁「圖示捷徑列」而非真正帳戶標題的詞（除非同一行含金額或餘額字樣）
 const WALLET_MENU_ONLY_HINT_RE = /^(?:匯款|螞蟻銀行|淘寶|apple\s*pay)$/i;
@@ -148,13 +148,20 @@ const WALLET_MENU_ONLY_HINT_RE = /^(?:匯款|螞蟻銀行|淘寶|apple\s*pay)$/i
 function isPromoAdjacentAmountLine(lines: string[], idx: number): boolean {
   const cur = lines[idx] ?? '';
   if (!cur) return false;
+  if (ASSET_BALANCE_LABEL_RE.test(cur)) return false;
+  const prev = lines[idx - 1] ?? '';
+  // 若緊接於明確「餘額／總餘額／銀包餘額」標題之後，絕不視為優惠券金額（防止 PayMe HK$865.50 鄰近搶利是列被誤濾）
+  if (prev && ASSET_BALANCE_LABEL_RE.test(prev)) return false;
   const isCompactPromoMoney =
     /^(?:[+-]?\s*(?:HKD|HK\$|\$)\s*\d{1,4}(?:\.\d{1,2})?)$/i.test(cur.trim()) ||
     /^-\s*(?:HKD|HK\$|\$)\s*\d{1,4}(?:\.\d{1,2})?$/i.test(cur.trim());
   if (!isCompactPromoMoney) return false;
-  const prev = lines[idx - 1] ?? '';
-  const next = lines[idx + 1] ?? '';
-  return PROMO_ADJACENT_RE.test(prev) || PROMO_ADJACENT_RE.test(next);
+  for (let offset = -3; offset <= 3; offset += 1) {
+    if (offset === 0) continue;
+    const neighbor = lines[idx + offset];
+    if (neighbor && PROMO_ADJACENT_RE.test(neighbor)) return true;
+  }
+  return false;
 }
 
 function isNoiseOrPromoLine(lines: string[], idx: number): boolean {
@@ -533,11 +540,12 @@ function parseSingleBlock(
   const findMoneyAtOrNext = (idx: number, allowPlainInt: boolean): number | null => {
     const cur = extractMoneyFromLine(lines[idx]!, { allowPlainInteger: allowPlainInt });
     if (cur !== null) return cur.cents;
-    // 最多向下跨 2 行尋找數值，略過「入錢」或圖示 OCR 雜訊，但遇到其他標籤或促銷行即停
-    for (let step = 1; step <= 2; step += 1) {
+    // 最多向下跨 4 行尋找數值，略過「入錢」「昨日收益」「A. Point」等首頁雜訊，遇到其他明確標籤即停
+    for (let step = 1; step <= 4; step += 1) {
       const nextIdx = idx + step;
       const nextLine = lines[nextIdx];
       if (!nextLine) break;
+      if (BALANCE_GAP_NOISE_RE.test(nextLine.trim())) continue;
       if (isNoiseOrPromoLine(lines, nextIdx)) break;
       if (
         CARD_AVAILABLE_LABEL_RE.test(nextLine) ||
@@ -547,11 +555,9 @@ function parseSingleBlock(
       ) {
         break;
       }
-      if (BALANCE_GAP_NOISE_RE.test(nextLine.trim())) continue;
       const nxt = extractMoneyFromLine(nextLine, { allowPlainInteger: true });
       if (nxt !== null) return nxt.cents;
-      // 若為普通無數字雜訊短詞，僅在尚未跨到第 2 行時繼續往下找
-      if (step >= 2) break;
+      if (step >= 4) break;
     }
     return null;
   };
@@ -584,9 +590,9 @@ function parseSingleBlock(
         }
       }
     } else {
-      if (ASSET_BALANCE_LABEL_RE.test(line) && assetBalanceCents === null) {
+      if (ASSET_BALANCE_LABEL_RE.test(line) && (assetBalanceCents === null || assetBalanceCents === 0)) {
         const val = findMoneyAtOrNext(i, true);
-        if (val !== null) {
+        if (val !== null && (assetBalanceCents === null || val !== 0)) {
           assetBalanceCents = val;
           continue;
         }
@@ -719,7 +725,7 @@ export function parseAccountBalancesFromOcrText(
   const sourceLabel = options?.sourceLabel ?? '截圖 1';
   const existingAccounts = options?.existingAccounts ?? [];
 
-  const rawLines = rawText
+  const rawLines = collapseCjkOcrSpaces(rawText)
     .split(/\r?\n/)
     .map((l) => l.replace(/\u00a0/g, ' ').trim())
     .filter(Boolean);

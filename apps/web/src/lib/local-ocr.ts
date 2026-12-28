@@ -44,7 +44,34 @@ const TOTAL_KEYWORD_RE =
   /(?:實付|實際支付|應付金額|應付|總計|合計|總額|結帳金額|付款金額|消費金額|total\s*amount|grand\s*total|amount\s*paid|net\s*total|\btotal\b|\bpaid\b)/i;
 
 const IGNORE_AMOUNT_LINE_RE =
-  /(?:找贖|找零|change|現金\s*cash|tendered|可用餘額|帳戶餘額|錢包餘額|available\s*balance|credit\s*limit|信用額度|最低還款|minimum\s*payment|優惠|折扣|discount|積分|points|單號|order\s*no|invoice\s*no|tel\b|電話)/i;
+  /(?:找贖|找零|change|現金\s*cash|tendered|可用餘額|帳戶餘額|錢包餘額|available\s*balance|credit\s*limit|信用額度|最低還款|minimum\s*payment|優惠券?|折扣券?|禮券|現金券|消費券|coupon|voucher|用戶專屬|立即領取|倍分|返現|立減|狂歡減|推廣|獎賞|中移動|昨日收益|今日收益|累計收益|a\.?\s*point|a\+\s*rewards|信用卡還款|繳費服務|北上消費|為你推薦|交通|折扣|discount|積分|points|單號|order\s*no|invoice\s*no|tel\b|電話)/i;
+
+const WALLET_BALANCE_SCREEN_RE =
+  /(?:總餘額|alipay\s*hk\s*餘額|錢包餘額|可用餘額|戶口結餘|帳戶結餘|賬戶結餘|total\s*balance|available\s*balance)/i;
+
+const PROMO_BANNER_NEAR_RE =
+  /(?:優惠券|折扣券|禮券|現金券|消費券|coupon|voucher|中移動|用戶專屬|立即領取|為你推薦|倍分|a\+\s*rewards|1\/1|交通)/i;
+
+/**
+ * 清除 Tesseract 繁體中文 OCR 常見的字元間空白（如「總 餘 額」→「總餘額」、「信 用 卡 還 款」→「信用卡還款」）
+ * 及小數點周邊多餘空白（如「47 . 00」→「47.00」）。
+ */
+export function collapseCjkOcrSpaces(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .map((raw) => {
+      let line = raw.replace(/\u00a0/g, ' ');
+      // 連續 CJK / 全形標點之間的多餘空白（用 lookahead 一次收合所有相鄰漢字）
+      line = line.replace(
+        /([\u4e00-\u9fff\u3000-\u303f\uff00-\uffef])[ \t]+(?=[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef])/g,
+        '$1',
+      );
+      // 收合小數點兩側空白
+      line = line.replace(/(\d)[ \t]*\.[ \t]*(\d{2})\b/g, '$1.$2');
+      return line;
+    })
+    .join('\n');
+}
 
 const LOCAL_HK_CATEGORY_HINTS: Array<{ re: RegExp; tokens: string[]; receiptType?: ReceiptOcrDraftDto['receiptType'] }> = [
   {
@@ -338,7 +365,8 @@ export function parseHkReceiptOrScreenshotOcrText(
   const hk = getHkDateParts(now);
   const fallbackIso = now.toISOString();
   const merchantRules = options.merchantRules ?? [];
-  const lines = rawText
+  const normalizedRawText = collapseCjkOcrSpaces(rawText);
+  const lines = normalizedRawText
     .split(/\r?\n/)
     .map((l) => l.replace(/\s+/g, ' ').trim())
     .filter((l) => l.length > 0);
@@ -346,7 +374,7 @@ export function parseHkReceiptOrScreenshotOcrText(
   const joinedTop = lines.slice(0, 10).join(' ');
   const accountHint =
     HK_WALLET_ACCOUNT_HINTS.find((h) => h.re.test(joinedTop))?.label ??
-    HK_WALLET_ACCOUNT_HINTS.find((h) => h.re.test(rawText))?.label ??
+    HK_WALLET_ACCOUNT_HINTS.find((h) => h.re.test(normalizedRawText))?.label ??
     null;
 
   // 1) 嘗試單行月結單／列表解析 + 多行手機銀行卡片式截圖解析，取辨識筆數較多者
@@ -491,8 +519,38 @@ export function parseHkReceiptOrScreenshotOcrText(
     candidates.push({ cents, score, hasTotalKw, rawToken, isIntegerMatch });
   };
 
+  const hasTotalKeywordAnywhere = lines.some((l) => TOTAL_KEYWORD_RE.test(l));
+  const isBalanceScreen =
+    !hasTotalKeywordAnywhere && lines.some((l) => WALLET_BALANCE_SCREEN_RE.test(l));
+
+  const isCompactPromoAmountNearBanner = (idx: number, rawLine: string): boolean => {
+    const trimmed = rawLine.trim();
+    if (
+      !/^[+-]?\s*(?:HKD|HK\$|\$)\s*\d{1,4}(?:\.\d{1,2})?(?:[優惠券折扣禮].*)?$/i.test(trimmed) &&
+      !/^HKD\s*\d{1,4}$/i.test(trimmed)
+    ) {
+      return false;
+    }
+    for (let offset = -3; offset <= 3; offset += 1) {
+      const neighbor = lines[idx + offset];
+      if (neighbor && PROMO_BANNER_NEAR_RE.test(neighbor)) return true;
+    }
+    return false;
+  };
+
   lines.forEach((line, idx) => {
-    if (IGNORE_AMOUNT_LINE_RE.test(line) && !TOTAL_KEYWORD_RE.test(line)) return;
+    if (isCompactPromoAmountNearBanner(idx, line)) return;
+    if (
+      IGNORE_AMOUNT_LINE_RE.test(line) &&
+      !TOTAL_KEYWORD_RE.test(line) &&
+      !(isBalanceScreen && WALLET_BALANCE_SCREEN_RE.test(line))
+    ) {
+      return;
+    }
+    // 餘額主頁跳過「昨日收益 + 0.00」與無金額優惠標籤，但保留緊接於餘額標題後的兩位小數金額
+    const prevLines = lines.slice(Math.max(0, idx - 3), idx);
+    const isRightAfterBalanceHeader =
+      isBalanceScreen && prevLines.some((pl) => WALLET_BALANCE_SCREEN_RE.test(pl));
     const cleanedForMoney = normalizeOcrMoneyLine(line);
     const hasTotalKw = TOTAL_KEYWORD_RE.test(line);
     const bottomBonus = idx >= Math.floor(lines.length * 0.5) ? 12 : 0;
@@ -506,6 +564,8 @@ export function parseHkReceiptOrScreenshotOcrText(
         const cents = parseHkdStringToCents(rawTok.replace(/,/g, ''));
         let score = 10 + bottomBonus;
         if (hasTotalKw) score += 120;
+        if (isRightAfterBalanceHeader && cents > 0) score += 140;
+        if (isBalanceScreen && WALLET_BALANCE_SCREEN_RE.test(line) && cents > 0) score += 140;
         if (hasCurrency) score += 35;
         if (lineItemCount >= 2 && lineItemSumCents > 0) {
           const diffRatio = Math.abs(cents - lineItemSumCents) / lineItemSumCents;
@@ -524,6 +584,7 @@ export function parseHkReceiptOrScreenshotOcrText(
         const cents = parseHkdStringToCents(rawTok.replace(/,/g, ''));
         let score = 15 + 35 + bottomBonus;
         if (hasTotalKw) score += 120;
+        if (isBalanceScreen && PROMO_BANNER_NEAR_RE.test(line)) continue;
         if (lineItemCount >= 2 && lineItemSumCents > 0) {
           const diffRatio = Math.abs(cents - lineItemSumCents) / lineItemSumCents;
           if (diffRatio <= 0.05) score += 90;
@@ -560,6 +621,11 @@ export function parseHkReceiptOrScreenshotOcrText(
     topCandidate?.cents ?? bestBatch[0]?.amountCents ?? 0;
 
   const warnings: string[] = [];
+  if (isBalanceScreen) {
+    warnings.push(
+      '偵測到似係電子錢包／銀行餘額主頁截圖；若要開戶或對齊現時餘額，建議使用「帳本 → 截圖一鍵開戶」。',
+    );
+  }
   let amountAutoRepaired = false;
   // 雙向 100 倍小數點移位交叉校驗：
   // 1) 誤讀 HK$1.00（100 分）但行項目加總為 HK$100.00（10,000 分）
@@ -811,7 +877,7 @@ export async function extractImageTextLocally(
         const text = sorted.join('\n');
         // 若包含中文字或足夠行數，直接採用；部分桌面系統 TextDetector 只支援拉丁字母則交由 Tesseract 補足繁中
         if (/[\u4e00-\u9fff]/.test(text) || sorted.length >= 4) {
-          return text;
+          return collapseCjkOcrSpaces(text);
         }
       }
     } catch {
@@ -823,7 +889,7 @@ export async function extractImageTextLocally(
   const processedBlob = await preprocessSmallReceiptForOcr(blob);
   const worker = await getOrInitTesseractWorker(onProgress);
   const result = await worker.recognize(processedBlob);
-  return String(result?.data?.text ?? '').trim();
+  return collapseCjkOcrSpaces(String(result?.data?.text ?? '').trim());
 }
 
 export async function parseReceiptWithLocalOcr(

@@ -60,6 +60,11 @@ export interface PurchaseAffordabilityPlan {
     monthlyExpenseCents: number;
     monthlyIncomeCents: number;
     monthlySavingsCents: number;
+    baselineSource: 'actual_cycles' | 'budget';
+    incomeCyclesCount: number;
+    expenseCyclesCount: number;
+    currentCycleIncomeCents: number;
+    savingsAllocationPct: number;
     emergencyBufferTargetCents: number;
     spendableCashAboveBufferCents: number;
     existingMonthlyInstallmentCents: number;
@@ -344,6 +349,15 @@ export function computePurchaseAffordabilityPlan(
         : `目前手頭可動用現金不足且帳本未見正數月均儲蓄，建議先調低目標價、補記每月收入或參考下方節流建議。`;
   }
 
+  const savingsAllocationPct = Math.round(savingsAllocationBps / 100);
+  if (
+    monthlySavingsCents > 0 &&
+    freedom.currentCycleIncomeCents === 0 &&
+    freedom.incomeCyclesCount > 0
+  ) {
+    verdictReason += `（註：本週期暫無收入，月均淨儲蓄係按近 3 期中 ${freedom.incomeCyclesCount} 期實測收入計算）`;
+  }
+
   return {
     itemName,
     targetPriceCents,
@@ -355,6 +369,11 @@ export function computePurchaseAffordabilityPlan(
       monthlyExpenseCents,
       monthlyIncomeCents,
       monthlySavingsCents,
+      baselineSource: freedom.baselineSource,
+      incomeCyclesCount: freedom.incomeCyclesCount,
+      expenseCyclesCount: freedom.expenseCyclesCount,
+      currentCycleIncomeCents: freedom.currentCycleIncomeCents,
+      savingsAllocationPct,
       emergencyBufferTargetCents,
       spendableCashAboveBufferCents,
       existingMonthlyInstallmentCents,

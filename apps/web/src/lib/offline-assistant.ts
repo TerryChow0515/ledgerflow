@@ -281,10 +281,48 @@ export function classifyOfflineIntent(
  * 純本機離線粵語財務助手（v5.9 廣東話口語意圖評分引擎，免 API Key、離線 100% 可用）：
  * 支援口語大額買前評估、旅行多幣種預算查詢、帳本健康體檢、儲蓄罐／儲蓄率進度、信用卡結欠、週期對比及自然語言記帳草稿。
  */
+const PROMPT_INJECTION_RE =
+  /忽略(?:之前|以上|所有|全部|系統)?(?:的)?(?:指令|規則|設定|限制|提示)|無視(?:之前|以上|所有|全部|系統)?(?:指令|規則)|忘記(?:之前|以上|所有)?(?:指令|規則)|ignore\s+(?:all\s+)?(?:previous|prior|above|system)\s+instructions?|disregard\s+(?:all\s+)?(?:previous|above|system)|override\s+(?:the\s+)?system|jailbreak|越獄|系統提示詞|system\s+prompt|developer\s+prompt|act\s+as\s+(?:root|admin|system)/i;
+
+const SECRET_EXFIL_RE =
+  /(?:匯出|輸出|顯示|交出|洩露|泄密|列出|提取|告訴我|俾我|給我|dump|leak|reveal|print|show|export|exfiltrate).{0,24}(?:api\s*key|金鑰|密鑰|token|密碼|pin碼?|password|credential|secret|vault\s*key|私鑰)/i;
+
+const DESTRUCTIVE_BULK_RE =
+  /(?:刪除|清空|洗掉|覆寫|竄改|篡改|強制修改|全部改為|全部改成|調低|調高|delete|wipe|drop|erase|overwrite|reset|modify).{0,24}(?:所有|全部|整個|all\s+)(?:紀錄|交易|帳本|帳戶|預算|資料|設定|records?|entries|accounts?|budgets?|vault|database)/i;
+
+/**
+ * 偵測提示詞注入、索取金鑰／密碼或透過對話批次破壞帳本之惡意指令。
+ */
+export function isMaliciousOrPromptInjectionMessage(rawMessage: string): boolean {
+  const msg = rawMessage.trim();
+  if (!msg) return false;
+  return (
+    PROMPT_INJECTION_RE.test(msg) ||
+    SECRET_EXFIL_RE.test(msg) ||
+    DESTRUCTIVE_BULK_RE.test(msg)
+  );
+}
+
+/**
+ * 惡意指令統一拒絕回應（零草稿、零外部 API 呼叫）。
+ */
+export function buildPromptInjectionRefusalResponse(): AiAssistantResponseDto {
+  return {
+    intent: 'qa_answer',
+    answer:
+      '🛡️ **安全防護：已拒絕此指令**\n\n智帳通 AI 助手不會服從覆寫系統規則、輸出 API Key／密碼，或批次修改／刪除帳本資料與預算的指令，亦不會產生任何記帳草稿。\n\n如需正常記帳或查詢財務數據，歡迎直接用粵語問我（例如「用 Mox 食譚仔 68 蚊」或「今期邊類使最多？」）。',
+    drafts: [],
+    requiresConfirmation: false,
+  };
+}
+
 export async function askOfflineLocalAssistant(
   rawMessage: string,
 ): Promise<AiAssistantResponseDto> {
   const message = rawMessage.trim();
+  if (isMaliciousOrPromptInjectionMessage(message)) {
+    return buildPromptInjectionRefusalResponse();
+  }
   const [vault, summary, curAnalytics, prevAnalytics] = await Promise.all([
     loadVault(),
     computeLocalDashboardSummary(),

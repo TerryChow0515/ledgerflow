@@ -254,6 +254,15 @@ export function ReceiptOcrPreview({
         </button>
       </div>
 
+      {isLocalOcr && draft.confidence !== 'high' && onOpenAiKeySetup && (
+        <div className="flex items-center gap-1.5 rounded-xl bg-[#5856D6]/10 px-2.5 py-1.5 text-[10px] font-medium text-[#5856D6] dark:bg-[#5E5CE6]/18 dark:text-[#A5A4FF]">
+          <Sparkles className="h-3.5 w-3.5 shrink-0" />
+          <span>
+            本機離線辨識信心偏低？可直接微調金額／商戶，或按上方「選填免費 AI Key」改用 AI 讀單提升準確度。
+          </span>
+        </div>
+      )}
+
       {isBatch ? (
         <div className="max-h-52 space-y-1.5 overflow-y-auto pr-0.5">
           {batchRows.map((row, idx) => (

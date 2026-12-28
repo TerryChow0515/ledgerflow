@@ -41,10 +41,20 @@ export function detectPaydayRitual(params: {
   entries: JournalEntryDto[];
   paydayOfMonth: number;
   cycleKey: string;
+  cycleStartDate?: string;
+  cycleEndDate?: string;
   dismissedCycleKey?: string | null;
   asOfDateKey?: string;
 }): PaydayRitualStatus {
-  const { entries, paydayOfMonth, cycleKey, dismissedCycleKey, asOfDateKey } = params;
+  const {
+    entries,
+    paydayOfMonth,
+    cycleKey,
+    cycleStartDate,
+    cycleEndDate,
+    dismissedCycleKey,
+    asOfDateKey,
+  } = params;
   if (dismissedCycleKey && dismissedCycleKey === cycleKey) {
     return { shouldShow: false, reason: null, suggestedIncomeCents: null, cycleKey };
   }
@@ -59,13 +69,16 @@ export function detectPaydayRitual(params: {
   const todayMs = dateKeyToUtcMs(todayKey);
   const todayDay = Number(todayKey.slice(8, 10));
 
-  // 1. 檢查近 3 日內是否有大額薪金收入（>= HK$3,000；非薪金分類如股息／兼職／其他收入不誤觸發）
+  // 1. 檢查本週期近 3 日內是否有大額薪金收入（>= HK$3,000；非薪金分類或週期外舊薪金不誤觸發）
   let recentSalary: JournalEntryDto | null = null;
   for (const e of entries) {
     if (e.txKind !== 'income' || e.excludeFromBudget || e.amountCents < 300_000) continue;
     const revLine = e.lines.find((l) => l.accountKind === 'revenue');
     if (revLine && !/薪金|人工|salary|payroll/i.test(revLine.accountName)) continue;
-    const eMs = dateKeyToUtcMs(getHkDateKey(e.occurredAt));
+    const eDateKey = getHkDateKey(e.occurredAt);
+    if (cycleStartDate && eDateKey < cycleStartDate) continue;
+    if (cycleEndDate && eDateKey > cycleEndDate) continue;
+    const eMs = dateKeyToUtcMs(eDateKey);
     const diffDays = Math.floor((todayMs - eMs) / 86_400_000);
     if (diffDays >= 0 && diffDays <= 3) {
       if (!recentSalary || e.amountCents > recentSalary.amountCents) {

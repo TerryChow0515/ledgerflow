@@ -340,8 +340,8 @@ describe('v3.0 Local-First Double-Entry Vault Engine', () => {
     expect(rows[1]!.expenseAccountName).toBe('日常雜費');
     expect(rows[1]!.selected).toBe(true);
 
-    // 3. NETFLIX 自動分類為「娛樂購物」
-    expect(rows[2]!.expenseAccountName).toBe('娛樂購物');
+    // 3. NETFLIX 自動分類為「固定訂閱」
+    expect(rows[2]!.expenseAccountName).toBe('固定訂閱');
     expect(rows[2]!.amountCents).toBe(7_800);
 
     // 4. AUTOPAY PAYMENT 自動標記為還卡數通知且預設取消勾選

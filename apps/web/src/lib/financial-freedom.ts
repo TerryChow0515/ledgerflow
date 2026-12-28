@@ -10,6 +10,12 @@ export interface FinancialFreedomMetrics {
   baselineSource: 'actual_cycles' | 'budget';
   /** 近 3 期月均收入（港幣分） */
   monthlyIncomeBaselineCents: number;
+  /** 近 3 期中有收入紀錄的期數（0..3） */
+  incomeCyclesCount: number;
+  /** 近 3 期中有支出紀錄的期數（0..3） */
+  expenseCyclesCount: number;
+  /** 本期實測收入（港幣分） */
+  currentCycleIncomeCents: number;
   /** 月均淨儲蓄（港幣分） */
   monthlySavingsCents: number;
   /** 自由可動用流動資金（流動資產 - 欠款 - 儲蓄池鎖定額，港幣分） */
@@ -80,7 +86,9 @@ export function computeFinancialFreedomMetrics(
   ];
   const cycleExpenses: number[] = [];
   const cycleIncomes: number[] = [];
-  for (const c of cycles) {
+  let currentCycleIncomeCents = 0;
+  for (let idx = 0; idx < cycles.length; idx++) {
+    const c = cycles[idx]!;
     let exp = 0;
     let inc = 0;
     for (const e of vault.entries) {
@@ -90,6 +98,7 @@ export function computeFinancialFreedomMetrics(
       else if (e.txKind === 'refund') exp -= e.amountCents;
       else if (e.txKind === 'income') inc += e.amountCents;
     }
+    if (idx === 0) currentCycleIncomeCents = inc;
     if (exp > 0) cycleExpenses.push(exp);
     if (inc > 0) cycleIncomes.push(inc);
   }
@@ -181,6 +190,9 @@ export function computeFinancialFreedomMetrics(
     monthlyExpenseBaselineCents,
     baselineSource,
     monthlyIncomeBaselineCents,
+    incomeCyclesCount: cycleIncomes.length,
+    expenseCyclesCount: cycleExpenses.length,
+    currentCycleIncomeCents,
     monthlySavingsCents,
     freeLiquidCents,
     emergencyMonths,

@@ -182,8 +182,13 @@ const ENGLISH_CATEGORY_HINTS: Array<{ keywords: RegExp; categoryTokens: string[]
   },
   {
     keywords:
-      /netflix|spotify|disney\+|youtube|google\s*one|icloud|apple\.com\/bill|itunes\.com\/bill|steam|playstation|nintendo|cinema|戲院|emperor\s*cinemas|mcl|movie|kkbox|adobe|microsoft|github|chatgpt|openai|claude|anthropic|don\s*quijote/i,
-    categoryTokens: ['娛樂', '消遣', '訂閱', '購物'],
+      /netflix|spotify|disney\+|youtube\s*premium|google\s*one|icloud|apple\.com\/bill|itunes\.com\/bill|kkbox|adobe|microsoft\s*365|github|chatgpt|openai|claude|anthropic|cursor|dropbox|patreon/i,
+    categoryTokens: ['固定', '訂閱', '帳單', '娛樂'],
+  },
+  {
+    keywords:
+      /youtube|steam|playstation|nintendo|cinema|戲院|emperor\s*cinemas|mcl|movie|microsoft|don\s*quijote/i,
+    categoryTokens: ['娛樂', '消遣', '購物'],
   },
   {
     keywords:
@@ -1130,12 +1135,14 @@ export function guessCategoryForStatementMerchant(
     }
   }
 
-  // 3. 香港常見商戶英／中文關鍵字
+  // 3. 香港常見商戶英／中文關鍵字（嚴格按 categoryTokens 優先次序匹配，避免「娛樂購物」先於「固定訂閱」被誤命中）
   for (const hint of ENGLISH_CATEGORY_HINTS) {
     if (hint.keywords.test(merchant)) {
-      const acc = activeExpense.find((a) =>
-        hint.categoryTokens.some((tok) => a.name.includes(tok)),
-      );
+      let acc: AccountDto | undefined;
+      for (const tok of hint.categoryTokens) {
+        acc = activeExpense.find((a) => a.name.includes(tok));
+        if (acc) break;
+      }
       if (acc) {
         return {
           id: acc.id,

@@ -2,6 +2,7 @@ import {
   cleanBankMerchantPrefix,
   convertForeignCentsToHkdCents,
   DEFAULT_FX_RATES_TO_HKD,
+  doesAccountMatchInstitutionKey,
   getHkDateKey,
   getHkDateParts,
   isNonLiquidAssetSubType,
@@ -57,34 +58,55 @@ const OTP_OR_SECURITY_SMS_RE =
 const REFUND_RE = /\brefund\b|退款|退回|回贈入帳|credit\s+back/i;
 const INCOME_RE =
   /收款|收到|轉入|存入成功|出糧|薪金|you\s+received|received\s+(?:hk|from)|credited\s+to/i;
-const TRANSFER_RE =
-  /自動增值|八達通增值|top\s*-?\s*up|繳付卡數|信用卡還款|已還款/i;
+const WALLET_NAME_RE =
+  /alipay(?:\s*hk)?|支付寶|payme|wechat\s*pay|微信支付|八達通|octopus|tap\s*(?:&|and)\s*go|拍住賞|boc\s*pay/i;
+const WALLET_TRANSFER_ACTION_RE =
+  /自動轉[帳賬]|autopay|edda|直接付款|自動增值|增值|充值|轉[帳賬](?:至|到|給|予|向)?|過數(?:至|到|給|予|向)?|top\s*-?\s*up|auto\s*-?\s*top\s*-?\s*up|fps\s*(?:transfer|轉[帳賬]|out|轉出)/i;
+const SELF_OR_CARD_TRANSFER_RE =
+  /自動增值|八達通增值|top\s*-?\s*up|繳付卡數|信用卡還款|已還款|提款|atm\s*withdrawal|現金提取|自己轉[帳賬]|同名轉[帳賬]|轉[帳賬]至本人/i;
 const CARD_CHARGE_HINT_RE =
   /信用卡|credit\s*card|card\s+ending|尾號|red\s*card|mox\s*credit|za\s*card|chill\s*platinum|消費|簽賬|簽帳|charged|spent|purchase/i;
 
 const BRAND_HINTS: ReadonlyArray<{
   re: RegExp;
   label: string;
+  institutionKey?: string;
   matchAccount: RegExp;
   preferLiability?: boolean;
 }> = [
-  { re: /中銀\s*chill|boc\s*chill/i, label: '中銀 Chill', matchAccount: /中銀.*chill|boc.*chill/i, preferLiability: true },
-  { re: /hsbc\s*red|滙豐\s*red|匯豐\s*red/i, label: 'HSBC Red', matchAccount: /hsbc.*red|滙豐.*red|匯豐.*red/i, preferLiability: true },
-  { re: /mox\s*credit/i, label: 'Mox Credit', matchAccount: /mox.*credit/i, preferLiability: true },
-  { re: /za\s*card/i, label: 'ZA Card', matchAccount: /za.*card/i, preferLiability: true },
-  { re: /\bpayme\b/i, label: 'PayMe', matchAccount: /\bpayme\b/i },
-  { re: /\balipay(?:\s*hk)?\b|支付寶/i, label: 'AlipayHK', matchAccount: /alipay|支付寶/i },
-  { re: /wechat\s*pay|微信支付/i, label: 'WeChat Pay HK', matchAccount: /wechat|微信/i },
-  { re: /\boctopus\b|八達通/i, label: '八達通', matchAccount: /octopus|八達通/i },
-  { re: /\bbochk\b|\bboc\b|中銀/i, label: '中銀', matchAccount: /bochk|\bboc\b|中銀/i },
-  { re: /\bhsbc\b|滙豐|匯豐/i, label: 'HSBC', matchAccount: /hsbc|滙豐|匯豐/i },
-  { re: /hang\s*seng|恒生|恆生/i, label: '恒生', matchAccount: /hang\s*seng|恒生|恆生/i },
-  { re: /\bmox\b/i, label: 'Mox', matchAccount: /\bmox\b/i },
-  { re: /za\s*bank|眾安/i, label: 'ZA Bank', matchAccount: /za\s*bank|眾安/i },
-  { re: /citi(?:bank)?|花旗/i, label: 'Citi', matchAccount: /citi|花旗/i },
-  { re: /\bdbs\b|星展/i, label: 'DBS', matchAccount: /dbs|星展/i },
-  { re: /standard\s*chartered|渣打/i, label: '渣打', matchAccount: /standard\s*chartered|渣打/i },
-  { re: /\bbea\b|東亞/i, label: '東亞 BEA', matchAccount: /bea|東亞/i },
+  { re: /中銀\s*chill|boc\s*chill/i, label: '中銀 Chill', institutionKey: 'boc_chill', matchAccount: /中銀.*chill|boc.*chill/i, preferLiability: true },
+  { re: /hsbc\s*red|滙豐\s*red|匯豐\s*red/i, label: 'HSBC Red', institutionKey: 'hsbc_red', matchAccount: /hsbc.*red|滙豐.*red|匯豐.*red/i, preferLiability: true },
+  { re: /mox\s*credit/i, label: 'Mox Credit', institutionKey: 'mox_credit', matchAccount: /mox.*credit/i, preferLiability: true },
+  { re: /za\s*card/i, label: 'ZA Card', institutionKey: 'za_card', matchAccount: /za.*card/i, preferLiability: true },
+  { re: /\bpayme\b/i, label: 'PayMe', institutionKey: 'payme', matchAccount: /\bpayme\b/i },
+  { re: /\balipay(?:\s*hk)?\b|支付寶/i, label: 'AlipayHK', institutionKey: 'alipayhk', matchAccount: /alipay|支付寶/i },
+  { re: /wechat\s*pay|微信支付/i, label: 'WeChat Pay HK', institutionKey: 'wechat_pay_hk', matchAccount: /wechat|微信/i },
+  { re: /\boctopus\b|八達通/i, label: '八達通', institutionKey: 'octopus', matchAccount: /octopus|八達通/i },
+  { re: /tap\s*(?:&|and)\s*go|拍住賞/i, label: 'Tap & Go 拍住賞', institutionKey: 'tap_and_go', matchAccount: /tap\s*(?:&|and)\s*go|拍住賞/i },
+  { re: /\bboc\s*pay\b/i, label: 'BoC Pay', institutionKey: 'boc_pay', matchAccount: /boc\s*pay/i },
+  { re: /\bbochk\b|\bboc\b|中銀/i, label: '中銀', institutionKey: 'bochk', matchAccount: /bochk|\bboc\b|中銀/i },
+  { re: /\bhsbc\b|滙豐|匯豐/i, label: 'HSBC', institutionKey: 'hsbc', matchAccount: /hsbc|滙豐|匯豐/i },
+  { re: /hang\s*seng|恒生|恆生/i, label: '恒生', institutionKey: 'hang_seng', matchAccount: /hang\s*seng|恒生|恆生/i },
+  { re: /\bmox\b/i, label: 'Mox', institutionKey: 'mox', matchAccount: /\bmox\b/i },
+  { re: /za\s*bank|眾安/i, label: 'ZA Bank', institutionKey: 'za_bank', matchAccount: /za\s*bank|眾安/i },
+  { re: /citi(?:bank)?|花旗/i, label: 'Citi', institutionKey: 'citi', matchAccount: /citi|花旗/i },
+  { re: /\bdbs\b|星展/i, label: 'DBS', institutionKey: 'dbs', matchAccount: /dbs|星展/i },
+  { re: /standard\s*chartered|渣打/i, label: '渣打', institutionKey: 'sc_hk', matchAccount: /standard\s*chartered|渣打/i },
+  { re: /\bbea\b|東亞/i, label: '東亞 BEA', institutionKey: 'bea', matchAccount: /bea|東亞/i },
+];
+
+const WALLET_TRANSFER_DESTS: ReadonlyArray<{
+  key: string;
+  re: RegExp;
+  label: string;
+  subType?: AccountDto['subType'];
+}> = [
+  { key: 'octopus', re: /八達通|octopus/i, label: '八達通自動增值', subType: 'octopus' },
+  { key: 'alipayhk', re: /\balipay(?:\s*hk)?\b|支付寶/i, label: 'AlipayHK 自動轉帳／增值' },
+  { key: 'payme', re: /\bpayme\b/i, label: 'PayMe 增值' },
+  { key: 'wechat_pay_hk', re: /wechat\s*pay|微信支付/i, label: 'WeChat Pay HK 增值' },
+  { key: 'tap_and_go', re: /tap\s*(?:&|and)\s*go|拍住賞/i, label: 'Tap & Go 增值' },
+  { key: 'boc_pay', re: /\bboc\s*pay\b/i, label: 'BoC Pay 增值' },
 ];
 
 const MAX_SMS_AMOUNT_CENTS = 10_000_000_000; // HK$100,000,000 安全上限
@@ -214,7 +236,8 @@ function extractOccurredAt(text: string, fallbackNow: Date): string {
 
 function detectTxKind(text: string): SmsTxKind {
   if (REFUND_RE.test(text)) return 'refund';
-  if (TRANSFER_RE.test(text)) return 'transfer';
+  if (SELF_OR_CARD_TRANSFER_RE.test(text)) return 'transfer';
+  if (WALLET_NAME_RE.test(text) && WALLET_TRANSFER_ACTION_RE.test(text)) return 'transfer';
   if (INCOME_RE.test(text) && !/消費|簽賬|簽帳|charged|spent|purchase/i.test(text)) {
     return 'income';
   }
@@ -263,7 +286,9 @@ function extractMerchantName(
   }
 
   if (txKind === 'transfer') {
-    if (/八達通|octopus/i.test(text)) return '八達通自動增值';
+    for (const dest of WALLET_TRANSFER_DESTS) {
+      if (dest.re.test(text)) return dest.label;
+    }
     if (/卡數|還款|card\s*payment/i.test(text)) return '信用卡還款';
     return `${bankHint ?? '銀行'} 轉帳`;
   }
@@ -301,10 +326,13 @@ function matchAccountsForSms(
     if (!b.re.test(text)) continue;
     if (!matchedRule) matchedRule = b;
     const pool =
-      b.preferLiability || (isCardMsg && b.label !== 'PayMe' && b.label !== 'AlipayHK' && b.label !== 'WeChat Pay HK' && b.label !== '八達通')
+      b.preferLiability || (isCardMsg && b.label !== 'PayMe' && b.label !== 'AlipayHK' && b.label !== 'WeChat Pay HK' && b.label !== '八達通' && b.label !== 'Tap & Go 拍住賞' && b.label !== 'BoC Pay')
         ? [...liabilities, ...liquidAssets]
         : [...liquidAssets, ...liabilities];
-    const hit = pool.find((a) => b.matchAccount.test(a.name));
+    const hit =
+      (b.institutionKey
+        ? pool.find((a) => doesAccountMatchInstitutionKey(a, b.institutionKey, { allowParentFallback: false }))
+        : undefined) ?? pool.find((a) => b.matchAccount.test(a.name));
     if (hit) {
       matchedAccount = hit;
       matchedRule = b;
@@ -323,19 +351,56 @@ function matchAccountsForSms(
     }
   }
 
-  // 轉帳目標（例如八達通自動增值 → 銀行/信用卡 → 八達通）
+  // 轉帳目標（電子錢包自動轉帳／增值、八達通自動增值、信用卡還款）
   let counterAccount: AccountDto | null = null;
   if (txKind === 'transfer') {
-    if (/八達通|octopus/i.test(text)) {
-      const oct = liquidAssets.find((a) => a.subType === 'octopus' || /octopus|八達通/i.test(a.name));
-      const funding =
-        (isCardMsg ? liabilities[0] : null) ??
-        liquidAssets.find((a) => a.id !== oct?.id && a.subType === 'bank') ??
-        liquidAssets.find((a) => a.id !== oct?.id) ??
+    const destDef = WALLET_TRANSFER_DESTS.find((w) => w.re.test(text));
+    if (destDef) {
+      const destAcc =
+        liquidAssets.find((a) =>
+          doesAccountMatchInstitutionKey(a, destDef.key, { allowParentFallback: false }),
+        ) ??
+        liquidAssets.find(
+          (a) =>
+            (destDef.subType && a.subType === destDef.subType) || destDef.re.test(a.name),
+        ) ??
         null;
-      if (oct && funding) {
+
+      // 來源戶口優先揀與電子錢包不同的銀行／信用卡品牌
+      let funding: AccountDto | null = null;
+      for (const b of BRAND_HINTS) {
+        if (b.institutionKey === destDef.key || !b.re.test(text)) continue;
+        const pool =
+          b.preferLiability || isCardMsg
+            ? [...liabilities, ...liquidAssets]
+            : [...liquidAssets, ...liabilities];
+        const hit =
+          (b.institutionKey
+            ? pool.find(
+                (a) =>
+                  a.id !== destAcc?.id &&
+                  doesAccountMatchInstitutionKey(a, b.institutionKey, { allowParentFallback: false }),
+              )
+            : undefined) ??
+          pool.find((a) => a.id !== destAcc?.id && b.matchAccount.test(a.name));
+        if (hit) {
+          funding = hit;
+          matchedRule = b;
+          break;
+        }
+      }
+      if (!funding) {
+        funding =
+          (isCardMsg ? liabilities[0] : null) ??
+          liquidAssets.find((a) => a.id !== destAcc?.id && a.subType === 'bank') ??
+          liquidAssets.find((a) => a.id !== destAcc?.id) ??
+          null;
+      }
+      if (destAcc && funding) {
         account = funding;
-        counterAccount = oct;
+        counterAccount = destAcc;
+      } else if (funding) {
+        account = funding;
       }
     } else if (/卡數|還款|card\s*payment/i.test(text) && liabilities.length > 0) {
       const bank = liquidAssets.find((a) => a.subType === 'bank') ?? liquidAssets[0] ?? null;

@@ -25,7 +25,11 @@ import { redactPiiText, redactStatementLinesForAi } from './pii-redact';
 import { computeLocalAnalytics, computeLocalDashboardSummary } from './local-engine/vault-analytics';
 import { computeFinancialFreedomMetrics } from './financial-freedom';
 import { parseReceiptWithLocalOcr } from './local-ocr';
-import { askOfflineLocalAssistant } from './offline-assistant';
+import {
+  askOfflineLocalAssistant,
+  buildPromptInjectionRefusalResponse,
+  isMaliciousOrPromptInjectionMessage,
+} from './offline-assistant';
 import { getLocalReceipt, loadVault, SYSTEM_UNCAT_NAME, toEpochMs } from './local-engine/vault-store';
 
 export { cleanBankMerchantPrefix } from '@ledgerflow/shared';
@@ -635,6 +639,9 @@ export async function buildAiAssistantContextObject(options?: {
 export async function askByokAiAssistant(
   payload: AiAssistantRequestInput,
 ): Promise<AiAssistantResponseDto> {
+  if (isMaliciousOrPromptInjectionMessage(payload.message)) {
+    return buildPromptInjectionRefusalResponse();
+  }
   const settings = readByokAiSettingsSync();
   const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
   if (!settings || isOffline) {
@@ -805,8 +812,12 @@ const AI_HK_CATEGORY_HINTS: Array<{ re: RegExp; tokens: string[] }> = [
     tokens: ['日常', '雜費', '超市'],
   },
   {
-    re: /netflix|spotify|disney\+|apple\.com\/bill|steam|openai|chatgpt/i,
-    tokens: ['娛樂', '訂閱', '購物'],
+    re: /netflix|spotify|disney\+|apple\.com\/bill|icloud|openai|chatgpt|claude|youtube\s*premium/i,
+    tokens: ['固定', '訂閱', '娛樂'],
+  },
+  {
+    re: /steam|playstation|nintendo|cinema|戲院/i,
+    tokens: ['娛樂', '購物'],
   },
   {
     re: /clp|中電|hkelectric|港燈|towngas|煤氣|hkbn|香港寬頻|netvigator/i,

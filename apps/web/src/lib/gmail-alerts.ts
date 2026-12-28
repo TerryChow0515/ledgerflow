@@ -66,8 +66,12 @@ const HK_CATEGORY_KEYWORDS: Array<{ re: RegExp; tokens: string[] }> = [
     tokens: ['日常', '雜費', '超市', '購物'],
   },
   {
-    re: /netflix|spotify|disney\+|youtube|icloud|apple\.com\/bill|steam|cinema|戲院|chatgpt|openai|claude/i,
-    tokens: ['娛樂', '訂閱', '消遣'],
+    re: /netflix|spotify|disney\+|youtube\s*premium|icloud|apple\.com\/bill|chatgpt|openai|claude/i,
+    tokens: ['固定', '訂閱', '娛樂'],
+  },
+  {
+    re: /youtube|steam|cinema|戲院/i,
+    tokens: ['娛樂', '消遣'],
   },
   {
     re: /clp|中電|hkelectric|港燈|towngas|煤氣|hkbn|香港寬頻|netvigator|csl|smartone|3hk|cmhk|insurance|保險/i,

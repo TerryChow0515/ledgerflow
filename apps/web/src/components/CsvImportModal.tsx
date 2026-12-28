@@ -82,7 +82,9 @@ export function CsvImportModal({
   const [missingPickByHint, setMissingPickByHint] = useState<Record<string, string>>({});
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [committing, setCommitting] = useState(false);
-  const [preserveCurrentBalance, setPreserveCurrentBalance] = useState(true);
+  const [preserveCurrentBalance, setPreserveCurrentBalance] = useState(false);
+  const [preserveManuallyToggled, setPreserveManuallyToggled] = useState(false);
+  const [anchoredAccountIds, setAnchoredAccountIds] = useState<Set<string>>(() => new Set());
   const [autoPairFpsUpgrades, setAutoPairFpsUpgrades] = useState(true);
   const [columnMappingOverride, setColumnMappingOverride] = useState<CsvColumnMappingDto | null>(null);
   const [rememberFingerprint, setRememberFingerprint] = useState(true);
@@ -105,12 +107,29 @@ export function CsvImportModal({
     setRows([]);
     setCsvText('');
     setFileName(null);
-    setPreserveCurrentBalance(true);
+    setPreserveCurrentBalance(false);
+    setPreserveManuallyToggled(false);
+    let active = true;
+    void loadVault().then((v) => {
+      if (!active) return;
+      setAnchoredAccountIds(new Set(Object.keys(v.balanceAnchors ?? {})));
+    });
     setAutoPairFpsUpgrades(true);
     setColumnMappingOverride(null);
     setRememberFingerprint(true);
     setShowColumnMapper(false);
+    return () => {
+      active = false;
+    };
   }, [open]);
+
+  useEffect(() => {
+    if (!open || preserveManuallyToggled || !accountId) return;
+    const acc = paymentAccounts.find((a) => a.id === accountId);
+    setPreserveCurrentBalance(
+      Boolean(acc && (acc.balanceCents !== 0 || anchoredAccountIds.has(acc.id))),
+    );
+  }, [open, accountId, paymentAccounts, anchoredAccountIds, preserveManuallyToggled]);
 
   useEffect(() => {
     if (!open || !initialFile) return;
@@ -983,7 +1002,10 @@ export function CsvImportModal({
                   role="switch"
                   aria-checked={preserveCurrentBalance}
                   aria-label="僅補齊歷史資料（保持現時戶口餘額不變）"
-                  onClick={() => setPreserveCurrentBalance((v) => !v)}
+                  onClick={() => {
+                    setPreserveManuallyToggled(true);
+                    setPreserveCurrentBalance((v) => !v);
+                  }}
                   className={`relative inline-flex h-[26px] w-[46px] shrink-0 items-center rounded-full transition-colors ${
                     preserveCurrentBalance
                       ? 'bg-[#34C759] dark:bg-[#30D158]'

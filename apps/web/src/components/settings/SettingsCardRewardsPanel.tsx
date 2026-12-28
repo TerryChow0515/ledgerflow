@@ -425,6 +425,33 @@ export function SettingsCardRewardsPanel({
                               />
                             </div>
                           )}
+                          {(() => {
+                            const catRateChips = Object.entries(sum.config.categoryRatesBps)
+                              .filter(([, bps]) => typeof bps === 'number' && bps >= 0)
+                              .map(([catId, rateBps]) => {
+                                const cat = expenseCategories.find((c) => c.id === catId);
+                                if (!cat) return null;
+                                return { id: catId, icon: cat.icon || '🏷️', name: cat.name, rateBps };
+                              })
+                              .filter(
+                                (x): x is { id: string; icon: string; name: string; rateBps: number } =>
+                                  Boolean(x),
+                              )
+                              .sort((a, b) => b.rateBps - a.rateBps);
+                            if (catRateChips.length === 0) return null;
+                            return (
+                              <div className="flex flex-wrap gap-1 pt-0.5">
+                                {catRateChips.map((chip) => (
+                                  <span
+                                    key={chip.id}
+                                    className="rounded-full bg-[#007AFF]/10 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-[#007AFF] dark:bg-[#0A84FF]/18 dark:text-[#64D2FF]"
+                                  >
+                                    {chip.icon} {chip.name} {formatBpsAsPercent(chip.rateBps)}
+                                  </span>
+                                ))}
+                              </div>
+                            );
+                          })()}
                         </div>
                       ) : (
                         <p className="mt-0.5 text-[11px] text-[#8E8E93]">

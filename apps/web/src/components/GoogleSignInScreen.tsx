@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CheckCircle2, Cloud, KeyRound, Lock, ShieldCheck, Smartphone, X } from 'lucide-react';
 import {
   getGoogleClientId,
+  preloadGoogleIdentityScript,
   saveGoogleClientIdOverride,
   setGuestModeChosen,
   signInWithGoogleAndSync,
@@ -27,6 +28,10 @@ export function GoogleSignInScreen({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const native = isNativeApp();
+
+  useEffect(() => {
+    preloadGoogleIdentityScript();
+  }, []);
 
   async function handleGoogleLogin() {
     setError(null);

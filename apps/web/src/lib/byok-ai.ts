@@ -133,6 +133,239 @@ interface StoredByokAiSettings extends Partial<ByokAiSettings> {
   encryptedApiKey?: LocalEnvelope;
 }
 
+export interface ByokModelOption {
+  id: string;
+  label: string;
+  free?: boolean;
+  vision?: boolean;
+}
+
+export const BYOK_PROVIDER_MODELS: Record<ByokAiProvider, ByokModelOption[]> = {
+  openrouter: [
+    {
+      id: 'google/gemini-2.5-flash-lite',
+      label: 'Gemini 2.5 Flash Lite（推薦・極速省錢・支援讀圖）',
+      vision: true,
+    },
+    {
+      id: 'google/gemini-2.5-flash',
+      label: 'Gemini 2.5 Flash（均衡準確・支援讀圖）',
+      vision: true,
+    },
+    {
+      id: 'google/gemini-2.0-flash-exp:free',
+      label: 'Gemini 2.0 Flash Exp（免費・支援讀圖）',
+      free: true,
+      vision: true,
+    },
+    {
+      id: 'google/gemini-2.5-pro',
+      label: 'Gemini 2.5 Pro（高準確分析・支援讀圖）',
+      vision: true,
+    },
+    {
+      id: 'anthropic/claude-sonnet-4',
+      label: 'Claude Sonnet 4（財務問答最強）',
+      vision: true,
+    },
+    {
+      id: 'openai/gpt-4o-mini',
+      label: 'GPT-4o mini（快速穩定・支援讀圖）',
+      vision: true,
+    },
+    {
+      id: 'deepseek/deepseek-chat-v3-0324:free',
+      label: 'DeepSeek V3（免費・純文字）',
+      free: true,
+    },
+    {
+      id: 'qwen/qwen2.5-vl-72b-instruct:free',
+      label: 'Qwen 2.5 VL 72B（免費・中文讀圖）',
+      free: true,
+      vision: true,
+    },
+    {
+      id: 'openrouter/auto',
+      label: 'OpenRouter Auto（自動揀選最適模型）',
+    },
+  ],
+  gemini: [
+    {
+      id: 'gemini-2.5-flash-lite',
+      label: 'Gemini 2.5 Flash Lite（推薦・極速免費額度）',
+      free: true,
+      vision: true,
+    },
+    {
+      id: 'gemini-2.5-flash',
+      label: 'Gemini 2.5 Flash（均衡準確・支援讀圖）',
+      free: true,
+      vision: true,
+    },
+    {
+      id: 'gemini-2.5-pro',
+      label: 'Gemini 2.5 Pro（深度分析・支援讀圖）',
+      vision: true,
+    },
+    {
+      id: 'gemini-2.0-flash',
+      label: 'Gemini 2.0 Flash（穩定快模型）',
+      free: true,
+      vision: true,
+    },
+    {
+      id: 'gemini-3.8-flash',
+      label: 'Gemini 3.8 Flash（預設最新）',
+      vision: true,
+    },
+  ],
+  custom: [
+    { id: 'gpt-4o-mini', label: 'GPT-4o mini（OpenAI 推薦快模型）', vision: true },
+    { id: 'gpt-4o', label: 'GPT-4o（高精度視覺）', vision: true },
+    { id: 'deepseek-chat', label: 'DeepSeek Chat（高性價比文字）' },
+    { id: 'llama-3.3-70b-versatile', label: 'Llama 3.3 70B（Groq 極速）' },
+    { id: 'Qwen/Qwen2.5-72B-Instruct', label: 'Qwen 2.5 72B（SiliconFlow）' },
+  ],
+};
+
+function mergeModelOptions(
+  curated: ByokModelOption[],
+  live: ByokModelOption[],
+  maxTotal = 80,
+): ByokModelOption[] {
+  const seen = new Set<string>();
+  const out: ByokModelOption[] = [];
+  for (const item of [...curated, ...live]) {
+    const id = item.id.trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ ...item, id });
+    if (out.length >= maxTotal) break;
+  }
+  return out;
+}
+
+const MAJOR_OPENROUTER_PREFIX_RE =
+  /^(?:google\/gemini|anthropic\/claude|openai\/gpt|deepseek\/|qwen\/|meta-llama\/)/i;
+
+/**
+ * 即時向供應商拉取可用模型清單並與內置精選清單合併去重；離線或失敗時安全回退至精選清單。
+ */
+export async function fetchAvailableByokModels(
+  provider: ByokAiProvider,
+  apiKey?: string,
+  baseUrl?: string,
+): Promise<ByokModelOption[]> {
+  const curated = BYOK_PROVIDER_MODELS[provider];
+  const controller = new AbortController();
+  const timer =
+    typeof globalThis.setTimeout === 'function'
+      ? globalThis.setTimeout(() => controller.abort(), 10_000)
+      : null;
+
+  try {
+    if (provider === 'openrouter') {
+      const res = await fetch('https://openrouter.ai/api/v1/models', {
+        signal: controller.signal,
+      });
+      if (!res.ok) return curated;
+      const json = (await res.json()) as {
+        data?: Array<{
+          id?: string;
+          name?: string;
+          pricing?: { prompt?: string; completion?: string };
+        }>;
+      };
+      const rows = Array.isArray(json.data) ? json.data : [];
+      const live: ByokModelOption[] = [];
+      for (const r of rows) {
+        const id = typeof r.id === 'string' ? r.id.trim() : '';
+        if (!id) continue;
+        const isFree =
+          id.endsWith(':free') ||
+          (r.pricing?.prompt === '0' && r.pricing?.completion === '0');
+        if (!isFree && !MAJOR_OPENROUTER_PREFIX_RE.test(id)) continue;
+        const displayName =
+          typeof r.name === 'string' && r.name.trim() ? r.name.trim() : id;
+        live.push({
+          id,
+          label: isFree && !displayName.includes('免費') ? `${displayName}（免費）` : displayName,
+          free: isFree || undefined,
+        });
+      }
+      return mergeModelOptions(curated, live, 80);
+    }
+
+    if (provider === 'gemini') {
+      const key = apiKey?.trim();
+      if (!key) return curated;
+      const cleanBase = (baseUrl?.trim() || BYOK_PROVIDER_PRESETS.gemini.defaultBaseUrl).replace(
+        /\/+$/,
+        '',
+      );
+      const res = await fetch(
+        `${cleanBase}/models?key=${encodeURIComponent(key)}`,
+        { signal: controller.signal },
+      );
+      if (!res.ok) return curated;
+      const json = (await res.json()) as {
+        models?: Array<{
+          name?: string;
+          displayName?: string;
+          supportedGenerationMethods?: string[];
+        }>;
+      };
+      const rows = Array.isArray(json.models) ? json.models : [];
+      const live: ByokModelOption[] = [];
+      for (const r of rows) {
+        if (
+          Array.isArray(r.supportedGenerationMethods) &&
+          !r.supportedGenerationMethods.includes('generateContent')
+        ) {
+          continue;
+        }
+        const rawName = typeof r.name === 'string' ? r.name.trim() : '';
+        if (!rawName) continue;
+        const id = rawName.replace(/^models\//, '');
+        const label =
+          typeof r.displayName === 'string' && r.displayName.trim()
+            ? r.displayName.trim()
+            : id;
+        live.push({ id, label });
+      }
+      return mergeModelOptions(curated, live, 60);
+    }
+
+    // custom OpenAI-compatible endpoint
+    const rawBase = baseUrl?.trim();
+    if (!rawBase) return curated;
+    let modelsUrl: string;
+    try {
+      const parsed = new URL(rawBase);
+      if (parsed.protocol !== 'https:') return curated;
+      modelsUrl = `${parsed.origin}/v1/models`;
+    } catch {
+      return curated;
+    }
+    const headers: Record<string, string> = {};
+    if (apiKey?.trim()) {
+      headers.Authorization = `Bearer ${apiKey.trim()}`;
+    }
+    const res = await fetch(modelsUrl, { headers, signal: controller.signal });
+    if (!res.ok) return curated;
+    const json = (await res.json()) as { data?: Array<{ id?: string }> };
+    const rows = Array.isArray(json.data) ? json.data : [];
+    const live: ByokModelOption[] = rows
+      .filter((r) => typeof r.id === 'string' && r.id.trim())
+      .map((r) => ({ id: r.id!.trim(), label: r.id!.trim() }));
+    return mergeModelOptions(curated, live, 80);
+  } catch {
+    return curated;
+  } finally {
+    if (timer !== null) globalThis.clearTimeout(timer);
+  }
+}
+
 export const BYOK_PROVIDER_PRESETS: Record<
   ByokAiProvider,
   { label: string; defaultModel: string; defaultBaseUrl: string; hint: string }

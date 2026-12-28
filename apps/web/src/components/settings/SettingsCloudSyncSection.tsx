@@ -23,7 +23,9 @@ import {
   type AppLockConfig,
 } from '../../lib/app-lock';
 import {
+  BYOK_PROVIDER_MODELS,
   BYOK_PROVIDER_PRESETS,
+  fetchAvailableByokModels,
   getByokKeyStorageMode,
   hydrateByokAiSettings,
   readByokAiSettingsSync,
@@ -32,12 +34,15 @@ import {
   validateByokAiBaseUrl,
   type ByokAiProvider,
   type ByokKeyStorageMode,
+  type ByokModelOption,
 } from '../../lib/byok-ai';
 import {
   disableDriveE2ee,
   enableDriveE2ee,
+  getCanonicalOAuthRedirectUri,
   getDriveSyncSnapshot,
   getGoogleClientId,
+  preloadGoogleIdentityScript,
   resetDriveCloudData,
   saveGoogleClientIdOverride,
   signInWithGoogleAndSync,
@@ -103,6 +108,17 @@ export function SettingsCloudSyncSection({
     getByokKeyStorageMode(),
   );
   const [aiTesting, setAiTesting] = useState(false);
+  const [liveModelsByProvider, setLiveModelsByProvider] = useState<
+    Partial<Record<ByokAiProvider, ByokModelOption[]>>
+  >({});
+  const [fetchingModels, setFetchingModels] = useState(false);
+  const [customModelMode, setCustomModelMode] = useState(() => {
+    const initProvider = savedAi?.provider ?? 'openrouter';
+    const initModel = savedAi?.model?.trim() ?? '';
+    return Boolean(
+      initModel && !BYOK_PROVIDER_MODELS[initProvider].some((m) => m.id === initModel),
+    );
+  });
 
   useEffect(() => {
     if (uiMode === 'pro') setAiExpanded(true);
@@ -124,6 +140,7 @@ export function SettingsCloudSyncSection({
   const [disableBusy, setDisableBusy] = useState(false);
 
   useEffect(() => {
+    preloadGoogleIdentityScript();
     const unsub = subscribeDriveSync(setDriveSnap);
     let active = true;
     void checkNativeBiometricAvailability().then((info) => {
@@ -150,6 +167,22 @@ export function SettingsCloudSyncSection({
     const preset = BYOK_PROVIDER_PRESETS[next];
     setAiModel(preset.defaultModel);
     setAiBaseUrl(preset.defaultBaseUrl);
+    setCustomModelMode(false);
+  }
+
+  async function handleFetchModels() {
+    if (fetchingModels) return;
+    setError(null);
+    setFetchingModels(true);
+    try {
+      const list = await fetchAvailableByokModels(aiProvider, aiApiKey, aiBaseUrl);
+      setLiveModelsByProvider((prev) => ({ ...prev, [aiProvider]: list }));
+      showToast(`已更新 ${BYOK_PROVIDER_PRESETS[aiProvider].label.split('（')[0]} 模型清單（共 ${list.length} 個）`);
+    } catch {
+      setError('未能更新線上模型清單，已保留推薦模型');
+    } finally {
+      setFetchingModels(false);
+    }
   }
 
   async function handleGoogleSignIn() {
@@ -686,6 +719,12 @@ export function SettingsCloudSyncSection({
                   placeholder="1234567890-xxxx.apps.googleusercontent.com"
                   className="w-full rounded-xl border border-black/[0.08] bg-white px-2.5 py-1.5 font-mono text-[11px] text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#1C1C1E] dark:text-white"
                 />
+                <p className="text-[10px] leading-relaxed text-[#8E8E93]">
+                  如使用「跳轉授權」，須喺 Google Cloud Console「已授權的重新導向 URI」加入：
+                  <span className="mt-0.5 block break-all font-mono text-[#6E6E73] dark:text-[#AEAEB2]">
+                    {getCanonicalOAuthRedirectUri() ?? 'https://terrychow0515.github.io/ledgerflow/'}
+                  </span>
+                </p>
               </div>
             )}
 
@@ -868,17 +907,76 @@ export function SettingsCloudSyncSection({
             </div>
 
             <div className="grid grid-cols-1 gap-2">
-              <div>
-                <label className="mb-1 block text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
-                  模型名稱
-                </label>
-                <input
-                  type="text"
-                  value={aiModel}
-                  onChange={(e) => setAiModel(e.target.value)}
-                  className="w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7]/60 px-3 py-1.5 font-mono text-[12px] text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white"
-                />
-              </div>
+              {(() => {
+                const curatedModels = BYOK_PROVIDER_MODELS[aiProvider];
+                const extraLiveModels = (liveModelsByProvider[aiProvider] ?? []).filter(
+                  (m) => !curatedModels.some((c) => c.id === m.id),
+                );
+                const isKnownModel =
+                  curatedModels.some((m) => m.id === aiModel) ||
+                  extraLiveModels.some((m) => m.id === aiModel);
+                const selectValue = customModelMode || !isKnownModel ? '__custom__' : aiModel;
+
+                return (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="block text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
+                        AI 模型
+                      </label>
+                      <button
+                        type="button"
+                        disabled={fetchingModels}
+                        onClick={() => void handleFetchModels()}
+                        className="inline-flex items-center gap-1 rounded-full bg-[#007AFF]/10 px-2 py-0.5 text-[10px] font-semibold text-[#007AFF] transition active:opacity-75 disabled:opacity-50 dark:bg-[#0A84FF]/18 dark:text-[#64D2FF]"
+                      >
+                        <RefreshCw className={`h-2.5 w-2.5 ${fetchingModels ? 'animate-spin' : ''}`} />
+                        {fetchingModels ? '載入中...' : '更新清單'}
+                      </button>
+                    </div>
+                    <select
+                      aria-label="選擇 AI 模型"
+                      value={selectValue}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === '__custom__') {
+                          setCustomModelMode(true);
+                        } else {
+                          setCustomModelMode(false);
+                          setAiModel(val);
+                        }
+                      }}
+                      className="w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7]/60 px-3 py-2 text-[12px] font-medium text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF]"
+                    >
+                      <optgroup label="推薦模型">
+                        {curatedModels.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                      {extraLiveModels.length > 0 && (
+                        <optgroup label="線上可用模型">
+                          {extraLiveModels.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      <option value="__custom__">✏️ 自訂輸入其他模型 ID...</option>
+                    </select>
+                    {selectValue === '__custom__' && (
+                      <input
+                        type="text"
+                        value={aiModel}
+                        onChange={(e) => setAiModel(e.target.value)}
+                        placeholder="例如 google/gemini-2.5-flash-lite"
+                        className="w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7]/60 px-3 py-1.5 font-mono text-[12px] text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white"
+                      />
+                    )}
+                  </div>
+                );
+              })()}
 
               {aiProvider === 'custom' && (
                 <div>

@@ -317,6 +317,30 @@ export function isMobileRedirectPreferred(): boolean {
   return false;
 }
 
+export function getCanonicalOAuthRedirectUri(href?: string): string | null {
+  const raw =
+    href ?? (typeof window !== 'undefined' && window.location?.href ? window.location.href : '');
+  if (!raw) return 'https://terrychow0515.github.io/ledgerflow/';
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return null;
+  }
+  let pathname = parsed.pathname || '/';
+  pathname = pathname.replace(/\/index\.html$/i, '/');
+  if (!pathname.endsWith('/')) {
+    const lastSeg = pathname.split('/').pop() ?? '';
+    if (!lastSeg.includes('.')) {
+      pathname = `${pathname}/`;
+    }
+  }
+  return `${parsed.origin}${pathname}`;
+}
+
 export function buildGoogleOAuthRedirectUrl(params?: {
   clientId?: string;
   redirectUri?: string;
@@ -326,9 +350,8 @@ export function buildGoogleOAuthRedirectUrl(params?: {
   const clientId = params?.clientId ?? getGoogleClientId();
   const redirectUri =
     params?.redirectUri ??
-    (typeof window !== 'undefined'
-      ? `${window.location.origin}${window.location.pathname}`
-      : 'https://terrychow0515.github.io/ledgerflow/');
+    getCanonicalOAuthRedirectUri() ??
+    'https://terrychow0515.github.io/ledgerflow/';
   const state = params?.state ?? `lf_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
   const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
   url.searchParams.set('client_id', clientId);
@@ -417,6 +440,12 @@ export function startGoogleOAuthRedirect(): void {
   if (!clientId) {
     throw new Error('尚未設定 Google OAuth Client ID，請於「設定 → Google Drive 同步」貼入 Client ID');
   }
+  const redirectUri = getCanonicalOAuthRedirectUri();
+  if (!redirectUri) {
+    throw new Error(
+      '原生 App 環境不支援網頁跳轉授權，請直接使用主「登入 Google」按鈕或改於 Safari 開啟網頁版登入',
+    );
+  }
   const state = `lf_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
   if (typeof window !== 'undefined') {
     try {
@@ -427,11 +456,21 @@ export function startGoogleOAuthRedirect(): void {
     }
     const url = buildGoogleOAuthRedirectUrl({
       clientId,
+      redirectUri,
       state,
       loginHint: cachedUser?.email,
     });
     window.location.assign(url);
   }
+}
+
+export function preloadGoogleIdentityScript(): void {
+  if (typeof window === 'undefined') return;
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+  void loadGsiScript().catch(() => {
+    // 預載失敗不影響離線使用
+  });
 }
 
 export function signInWithGoogleRedirect(): void {
@@ -499,8 +538,14 @@ async function requestGoogleAccessToken(prompt: '' | 'consent' | 'select_account
     throw new Error('尚未設定 Google OAuth Client ID，請於「設定 → Google Drive 同步」貼入 Client ID');
   }
 
-  await loadGsiScript();
-  const oauth2 = (window as unknown as { google?: GoogleGsiGlobal }).google?.accounts?.oauth2;
+  const preloadedOauth2 = (window as unknown as { google?: GoogleGsiGlobal }).google?.accounts
+    ?.oauth2;
+  if (!preloadedOauth2) {
+    await loadGsiScript();
+  }
+  const oauth2 =
+    preloadedOauth2 ??
+    (window as unknown as { google?: GoogleGsiGlobal }).google?.accounts?.oauth2;
   if (!oauth2) {
     throw new Error('Google Identity Services 初始化失敗，請重新整理再試');
   }
@@ -511,7 +556,11 @@ async function requestGoogleAccessToken(prompt: '' | 'consent' | 'select_account
     const timer = window.setTimeout(() => {
       if (settled) return;
       settled = true;
-      reject(new Error('Google 授權視窗逾時或被瀏覽器封鎖，請允許彈出視窗後再試'));
+      reject(
+        new Error(
+          'Google 授權視窗逾時或被瀏覽器封鎖。請喺 Safari「設定 → Safari → 阻擋彈出式視窗」關閉後重試，或於 Google Cloud Console 將「https://terrychow0515.github.io/ledgerflow/」加入已授權重新導向 URI 後改用「跳轉授權」。',
+        ),
+      );
     }, timeoutMs);
 
     const tokenClient = oauth2.initTokenClient({
@@ -799,7 +848,8 @@ export async function signInWithGoogleAndSync(options?: {
   forceRedirect?: boolean;
 }): Promise<DriveSyncSnapshot> {
   lastError = null;
-  if (options?.forceRedirect || isMobileRedirectPreferred()) {
+  // v9.15：避免 iPhone/Android 自動跳轉觸發 400: redirect_uri_mismatch；僅於用戶明確按「跳轉授權」時才 redirect
+  if (options?.forceRedirect) {
     currentStatus = 'syncing';
     emitStatus();
     startGoogleOAuthRedirect();

@@ -191,31 +191,29 @@ export const BYOK_PROVIDER_MODELS: Record<ByokAiProvider, ByokModelOption[]> = {
   ],
   gemini: [
     {
-      id: 'gemini-2.5-flash-lite',
-      label: 'Gemini 2.5 Flash Lite（推薦・極速免費額度）',
-      free: true,
-      vision: true,
-    },
-    {
-      id: 'gemini-2.5-flash',
-      label: 'Gemini 2.5 Flash（均衡準確・支援讀圖）',
-      free: true,
-      vision: true,
-    },
-    {
-      id: 'gemini-2.5-pro',
-      label: 'Gemini 2.5 Pro（深度分析・支援讀圖）',
-      vision: true,
-    },
-    {
-      id: 'gemini-2.0-flash',
-      label: 'Gemini 2.0 Flash（穩定快模型）',
+      id: 'gemini-3.5-flash-lite',
+      label: 'Gemini 3.5 Flash-Lite（推薦・極速省額度・支援讀圖）',
       free: true,
       vision: true,
     },
     {
       id: 'gemini-3.8-flash',
-      label: 'Gemini 3.8 Flash（預設最新）',
+      label: 'Gemini 3.8 Flash（均衡全能・支援讀圖）',
+      vision: true,
+    },
+    {
+      id: 'gemini-3.6-flash',
+      label: 'Gemini 3.6 Flash（穩定快模型・支援讀圖）',
+      vision: true,
+    },
+    {
+      id: 'gemini-4-hydrogen',
+      label: 'Gemini 4 Hydrogen（新一代高效主力）',
+      vision: true,
+    },
+    {
+      id: 'gemini-4-carbon',
+      label: 'Gemini 4 Carbon（深度財務推理）',
       vision: true,
     },
   ],
@@ -374,7 +372,7 @@ export const BYOK_PROVIDER_PRESETS: Record<
     label: 'Google Gemini (AI Studio 免費 Key)',
     defaultModel: 'gemini-3.8-flash',
     defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    hint: '免費免信用卡（推薦改用 gemini-2.5-flash-lite 提速；香港直連若遇地區限制請開 VPN 或選 OpenRouter）',
+    hint: '免費免信用卡（推薦改用 gemini-3.5-flash-lite 提速；香港直連若遇地區限制請開 VPN 或選 OpenRouter）',
   },
   openrouter: {
     label: 'OpenRouter（香港免 VPN · 多款免費模型）',
@@ -699,29 +697,32 @@ export async function callByokJson<T>(
   try {
     if (settings.provider === 'gemini') {
       const base = safeBaseUrl.replace(/\/+$/, '');
-      const url = `${base}/models/${encodeURIComponent(settings.model)}:generateContent`;
       const parts: Array<Record<string, unknown>> = [{ text: userText }];
       if (image) {
         parts.push({ inlineData: { mimeType: image.mimeType, data: image.base64 } });
       }
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': settings.apiKey,
-        },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: 'user', parts }],
-          generationConfig: {
-            temperature: 0.1,
-            maxOutputTokens: 4096,
-            responseMimeType: 'application/json',
+      const postGemini = async (modelId: string) => {
+        const url = `${base}/models/${encodeURIComponent(modelId)}:generateContent`;
+        return fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': settings.apiKey,
           },
-        }),
-        signal: controller.signal,
-      });
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [{ role: 'user', parts }],
+            generationConfig: {
+              temperature: 0.1,
+              maxOutputTokens: 4096,
+              responseMimeType: 'application/json',
+            },
+          }),
+          signal: controller.signal,
+        });
+      };
 
+      let res = await postGemini(settings.model);
       if (!res.ok) {
         const errBody = (await res.json().catch(() => null)) as {
           error?: { message?: string };
@@ -732,7 +733,38 @@ export async function callByokJson<T>(
             'Google Gemini 不支援香港 IP 直連；請開啟 VPN，或在「設定 → AI 助手」切換為 OpenRouter（香港免 VPN）。',
           );
         }
-        throw new Error(`Gemini 呼叫失敗：${msg}`);
+        // v9.16：若舊模型已停用（例如 gemini-2.5-flash-lite），自動改用建議模型（或 gemini-3.5-flash-lite）重試並升級儲存設定
+        if (/no longer available|not found for api version|deprecated/i.test(msg)) {
+          const suggestedMatch = /use\s+models\/([a-z0-9._-]+)/i.exec(msg);
+          const replacementModel = suggestedMatch?.[1] ?? 'gemini-3.5-flash-lite';
+          if (replacementModel !== settings.model) {
+            const retryRes = await postGemini(replacementModel);
+            if (retryRes.ok) {
+              res = retryRes;
+              const currentSaved = readByokAiSettingsSync();
+              if (
+                currentSaved &&
+                currentSaved.provider === 'gemini' &&
+                currentSaved.model === settings.model
+              ) {
+                void saveByokAiSettings({ ...currentSaved, model: replacementModel }).catch(
+                  () => undefined,
+                );
+              }
+            } else {
+              const retryErrBody = (await retryRes.json().catch(() => null)) as {
+                error?: { message?: string };
+              } | null;
+              throw new Error(
+                `Gemini 呼叫失敗：${retryErrBody?.error?.message ?? msg}`,
+              );
+            }
+          } else {
+            throw new Error(`Gemini 呼叫失敗：${msg}`);
+          }
+        } else {
+          throw new Error(`Gemini 呼叫失敗：${msg}`);
+        }
       }
 
       const data = (await res.json()) as {

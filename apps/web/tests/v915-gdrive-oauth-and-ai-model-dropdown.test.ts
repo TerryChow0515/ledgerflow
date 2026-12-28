@@ -176,9 +176,9 @@ describe('v9.15 Google Drive 流動端 OAuth 修復與 AI 模型下拉選單', (
 
       expect(BYOK_PROVIDER_MODELS.gemini.length).toBeGreaterThanOrEqual(4);
       const gIds = BYOK_PROVIDER_MODELS.gemini.map((m) => m.id);
-      expect(gIds).toContain('gemini-2.5-flash-lite');
-      expect(gIds).toContain('gemini-2.5-flash');
-      expect(gIds).toContain('gemini-2.5-pro');
+      expect(gIds).toContain('gemini-3.5-flash-lite');
+      expect(gIds).toContain('gemini-3.8-flash');
+      expect(gIds).toContain('gemini-3.6-flash');
 
       expect(BYOK_PROVIDER_MODELS.custom.length).toBeGreaterThanOrEqual(4);
     });

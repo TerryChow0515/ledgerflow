@@ -1102,6 +1102,14 @@ export function detectHkAppHomeScreenFingerprint(
     return getHkInstitutionByKey('bochk') ?? null;
   }
   if (
+    /[賬帳]面餘額/.test(s) &&
+    /可用餘額/.test(s) &&
+    /(?:最近交易[紀記]錄|您沒有最近交易[紀記]錄)/.test(s) &&
+    !/(?:hsbc|滙豐|匯豐|恒生|恆生|hang\s*seng|渣打|za\s*bank|mox)/i.test(s)
+  ) {
+    return getHkInstitutionByKey('bochk') ?? null;
+  }
+  if (
     /(?:資產總值|港幣等值|港元等值)/.test(s) &&
     /(?:儲蓄|往來)/.test(s) &&
     !/(?:hsbc|滙豐|匯豐|恒生|恆生|hang\s*seng|渣打|za\s*bank|mox)/i.test(s)
@@ -1128,5 +1136,57 @@ export function detectHkAppHomeScreenFingerprint(
     if (hsHits >= 1) return getHkInstitutionByKey('hang_seng') ?? null;
   }
 
+  return null;
+}
+
+const HKMA_CLEARING_CODE_MAP: Record<string, string> = {
+  '003': 'sc_hk',
+  '004': 'hsbc',
+  '006': 'citi_hk',
+  '009': 'ccb_asia',
+  '012': 'bochk',
+  '015': 'bea',
+  '016': 'dbs_hk',
+  '024': 'hang_seng',
+  '072': 'icbc_asia',
+  '250': 'citi_hk',
+  '387': 'za_bank',
+  '388': 'livi',
+  '389': 'mox',
+  '390': 'welab',
+  '391': 'fusion_bank',
+  '392': 'paobank',
+  '393': 'ant_bank',
+  '395': 'airstar',
+};
+
+const STRUCTURED_HK_ACCOUNT_PATTERNS: RegExp[] = [
+  /(?<!\d)(\d{3})[\s-]\d{3}[\s-]\d[\s-]\d{6}[\s-]\d(?!\d)/g,
+  /(?<!\d)(\d{3})[\s-]\d{3}[\s-]\d{7,9}(?!\d)/g,
+  /(?<!\d)(\d{3})-\d{6,9}-\d{2,3}(?!\d)/g,
+  /(?<!\d)(\d{3})-\d{2,4}-\d{5,8}(?!\d)/g,
+];
+
+/**
+ * 僅在記憶體中讀取香港金管局 3 位銀行結算代碼前綴以識別銀行（絕不保留或回傳完整帳號）。
+ * 僅匹配結構化銀行戶口格式，絕不會誤判一般金額或日期。
+ */
+export function detectHkBankFromAccountClearingCode(
+  rawText: string,
+): HkInstitutionRule | null {
+  if (!rawText) return null;
+  for (const re of STRUCTURED_HK_ACCOUNT_PATTERNS) {
+    re.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(rawText)) !== null) {
+      const code = m[1];
+      if (!code) continue;
+      const bankKey = HKMA_CLEARING_CODE_MAP[code];
+      if (bankKey) {
+        const hit = getHkInstitutionByKey(bankKey);
+        if (hit) return hit;
+      }
+    }
+  }
   return null;
 }

@@ -1,5 +1,6 @@
 import {
   detectHkAppHomeScreenFingerprint,
+  detectHkBankFromAccountClearingCode,
   doesAccountMatchInstitutionKey,
   getHkInstitutionByKey,
   HK_INSTITUTIONS,
@@ -142,6 +143,11 @@ const ASSET_BALANCE_LABEL_RE =
 
 const TOTAL_SUMMARY_BALANCE_RE =
   /(?:總結餘|總餘額|總資產|資產總值|總存款|存款總值|存款總額|港幣總結餘|港元總結餘|綜合理財總值|帳戶總結餘|賬戶總結餘|戶口總結餘|total\s+assets|total\s+balance|total\s+deposits)/i;
+
+const AVAILABLE_BALANCE_LABEL_RE = /(?:可用餘額|可用結餘|available\s*balance)/i;
+const LEDGER_BALANCE_LABEL_RE = /(?:[賬帳]面餘額|[賬帳]面結餘|ledger\s*balance)/i;
+const DETAIL_TX_HISTORY_FOOTER_RE =
+  /^(?:最近交易[紀記]錄|最新交易[紀記]錄|您沒有最近交易[紀記]錄|暫無交易[紀記]錄|recent\s+transactions?)\b/i;
 
 const IGNORE_TRAP_LINE_RE =
   /(?:最低還款|minimum\s*payment|min\.?\s*pay|回贈|獎賞錢|reward\s*cash|cashback|points|積分|a\.?\s*point|截數日|到期日|還款日|statement\s*date|due\s*date|年利率|實際年利率|%?\s*p\.a\.|\bapr\b|電話|tel\b|熱線|hotline|優惠券|折扣券|禮券|現金券|消費券|穩定幣券?|消費賺回贈|至抵優惠|即慳|兼賺|\brchkd\b|策劃人生|立減金|可領取補貼|領取補貼|尚未領取|未領取補貼|補貼金額|好賞嘟積分|\+fun\s*dollars?|fun\s*dollars?|分期萬應錢|易達錢|中銀分期易|卡數一筆清|za\s*coin|百萬勁抽|加息券|推薦獎賞|開戶獎賞|現金套現|可借高達|coupon|voucher|用戶專屬|立即領取|立即登記|立即申請|立即參加|倍分|印花|返現|立減|狂歡減|推廣|獎賞|扭蛋|抽獎|昨日收益|今日收益|累計收益|七日年化|萬份收益|年度[賬帳]單|拎福利|查年度|信用卡還款|申請信用卡|繳費服務|購買禮券|兌換禮券|領取禮券|北上消費|本港生活|為你推薦|收\s*\/\s*付款|a\+\s*rewards|搶利是|派利是|電子利是|推薦朋友|推薦親友|推薦碼|迎新|萬應錢|私人貸款|稅務貸款|分期貸款|za\s*loan|貸款高達|貸款額|自動增值|轉數快增值|交通(?:費用)?補貼|好賞嘟|開立定期賞|現金回贈高達|高達\s*(?:HK\$|HKD|\$))/i;
@@ -608,18 +614,44 @@ function parseSingleBlock(
   const currency = detectCurrencyOnBlock(lines);
   const warnings: string[] = [];
 
-  // 逐行掃描標籤與數值（支援同行與下一行數值）
+  // 逐行掃描標籤與數值（支援同行與下一行數值，保留貨幣前綴與小數點精確度供優先排序）
+  type MoneyMatchMeta = {
+    cents: number;
+    hasCurrencyPrefix: boolean;
+    hasDecimals: boolean;
+  };
   let usedBalanceCents: number | null = null;
   let creditLimitCents: number | null = null;
   let availableCreditCents: number | null = null;
-  let assetBalanceCents: number | null = null;
-  let totalSummaryBalanceCents: number | null = null;
+  let availableBalanceMatch: MoneyMatchMeta | null = null;
+  let assetBalanceMatch: MoneyMatchMeta | null = null;
+  let totalSummaryBalanceMatch: MoneyMatchMeta | null = null;
   let fallbackProminentCents: number | null = null;
   let fallbackDecimalCents: number | null = null;
 
-  const findMoneyAtOrNext = (idx: number, allowPlainInt: boolean): number | null => {
-    const cur = extractMoneyFromLine(lines[idx]!, { allowPlainInteger: allowPlainInt });
-    if (cur !== null) return cur.cents;
+  const isBetterAssetMatch = (
+    cur: MoneyMatchMeta | null,
+    next: MoneyMatchMeta,
+  ): boolean => {
+    if (!cur) return true;
+    if (cur.cents === 0 && next.cents !== 0) return true;
+    const curPrecise = cur.hasCurrencyPrefix && cur.hasDecimals;
+    const nextPrecise = next.hasCurrencyPrefix && next.hasDecimals;
+    if (nextPrecise && !curPrecise) return true;
+    if (next.hasDecimals && !cur.hasDecimals) return true;
+    return false;
+  };
+
+  const findMoneyMetaAtOrNext = (idx: number, allowPlainInt: boolean): MoneyMatchMeta | null => {
+    const curLine = lines[idx]!;
+    const cur = extractMoneyFromLine(curLine, { allowPlainInteger: allowPlainInt });
+    if (cur !== null) {
+      return {
+        cents: cur.cents,
+        hasCurrencyPrefix: cur.hasCurrencyPrefix,
+        hasDecimals: /\.\d{2}\b/.test(curLine),
+      };
+    }
     // 最多向下跨 4 行尋找數值，略過「入錢」「昨日收益」「A. Point」等首頁雜訊，遇到其他明確標籤即停
     for (let step = 1; step <= 4; step += 1) {
       const nextIdx = idx + step;
@@ -636,11 +668,20 @@ function parseSingleBlock(
         break;
       }
       const nxt = extractMoneyFromLine(nextLine, { allowPlainInteger: true });
-      if (nxt !== null) return nxt.cents;
+      if (nxt !== null) {
+        return {
+          cents: nxt.cents,
+          hasCurrencyPrefix: nxt.hasCurrencyPrefix,
+          hasDecimals: /\.\d{2}\b/.test(nextLine),
+        };
+      }
       if (step >= 4) break;
     }
     return null;
   };
+
+  const findMoneyAtOrNext = (idx: number, allowPlainInt: boolean): number | null =>
+    findMoneyMetaAtOrNext(idx, allowPlainInt)?.cents ?? null;
 
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i]!;
@@ -670,20 +711,30 @@ function parseSingleBlock(
         }
       }
     } else {
-      if (TOTAL_SUMMARY_BALANCE_RE.test(line) && (totalSummaryBalanceCents === null || totalSummaryBalanceCents === 0)) {
-        const val = findMoneyAtOrNext(i, true);
-        if (val !== null && (totalSummaryBalanceCents === null || val !== 0)) {
-          totalSummaryBalanceCents = val;
-          if (assetBalanceCents === null || assetBalanceCents === 0) {
-            assetBalanceCents = val;
+      if (TOTAL_SUMMARY_BALANCE_RE.test(line)) {
+        const m = findMoneyMetaAtOrNext(i, true);
+        if (m !== null && isBetterAssetMatch(totalSummaryBalanceMatch, m)) {
+          totalSummaryBalanceMatch = m;
+          if (isBetterAssetMatch(assetBalanceMatch, m)) {
+            assetBalanceMatch = m;
           }
           continue;
         }
       }
-      if (ASSET_BALANCE_LABEL_RE.test(line) && (assetBalanceCents === null || assetBalanceCents === 0)) {
-        const val = findMoneyAtOrNext(i, true);
-        if (val !== null && (assetBalanceCents === null || val !== 0)) {
-          assetBalanceCents = val;
+      if (AVAILABLE_BALANCE_LABEL_RE.test(line)) {
+        const m = findMoneyMetaAtOrNext(i, true);
+        if (m !== null && isBetterAssetMatch(availableBalanceMatch, m)) {
+          availableBalanceMatch = m;
+          if (isBetterAssetMatch(assetBalanceMatch, m)) {
+            assetBalanceMatch = m;
+          }
+          continue;
+        }
+      }
+      if (ASSET_BALANCE_LABEL_RE.test(line)) {
+        const m = findMoneyMetaAtOrNext(i, true);
+        if (m !== null && isBetterAssetMatch(assetBalanceMatch, m)) {
+          assetBalanceMatch = m;
           continue;
         }
       }
@@ -741,11 +792,14 @@ function parseSingleBlock(
       warnings.push('未能辨識信用卡欠款金額，請手動輸入。');
     }
   } else {
-    if (totalSummaryBalanceCents !== null && totalSummaryBalanceCents > 0) {
-      balanceCents = totalSummaryBalanceCents;
+    if (totalSummaryBalanceMatch !== null && totalSummaryBalanceMatch.cents > 0) {
+      balanceCents = totalSummaryBalanceMatch.cents;
       confidence = 'high';
-    } else if (assetBalanceCents !== null) {
-      balanceCents = assetBalanceCents;
+    } else if (availableBalanceMatch !== null) {
+      balanceCents = availableBalanceMatch.cents;
+      confidence = 'high';
+    } else if (assetBalanceMatch !== null) {
+      balanceCents = assetBalanceMatch.cents;
       confidence = 'high';
     } else if (fallbackDecimalCents !== null) {
       balanceCents = fallbackDecimalCents;
@@ -799,7 +853,7 @@ function parseSingleBlock(
       redactedSnippet: lines.slice(0, 6).join(' · ').slice(0, 220),
     },
     hasTotalSummarySignal:
-      !isCard && totalSummaryBalanceCents !== null && totalSummaryBalanceCents > 0,
+      !isCard && totalSummaryBalanceMatch !== null && totalSummaryBalanceMatch.cents > 0,
   };
 }
 
@@ -829,6 +883,9 @@ export function parseAccountBalancesFromOcrText(
     .split(/\r?\n/)
     .map((l) => l.replace(/\u00a0/g, ' ').trim())
     .filter(Boolean);
+
+  // 僅於記憶體讀取金管局 3 位結算代碼前綴以識別銀行，完整帳號隨即於下一行 redactPiiText 徹底遮蔽
+  const clearingBankRule = detectHkBankFromAccountClearingCode(rawText);
 
   let totalRedactions = 0;
   const tagSet = new Set<string>();
@@ -931,17 +988,36 @@ export function parseAccountBalancesFromOcrText(
     }
   }
   const fingerprintRule = !topBankShortBrand
-    ? detectHkAppHomeScreenFingerprint(redactedLines.join('\n'))
+    ? (clearingBankRule ?? detectHkAppHomeScreenFingerprint(redactedLines.join('\n')))
     : null;
-  if (!topBankShortBrand && fingerprintRule?.shortBrand) {
+  if (!topBankShortBrand && clearingBankRule?.shortBrand) {
+    topBankShortBrand = clearingBankRule.shortBrand;
+  } else if (!topBankShortBrand && fingerprintRule?.shortBrand) {
     topBankShortBrand = fingerprintRule.shortBrand;
+  }
+
+  // 若為單一帳戶明細頁（上方已有明確餘額／欠款欄位，下方出現「最近交易紀錄」頁腳），切斷頁腳後的底部導覽／捷徑列（例如「更多」「定期存款」）
+  let workingLines = redactedLines;
+  const footerIdx = redactedLines.findIndex((l) => DETAIL_TX_HISTORY_FOOTER_RE.test(l.trim()));
+  if (footerIdx > 0) {
+    const headerSlice = redactedLines.slice(0, footerIdx);
+    const hasHeaderBalance = headerSlice.some(
+      (l) =>
+        ASSET_BALANCE_LABEL_RE.test(l) ||
+        CARD_USED_LABEL_RE.test(l) ||
+        CARD_LIMIT_LABEL_RE.test(l) ||
+        CARD_AVAILABLE_LABEL_RE.test(l),
+    );
+    if (hasHeaderBalance) {
+      workingLines = headerSlice;
+    }
   }
 
   // 拆分多帳戶區塊
   const blocks: RawAccountBlock[] = [];
   let current: RawAccountBlock | null = null;
 
-  for (const line of redactedLines) {
+  for (const line of workingLines) {
     const hd = isNewAccountHeadingLine(line, topBankShortBrand);
     if (hd.isHeading) {
       const currentHasData = current ? blockHasMonetaryOrFieldSignal(current.lines) : false;
@@ -1016,7 +1092,12 @@ export function parseAccountBalancesFromOcrText(
             !WALLET_MENU_ONLY_HINT_RE.test(line.trim())))
       ) {
         const r = detectRuleOnLine(line);
-        if (r) {
+        const blockHasDetailBalance = current.lines.some(
+          (l) => LEDGER_BALANCE_LABEL_RE.test(l) || AVAILABLE_BALANCE_LABEL_RE.test(l),
+        );
+        const isUnsafeShortcutSubtype =
+          blockHasDetailBalance && (r?.subType === 'time_deposit' || r?.subType === 'investment');
+        if (r && !isUnsafeShortcutSubtype) {
           current.rule = r;
           current.headingLine = current.headingLine ?? line;
           if (r.kind === 'liability') current.isCardHint = true;

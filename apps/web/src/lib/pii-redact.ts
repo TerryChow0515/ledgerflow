@@ -177,23 +177,28 @@ export function redactPiiText(input: string): { text: string; redactions: number
   replaceCount(/(?:尾號\s*|ending\s+(?:in\s+)?)\d{4}\b/gi, '[CARD]', '[CARD]');
   replaceCount(/(?<!\d)\d{13,19}(?!\d)/g, '[CARD]', '[CARD]');
 
-  // 5b. 八達通卡號碼（如 12345678(9)、8765 4321（2）或有標籤格式）
+  // 5b. 八達通卡號碼（如 12345678(9)、8765 4321（2）、1234-5678(9) 或有標籤格式）
   replaceCount(
     /((?:八達通(?:卡)?號碼|octopus\s*(?:card\s*)?(?:no\.?|number))\s*[:：]?\s*)\d[\d\s-]{6,11}(?:\s*[(\uff08]\d[)\uff09])?/gi,
     (_m, prefix) => `${prefix}[OCTOPUS_NO]`,
     '[OCTOPUS_NO]',
   );
   replaceCount(
-    /(?<!\d)\d{4}\s?\d{4}\s*[(\uff08]\d[)\uff09]/g,
+    /(?<!\d)\d{4}[\s-]?\d{4}\s*[(\uff08]\d[)\uff09]/g,
     '[OCTOPUS_NO]',
     '[OCTOPUS_NO]',
   );
 
-  // 6. 香港銀行戶口號碼（中銀 012-875-1-012345-6 或空白分隔 012 875 1 012345 6、滙豐/恒生 123-456789-833 等）
+  // 6. 香港銀行戶口號碼（中銀 012-875-1-012345-6 或空白分隔 012 875 1 012345 6、部分遮蔽 012-***-1-012345-6、滙豐/恒生 123-456789-833 等）
   replaceCount(/(?<!\d)\d{3}[\s-]\d{3}[\s-]\d[\s-]\d{6}[\s-]\d(?!\d)/g, '[ACCT]', '[ACCT]');
   replaceCount(/(?<!\d)\d{3}[\s-]\d{3}[\s-]\d{7,9}(?!\d)/g, '[ACCT]', '[ACCT]');
   replaceCount(/(?<!\d)\d{3}-\d{6,9}-\d{2,3}(?!\d)/g, '[ACCT]', '[ACCT]');
   replaceCount(/(?<!\d)\d{3}-\d{2,4}-\d{5,8}(?!\d)/g, '[ACCT]', '[ACCT]');
+  replaceCount(
+    /(?<![\d*Xx])(?=[0-9*Xx\s-]*[*Xx])(?=[0-9*Xx\s-]*\d{2,})(?:\d{3}|[*Xx]{3})[\s-](?:\d{3}|[*Xx]{2,4})[\s-](?:[\d*Xx][\s-])?[\d*Xx]{5,9}(?:[\s-][\d*Xx]{1,3})?(?![\d*Xx])/g,
+    '[ACCT]',
+    '[ACCT]',
+  );
 
   // 7. 香港及國際電話號碼（+852 9123 4567 / 85291234567 / 9123-4567 / Tel: 6234 5678，嚴格避免誤吃後方日期）
   replaceCount(/(?:\+?852[\s-]?|\(852\)[\s-]?)[2356789]\d{3}[\s-]?\d{4}\b/g, '[PHONE]', '[PHONE]');
@@ -253,6 +258,105 @@ export function redactPiiText(input: string): { text: string; redactions: number
   replaceCount(/(?<![\d.,])\d{9,12}(?![\d.,])/g, '[ACCT]', '[ACCT]');
 
   return { text, redactions, tags: Array.from(tagSet) };
+}
+
+export const PII_TAG_LABELS: Record<string, string> = {
+  '[OCTOPUS_NO]': '八達通號碼',
+  '[ACCT]': '銀行帳號',
+  '[CARD]': '信用卡號',
+  '[HKID]': '香港身份證',
+  '[PASSPORT]': '護照號碼',
+  '[FPS_ID]': '轉數快識別碼',
+  '[PHONE]': '電話號碼',
+  '[EMAIL]': '電郵地址',
+  '[NAME]': '姓名',
+  '[ADDRESS]': '住址',
+};
+
+export function formatPiiTagLabel(tag: string): string {
+  return PII_TAG_LABELS[tag] ?? tag.replace(/[[\]]/g, '');
+}
+
+export interface RedactedTextSegment {
+  kind: 'text' | 'tag';
+  value: string;
+  label?: string;
+}
+
+const PII_TAG_SPLIT_RE =
+  /(\[(?:OCTOPUS_NO|ACCT|CARD|HKID|PASSPORT|FPS_ID|PHONE|EMAIL|NAME|ADDRESS)\])/g;
+
+export function splitRedactedTextSegments(text: string): RedactedTextSegment[] {
+  if (!text) return [];
+  const parts = text.split(PII_TAG_SPLIT_RE);
+  const segments: RedactedTextSegment[] = [];
+  for (const part of parts) {
+    if (!part) continue;
+    if (part in PII_TAG_LABELS) {
+      segments.push({ kind: 'tag', value: part, label: PII_TAG_LABELS[part] });
+    } else {
+      segments.push({ kind: 'text', value: part });
+    }
+  }
+  return segments;
+}
+
+export interface SensitiveScreenshotInspection {
+  isSensitive: boolean;
+  reasons: string[];
+  redactions: number;
+  tags: string[];
+  redactedText: string;
+}
+
+const HIGH_RISK_CLOUD_BLOCK_TAGS = [
+  '[OCTOPUS_NO]',
+  '[ACCT]',
+  '[HKID]',
+  '[PASSPORT]',
+  '[FPS_ID]',
+] as const;
+
+const UNMASKED_FULL_CARD_RE = /(?<!\d)(?:\d{4}[\s-]){3}\d{4}(?!\d)|(?<!\d)\d{13,19}(?!\d)/;
+
+const BANK_OVERVIEW_RE =
+  /(?:總結餘|總餘額|可用餘額|戶口結餘|帳戶結餘|賬戶結餘|我的餘額|綜合理財總值|存款結餘|可用信用額|總信用額|信用限額|八達通(?:卡)?號碼|儲蓄戶口|往來戶口|total\s+balance|available\s+balance|available\s+credit|credit\s+limit)/i;
+
+const POS_RECEIPT_RE =
+  /(?:找續|實收|小計|subtotal|change\s+due|tax\s+invoice|單號|發票編號|收銀|cashier)/i;
+
+/**
+ * 在任何圖片傳送至雲端 BYOK AI 前，先於本機文字層自動判斷是否為含敏感資料之銀行／電子錢包截圖。
+ * 普通零售收據（例如含商戶電話、信用卡遮罩尾號 **** 1234 與小計／找續）不會觸發誤報攔截。
+ */
+export function inspectTextForSensitiveBankScreenshot(
+  rawText: string,
+): SensitiveScreenshotInspection {
+  const redacted = redactPiiText(rawText);
+  const reasons: string[] = [];
+
+  for (const tag of HIGH_RISK_CLOUD_BLOCK_TAGS) {
+    if (redacted.tags.includes(tag)) {
+      reasons.push(`含${formatPiiTagLabel(tag)}`);
+    }
+  }
+
+  if (UNMASKED_FULL_CARD_RE.test(rawText)) {
+    reasons.push('含完整信用卡號');
+  }
+
+  if (BANK_OVERVIEW_RE.test(rawText) && !POS_RECEIPT_RE.test(rawText)) {
+    reasons.push('偵測到銀行／錢包帳戶總覽截圖');
+  }
+
+  const uniqueReasons = Array.from(new Set(reasons));
+  return {
+    isSensitive: uniqueReasons.length > 0,
+    reasons: uniqueReasons,
+    redactions: redacted.redactions,
+    tags: redacted.tags,
+    redactedText: redacted.text,
+  };
 }
 
 /**

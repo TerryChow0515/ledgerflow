@@ -228,6 +228,7 @@ function sanitizeAccountName(raw: string): string {
     .replace(/\*{2,}\s*\d{2,6}/g, '')
     .replace(/\b\d{4}[-\s*Xx]+\d{4}\b/g, '')
     .replace(/(?<!\d)\d{4}\s?\d{4}\s*[(\uff08]\d[)\uff09]/g, '')
+    .replace(/(?<!\d)\d{7,}(?!\d)/g, '')
     .replace(/尾號\s*\d{4}/g, '')
     .replace(/[()（）]+$/g, '')
     .replace(/^[()（）\s•·]+/, '')

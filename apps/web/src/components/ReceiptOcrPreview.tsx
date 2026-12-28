@@ -198,6 +198,7 @@ export function ReceiptOcrPreview({
   const hasSplits = draft.suggestedSplits.length >= 2 && !isForeign;
   const badge = CONFIDENCE_BADGE[draft.confidence];
   const isLocalOcr = draft.ocrEngine === 'local_ocr';
+  const hasPrivacyShieldBlock = draft.warnings.some((w) => w.includes('自動私隱防護'));
 
   const singleFpsMatch = useMemo(() => {
     if (isBatch || isForeign || draft.amountCents <= 0) return null;
@@ -227,7 +228,7 @@ export function ReceiptOcrPreview({
                 ? '本機離線讀單（免 Key）'
                 : 'AI 讀單草稿（未入帳）'}
           </span>
-          {isLocalOcr && onOpenAiKeySetup && (
+          {isLocalOcr && onOpenAiKeySetup && !hasPrivacyShieldBlock && (
             <button
               type="button"
               onClick={onOpenAiKeySetup}
@@ -254,7 +255,7 @@ export function ReceiptOcrPreview({
         </button>
       </div>
 
-      {isLocalOcr && draft.confidence !== 'high' && onOpenAiKeySetup && (
+      {isLocalOcr && draft.confidence !== 'high' && onOpenAiKeySetup && !hasPrivacyShieldBlock && (
         <div className="flex items-center gap-1.5 rounded-xl bg-[#5856D6]/10 px-2.5 py-1.5 text-[10px] font-medium text-[#5856D6] dark:bg-[#5E5CE6]/18 dark:text-[#A5A4FF]">
           <Sparkles className="h-3.5 w-3.5 shrink-0" />
           <span>
@@ -408,13 +409,27 @@ export function ReceiptOcrPreview({
       )}
 
       {draft.warnings.length > 0 && (
-        <div className="space-y-1 rounded-xl bg-[#FF9500]/10 px-2.5 py-2 text-[11px] text-[#C93400] dark:bg-[#FF9F0A]/15 dark:text-[#FF9F0A]">
-          {draft.warnings.map((w, i) => (
-            <div key={i} className="flex items-start gap-1.5">
-              <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-              <span>{maskAmountsInText(w, hideAmounts)}</span>
-            </div>
-          ))}
+        <div className="space-y-1.5">
+          {draft.warnings.map((w, i) => {
+            const isShieldWarning = w.includes('自動私隱防護');
+            return isShieldWarning ? (
+              <div
+                key={i}
+                className="flex items-start gap-1.5 rounded-xl bg-[#34C759]/12 px-2.5 py-2 text-[11px] font-medium text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]"
+              >
+                <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>{maskAmountsInText(w, hideAmounts)}</span>
+              </div>
+            ) : (
+              <div
+                key={i}
+                className="flex items-start gap-1.5 rounded-xl bg-[#FF9500]/10 px-2.5 py-2 text-[11px] text-[#C93400] dark:bg-[#FF9F0A]/15 dark:text-[#FF9F0A]"
+              >
+                <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+                <span>{maskAmountsInText(w, hideAmounts)}</span>
+              </div>
+            );
+          })}
         </div>
       )}
 

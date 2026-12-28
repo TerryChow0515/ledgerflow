@@ -21,10 +21,18 @@ import {
   type LocalEnvelope,
 } from './local-crypto';
 import { nativePrefs, nativeSecrets } from './native';
-import { redactPiiText, redactStatementLinesForAi } from './pii-redact';
+import {
+  inspectTextForSensitiveBankScreenshot,
+  redactPiiText,
+  redactStatementLinesForAi,
+} from './pii-redact';
 import { computeLocalAnalytics, computeLocalDashboardSummary } from './local-engine/vault-analytics';
 import { computeFinancialFreedomMetrics } from './financial-freedom';
-import { parseReceiptWithLocalOcr } from './local-ocr';
+import {
+  extractImageTextLocally,
+  parseHkReceiptOrScreenshotOcrText,
+  parseReceiptWithLocalOcr,
+} from './local-ocr';
 import {
   askOfflineLocalAssistant,
   buildPromptInjectionRefusalResponse,
@@ -1097,7 +1105,12 @@ export function parseReceiptOcrResponsePayload(
 
 export async function parseReceiptWithByokAi(
   receiptKey: string,
-  options?: { preferLocal?: boolean; onProgress?: (msg: string) => void; signal?: AbortSignal },
+  options?: {
+    preferLocal?: boolean;
+    onProgress?: (msg: string) => void;
+    signal?: AbortSignal;
+    preScanTextExtractor?: (blob: Blob, onProgress?: (msg: string) => void) => Promise<string>;
+  },
 ): Promise<ReceiptOcrDraftDto> {
   const settings = readByokAiSettingsSync();
   if (options?.preferLocal || !settings) {
@@ -1114,6 +1127,50 @@ export async function parseReceiptWithByokAi(
   const categories = vault.accounts
     .filter((a) => a.kind === 'expense' && a.isActive)
     .map((a) => ({ id: a.id, name: a.name }));
+
+  // v9.13 自動私隱防護盾：在圖片壓縮或送往雲端 BYOK AI 前，先於本機文字層自動偵測帳號／八達通號／完整卡號／銀行總覽
+  const shouldAutoPreScan =
+    Boolean(options?.preScanTextExtractor) ||
+    (typeof document !== 'undefined' &&
+      typeof createImageBitmap === 'function' &&
+      record.blob.size > 100);
+  if (shouldAutoPreScan) {
+    options?.onProgress?.('正在本機自動進行私隱安全掃描（檢查帳號／卡號）...');
+    const extractor = options?.preScanTextExtractor ?? extractImageTextLocally;
+    let preScannedText = '';
+    try {
+      preScannedText = await extractor(record.blob, options?.onProgress);
+    } catch {
+      preScannedText = '';
+    }
+    if (options?.signal?.aborted) {
+      throw new Error('已取消 AI 辨識');
+    }
+    if (preScannedText.trim()) {
+      const inspection = inspectTextForSensitiveBankScreenshot(preScannedText);
+      if (inspection.isSensitive) {
+        const localDraft = parseHkReceiptOrScreenshotOcrText(
+          inspection.redactedText || preScannedText,
+          {
+            receiptKey,
+            categories,
+            accounts: vault.accounts,
+            merchantRules: vault.merchantRules,
+            learningMemory: vault.learningMemory,
+          },
+        );
+        return {
+          ...localDraft,
+          ocrEngine: 'local_ocr',
+          note: '自動私隱防護：已攔截敏感截圖傳送至雲端 AI，全程純本機離線辨識',
+          warnings: [
+            `🛡️ 自動私隱防護已攔截雲端傳圖（${inspection.reasons.join('、')}）：已自動改用 100% 本機離線辨識，圖片未有傳送至雲端 AI。`,
+            ...localDraft.warnings,
+          ],
+        };
+      }
+    }
+  }
 
   let raw: Record<string, unknown>;
   try {

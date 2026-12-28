@@ -17,7 +17,8 @@ import {
   parseHkdStringToCents,
   type AccountDto,
 } from '@ledgerflow/shared';
-import { displayHkd, usePrivacyMode } from '../lib/privacy';
+import { displayHkd, maskAmountsInText, usePrivacyMode } from '../lib/privacy';
+import { formatPiiTagLabel, splitRedactedTextSegments } from '../lib/pii-redact';
 import {
   applyScreenshotAccountSetupBatch,
   mergeAccountScreenshotDrafts,
@@ -130,6 +131,7 @@ export function ScreenshotAccountSetupPanel({
 
         setRedactedTexts((prev) => [...prev, ...result.redactedTexts]);
         setTotalRedactions((prev) => prev + result.totalRedactions);
+        if (result.totalRedactions > 0) setShowRedacted(true);
 
         setDrafts((prev) => {
           const merged = mergeAccountScreenshotDrafts([...prev, ...result.drafts]);
@@ -661,40 +663,70 @@ export function ScreenshotAccountSetupPanel({
             })}
           </div>
 
-          {/* 去敏文字對照檢視 */}
-          {redactedTexts.length > 0 && (
-            <div className="rounded-xl bg-white/80 dark:bg-[#1C1C1E]/80">
-              <button
-                type="button"
-                onClick={() => setShowRedacted((v) => !v)}
-                className="flex w-full items-center justify-between px-3 py-2 text-[11px] font-semibold text-[#6E6E73] dark:text-[#AEAEB2]"
-              >
-                <span>檢視已去敏辨識文字（驗證無帳號／卡號殘留）</span>
-                {showRedacted ? (
-                  <ChevronUp className="h-3.5 w-3.5" />
-                ) : (
-                  <ChevronDown className="h-3.5 w-3.5" />
+          {/* 去敏文字對照檢視（偵測到敏感資料時自動展開，高可視標籤確認） */}
+          {redactedTexts.length > 0 && (() => {
+            const allRedactedTagLabels = Array.from(
+              new Set(redactedTexts.flatMap((rt) => rt.tags)),
+            ).map(formatPiiTagLabel);
+            return (
+              <div className="overflow-hidden rounded-xl border border-[#34C759]/25 bg-white/90 dark:border-[#30D158]/25 dark:bg-[#1C1C1E]/90">
+                <button
+                  type="button"
+                  onClick={() => setShowRedacted((v) => !v)}
+                  className="flex w-full items-center justify-between gap-2 bg-[#34C759]/10 px-3 py-2 text-left text-[11px] font-semibold text-[#1B7A34] dark:bg-[#30D158]/16 dark:text-[#30D158]"
+                >
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">
+                      {totalRedactions > 0
+                        ? `已自動去敏 ${totalRedactions} 處（${allRedactedTagLabels.join('、')}）· 原圖已即時銷毀（零上傳）`
+                        : '純本機離線完成 · 未偵測到帳號／卡號 · 原圖已即時銷毀（零上傳）'}
+                    </span>
+                  </span>
+                  {showRedacted ? (
+                    <ChevronUp className="h-3.5 w-3.5 shrink-0" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                  )}
+                </button>
+                {showRedacted && (
+                  <div className="space-y-2 border-t border-black/[0.06] px-3 py-2 dark:border-white/[0.08]">
+                    <p className="text-[10px] leading-relaxed text-[#6E6E73] dark:text-[#AEAEB2]">
+                      以下為本機辨識後並完成去敏嘅安全文字，請確認無個人帳號／八達通號殘留：
+                    </p>
+                    {redactedTexts.map((rt, idx) => (
+                      <div key={idx}>
+                        <p className="text-[10px] font-semibold text-[#8E8E93]">
+                          {rt.sourceLabel}
+                          {rt.redactions > 0
+                            ? ` · 已自動遮蔽 ${rt.redactions} 處（${rt.tags.map(formatPiiTagLabel).join('、')}）`
+                            : ' · 未偵測到敏感資料'}
+                        </p>
+                        <pre className="mt-1 max-h-32 overflow-y-auto whitespace-pre-wrap rounded-lg bg-[#F2F2F7] p-2 text-[10px] leading-relaxed text-[#1D1D1F] dark:bg-[#2C2C2E] dark:text-[#E5E5EA]">
+                          {rt.text ? (
+                            splitRedactedTextSegments(rt.text).map((seg, sIdx) =>
+                              seg.kind === 'tag' ? (
+                                <span
+                                  key={sIdx}
+                                  className="mx-0.5 inline-flex items-center rounded bg-[#34C759]/16 px-1.5 py-0.5 font-sans text-[10px] font-bold text-[#1B7A34] dark:bg-[#30D158]/24 dark:text-[#30D158]"
+                                >
+                                  🔒 {seg.label}
+                                </span>
+                              ) : (
+                                <span key={sIdx}>{maskAmountsInText(seg.value, hideAmounts)}</span>
+                              ),
+                            )
+                          ) : (
+                            '（無文字）'
+                          )}
+                        </pre>
+                      </div>
+                    ))}
+                  </div>
                 )}
-              </button>
-              {showRedacted && (
-                <div className="space-y-2 border-t border-black/[0.06] px-3 py-2 dark:border-white/[0.08]">
-                  {redactedTexts.map((rt, idx) => (
-                    <div key={idx}>
-                      <p className="text-[10px] font-semibold text-[#8E8E93]">
-                        {rt.sourceLabel}
-                        {rt.redactions > 0
-                          ? ` · 已遮蔽 ${rt.redactions} 處（${rt.tags.join('、')}）`
-                          : ' · 未偵測到敏感資料'}
-                      </p>
-                      <pre className="mt-1 max-h-28 overflow-y-auto whitespace-pre-wrap rounded-lg bg-[#F2F2F7] p-2 text-[10px] leading-relaxed text-[#1D1D1F] dark:bg-[#2C2C2E] dark:text-[#E5E5EA]">
-                        {rt.text || '（無文字）'}
-                      </pre>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+              </div>
+            );
+          })()}
 
           <button
             type="button"

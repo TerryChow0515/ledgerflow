@@ -470,7 +470,6 @@ export function SettingsInstallmentsPanel({
               >
                 {paymentAccounts.map((acc) => (
                   <option key={acc.id} value={acc.id}>
-                    {acc.icon ? `${acc.icon} ` : ''}
                     {acc.name}
                   </option>
                 ))}
@@ -487,7 +486,6 @@ export function SettingsInstallmentsPanel({
               >
                 {visibleExpenseAccounts.map((cat) => (
                   <option key={cat.id} value={cat.id}>
-                    {cat.icon ? `${cat.icon} ` : ''}
                     {cat.name}
                   </option>
                 ))}

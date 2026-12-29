@@ -683,7 +683,7 @@ export async function localApplyPuzzleResolutions(
           payLine,
         ];
         entry.isSplit = false;
-        const noteTag = `🧩 拼圖還原自「${prevRawName}」`;
+        const noteTag = `拼圖還原自「${prevRawName}」`;
         entry.note = entry.note
           ? entry.note.includes('拼圖還原')
             ? entry.note
@@ -733,7 +733,7 @@ export async function localApplyPuzzleResolutions(
         entry.merchantName = joinedNames || entry.merchantName;
         entry.lines = [...splitLines, payLine];
         entry.isSplit = true;
-        entry.note = `🧩 組合拼圖拆帳（原紀錄：${prevRawName}）`.slice(0, 240);
+        entry.note = `組合拼圖拆帳（原紀錄：${prevRawName}）`.slice(0, 240);
       }
 
       entry.status = 'confirmed';

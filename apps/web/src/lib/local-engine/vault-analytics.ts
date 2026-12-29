@@ -264,7 +264,7 @@ function computeAlertsLocal(vault: LedgerVaultData, now: Date): DashboardAlertDt
         id: `warranty_${entryId}`,
         type: 'WARRANTY_EXPIRING',
         severity: daysLeft <= 7 ? 'danger' : 'warning',
-        title: `🛡️ 保養期提醒：${entry.merchantName}（尚餘 ${daysLeft} 天）`,
+        title: `保養期提醒：${entry.merchantName}（尚餘 ${daysLeft} 天）`,
         message: `${durationLabel}保養將於 ${w.expiresAt} 到期（原購買金額 ${formatHkd(entry.amountCents)}）`,
         entryId: entry.id,
         merchantName: entry.merchantName,
@@ -296,10 +296,10 @@ function computeAlertsLocal(vault: LedgerVaultData, now: Date): DashboardAlertDt
         severity: daysLeft <= 0 ? 'danger' : 'warning',
         title:
           daysLeft < 0
-            ? `🏛️ 定期已到期：${acc.name}（逾期 ${Math.abs(daysLeft)} 天）`
+            ? `定期已到期：${acc.name}（逾期 ${Math.abs(daysLeft)} 天）`
             : daysLeft === 0
-              ? `🏛️ 定期今日到期：${acc.name}`
-              : `🏛️ 定期即將到期：${acc.name}（尚餘 ${daysLeft} 天）`,
+              ? `定期今日到期：${acc.name}`
+              : `定期即將到期：${acc.name}（尚餘 ${daysLeft} 天）`,
         message: `到期日 ${meta.maturityDate}${aprText}，本金 ${formatHkd(acc.balanceCents)}，可前往「帳本 → 帳戶」一鍵結算轉回流動銀行`,
         entryId: acc.id,
         merchantName: acc.name,

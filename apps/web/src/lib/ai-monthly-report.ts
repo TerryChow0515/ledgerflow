@@ -242,11 +242,11 @@ export function buildLocalMonthlyReport(
   }
 
   const cantoneseSummary = [
-    `📊 智帳通財務月報（${analytics.cycleLabel}）`,
+    `智帳通財務月報（${analytics.cycleLabel}）`,
     `評級：${grade} 級（財務健康 ${score}/100 分）`,
     `總結：${headline}`,
     ...highlights.map((h) => `• ${h}`),
-    '💡 慳錢建議：',
+    '慳錢建議：',
     ...actionItems.map((a, idx) => `${idx + 1}. ${a.title}：${a.detail}`),
   ].join('\n');
 
@@ -403,11 +403,11 @@ export async function generateMonthlyFinancialReport(
         : fallback.actionItems;
 
     const cantoneseSummary = [
-      `✨ 智帳通 AI 財務月報（${analytics.cycleLabel}）`,
+      `智帳通 AI 財務月報（${analytics.cycleLabel}）`,
       `評級：${validGrade} 級（財務健康 ${m.healthScore}/100 分）`,
       `總評：${headline}`,
       ...highlights.map((h) => `• ${h}`),
-      '💡 3 大慳錢行動：',
+      '3 大慳錢行動：',
       ...actionItems.map(
         (a, idx) =>
           `${idx + 1}. ${a.title}：${a.detail}${a.potentialSavingHkd ? `（估計可慳 HK$${a.potentialSavingHkd}）` : ''}`,

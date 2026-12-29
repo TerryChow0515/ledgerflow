@@ -38,7 +38,7 @@ export const HK_BUILTIN_RULE_PACKS: ReadonlyArray<HkRulePack> = [
   {
     id: 'hk-dining',
     title: '香港飲食＆外賣包',
-    icon: '🍜',
+    icon: 'dining',
     description: '茶餐廳、快餐、壽司、咖啡及三大外賣平台',
     rules: [
       { keyword: '譚仔', categoryHint: '餐飲' },
@@ -64,7 +64,7 @@ export const HK_BUILTIN_RULE_PACKS: ReadonlyArray<HkRulePack> = [
   {
     id: 'hk-retail',
     title: '超市、藥妝＆網購包',
-    icon: '🛒',
+    icon: 'groceries',
     description: '連鎖超市、便利店、藥妝百貨、電器及跨境網購',
     rules: [
       { keyword: '惠康', categoryHint: '日常雜費' },
@@ -91,7 +91,7 @@ export const HK_BUILTIN_RULE_PACKS: ReadonlyArray<HkRulePack> = [
   {
     id: 'hk-transport',
     title: '交通、泊車＆出行包',
-    icon: '🚇',
+    icon: 'transport',
     description: '港鐵、巴士、網約車、易通行、油站及航空',
     rules: [
       { keyword: 'MTR', categoryHint: '交通' },
@@ -110,7 +110,7 @@ export const HK_BUILTIN_RULE_PACKS: ReadonlyArray<HkRulePack> = [
   {
     id: 'hk-bills',
     title: '水電煤、電訊＆訂閱包',
-    icon: '📱',
+    icon: 'ewallet',
     description: '公用事業、寬頻手機月費及常用數碼訂閱服務',
     rules: [
       { keyword: 'CLP', categoryHint: '固定訂閱' },

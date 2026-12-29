@@ -113,7 +113,7 @@ export function computeAnnualMilestonesReport(
   const milestones: FinancialMilestone[] = [
     {
       id: 'emergency_3m',
-      icon: '🛡️',
+      icon: 'shield',
       title: '3 個月安全防線',
       subtitle: '自由流動資金達 3 個月基本開支',
       unlocked: freedom.emergencyMonths >= 3,
@@ -121,7 +121,7 @@ export function computeAnnualMilestonesReport(
     },
     {
       id: 'savings_streak',
-      icon: '🔥',
+      icon: 'flame',
       title: '儲蓄連勝習慣',
       subtitle: '連續 2 個或以上記帳週期錄得正儲蓄',
       unlocked: trend.positiveStreakCount >= 2,
@@ -129,7 +129,7 @@ export function computeAnnualMilestonesReport(
     },
     {
       id: 'pay_yourself_first',
-      icon: '🐷',
+      icon: 'piggy',
       title: '先儲後洗實踐者',
       subtitle: '已為交稅／旅行／大額目標存入儲蓄罐',
       unlocked: activeSinkingTotal > 0,
@@ -137,7 +137,7 @@ export function computeAnnualMilestonesReport(
     },
     {
       id: 'card_control',
-      icon: '💳',
+      icon: 'card',
       title: '零卡數輕鬆族',
       subtitle: '帳本信用卡總結欠為 $0（無滾存卡數）',
       unlocked: realEntryCount > 0 && totalCardDebt === 0,
@@ -145,7 +145,7 @@ export function computeAnnualMilestonesReport(
     },
     {
       id: 'steady_logger',
-      icon: '📘',
+      icon: 'book',
       title: '穩健記帳達人',
       subtitle: '累積記錄 10 筆或以上真實收支分錄',
       unlocked: realEntryCount >= 10,
@@ -177,7 +177,7 @@ export function formatAnnualSummaryText(
 ): string {
   const money = (cents: number) => (hideAmounts ? 'HK$••••' : formatHkd(cents));
   const lines = [
-    `📊 智帳通 LedgerFlow — ${report.year} 年度理財成績表`,
+    `智帳通 LedgerFlow — ${report.year} 年度理財成績表`,
     `• 全年總收入：${money(report.totalIncomeCents)}`,
     `• 全年總支出：${money(report.totalExpenseCents)}`,
     `• 全年淨儲蓄：${money(report.netSavingsCents)}${

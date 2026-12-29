@@ -37,6 +37,7 @@ import {
   type ReceiptOcrDraftDto,
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
+import { EntityIcon } from './EntityIcon';
 import {
   formatBpsAsPercent,
   recommendBestCardForExpense,
@@ -690,7 +691,7 @@ export function QuickEntryModal({
       manualCategoryOverrideRef.current = true;
       setExpenseAccountId(tpl.expenseAccountId);
     }
-    showBriefToast(`已套用範本「${tpl.icon} ${tpl.title}」`);
+    showBriefToast(`已套用範本「${tpl.title}」`);
   }
 
   async function handleSaveCurrentAsTemplate() {
@@ -699,10 +700,10 @@ export function QuickEntryModal({
     const title = (merchantName.trim() || cat?.name || '常用記帳').slice(0, 20);
     const icon =
       txKind === 'transfer'
-        ? '💳'
+        ? 'card'
         : txKind === 'income'
-          ? '💰'
-          : (cat && (iconByAccountId.get(cat.id) || cat.icon)) || '⚡';
+          ? 'salary'
+          : (cat && (iconByAccountId.get(cat.id) || cat.icon)) || 'zap';
 
     setSavingTemplate(true);
     try {
@@ -739,7 +740,7 @@ export function QuickEntryModal({
       setReceiptKey(res.receiptKey);
       setReceiptPreviewUrl(URL.createObjectURL(compressed));
       triggerHaptic('success');
-      showBriefToast('收據已附加 ✓ — 點「一鍵讀單」即可自動辨識金額與商戶');
+      showBriefToast('收據已附加 — 點「一鍵讀單」即可自動辨識金額與商戶');
     } catch (err) {
       setError(err instanceof Error ? err.message : '儲存收據圖片失敗');
     } finally {
@@ -955,7 +956,7 @@ export function QuickEntryModal({
       setInlineApiKey('');
       setShowInlineByokSetup(false);
       triggerHaptic('success');
-      showBriefToast('已啟用 AI 讀單 ✓');
+      showBriefToast('已啟用 AI 讀單');
       if (receiptKey) {
         await runOcrForReceiptKey(receiptKey);
       } else if (!isNativeApp()) {
@@ -1698,7 +1699,7 @@ export function QuickEntryModal({
                 onClick={() => handleApplyTemplate(tpl)}
                 className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition active:scale-95 dark:bg-[#2C2C2E] dark:text-white"
               >
-                <span>{tpl.icon}</span>
+                <EntityIcon icon={tpl.icon || 'zap'} size={13} className="lf-accent-text" />
                 <span>{tpl.title}</span>
                 {tpl.amountCents ? (
                   <span className="tabular-nums text-[#8E8E93]">
@@ -1848,7 +1849,7 @@ export function QuickEntryModal({
                           : 'bg-white text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:bg-[#2C2C2E] dark:text-[#EBEBF5]'
                       }`}
                     >
-                      <span>{rev.icon || '💰'}</span>
+                      <EntityIcon icon={rev.icon || 'salary'} size={13} />
                       <span>{rev.name}</span>
                     </button>
                   );
@@ -1881,7 +1882,9 @@ export function QuickEntryModal({
                           : 'bg-white text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:bg-[#2C2C2E] dark:text-[#EBEBF5]'
                       }`}
                     >
-                      <span className="text-[19px] leading-none">{icon}</span>
+                      <span className={`flex h-7 w-7 items-center justify-center rounded-[9px] ${active ? 'lf-accent-bg' : 'bg-[#F2F2F7] text-[#1D1D1F] dark:bg-[#3A3A3C] dark:text-white'}`}>
+                        <EntityIcon icon={icon} size={15} />
+                      </span>
                       <span className="mt-1 w-full truncate text-[10px] font-semibold">
                         {cat.name}
                       </span>
@@ -1921,7 +1924,7 @@ export function QuickEntryModal({
                     >
                       {visibleExpenseAccounts.map((cat) => (
                         <option key={cat.id} value={cat.id}>
-                          {(iconByAccountId.get(cat.id) || cat.icon || '📌') + ' ' + cat.name}
+                          {cat.name}
                         </option>
                       ))}
                     </select>
@@ -1990,7 +1993,7 @@ export function QuickEntryModal({
                       }`}
                     >
                       {splitDiffCents === 0
-                        ? '已完全平帳 ✓'
+                        ? '已完全平帳'
                         : `尚差 ${displayHkd(splitDiffCents, hideAmounts)}`}
                     </span>
                   )}
@@ -2297,7 +2300,7 @@ export function QuickEntryModal({
                 <div className="flex items-center gap-1.5 rounded-xl border border-[#5856D6]/30 bg-[#5856D6]/10 px-3 py-1.5 text-[11px] font-semibold text-[#5856D6] dark:border-[#5E5CE6]/35 dark:bg-[#5E5CE6]/16 dark:text-[#A5A4FF]">
                   <Calendar className="h-3.5 w-3.5 shrink-0" />
                   <span>
-                    ⏳ 未來預定日期（{draftKey}）：到期前唔會扣減現時帳戶餘額與安全餘額
+                    未來預定日期（{draftKey}）：到期前唔會扣減現時帳戶餘額與安全餘額
                   </span>
                 </div>
               );
@@ -2495,7 +2498,7 @@ export function QuickEntryModal({
 
           {parsingOcr && ocrProgressText && (
             <div className="rounded-xl bg-[#007AFF]/10 px-3 py-2 text-[11px] font-semibold text-[#007AFF] animate-pulse dark:bg-[#0A84FF]/18 dark:text-[#64D2FF]">
-              🔎 {ocrProgressText}
+              {ocrProgressText}
             </div>
           )}
 
@@ -2551,7 +2554,7 @@ export function QuickEntryModal({
 
               <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#F2F2F7]/75 px-3 py-2 dark:bg-[#2C2C2E]/80">
                 <span className="text-[11px] font-semibold text-[#6E6E73] dark:text-[#98989D]">
-                  🛡️ 保養期提醒
+                  保養期提醒
                 </span>
                 <div className="flex items-center gap-1">
                   {(
@@ -2609,12 +2612,12 @@ export function QuickEntryModal({
             <div className="space-y-2 rounded-2xl border border-[#FF9500]/45 bg-[#FF9500]/12 p-3 text-[12px] dark:border-[#FF9F0A]/45 dark:bg-[#FF9F0A]/18">
               {pendingGuardConfirm.isLarge && (
                 <p className="font-bold text-[#C93400] dark:text-[#FF9F0A]">
-                  ⚠️ 大額入帳二次確認：即將儲存 {displayHkd(pendingGuardConfirm.amountCents, hideAmounts)}，請確認千分位與小數點無誤。
+                  大額入帳二次確認：即將儲存 {displayHkd(pendingGuardConfirm.amountCents, hideAmounts)}，請確認千分位與小數點無誤。
                 </p>
               )}
               {pendingGuardConfirm.isFuture && (
                 <p className="font-semibold text-[#1D1D1F] dark:text-white">
-                  ⏳ 未來預定日期（{pendingGuardConfirm.dateKey}）：將標記為「預定未到期」，到期前唔會污染或扣減現時帳戶總額。
+                  未來預定日期（{pendingGuardConfirm.dateKey}）：將標記為「預定未到期」，到期前唔會污染或扣減現時帳戶總額。
                 </p>
               )}
               <div className="grid grid-cols-2 gap-2 pt-0.5">

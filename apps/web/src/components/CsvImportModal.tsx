@@ -445,7 +445,6 @@ export function CsvImportModal({
                   >
                     {paymentAccounts.map((acc) => (
                       <option key={acc.id} value={acc.id}>
-                        {acc.icon ? `${acc.icon} ` : ''}
                         {acc.name} {acc.kind === 'liability' ? '(信用卡)' : ''}
                       </option>
                     ))}
@@ -513,7 +512,7 @@ export function CsvImportModal({
                       <span>欄位對應與版式指紋</span>
                       {csvInspection.matchedSavedFingerprint && (
                         <span className="rounded-full bg-[#34C759]/16 px-1.5 py-0.5 text-[10px] font-bold text-[#248A3D] dark:bg-[#30D158]/22 dark:text-[#30D158]">
-                          ✓ 已自動套用已記憶版式
+                          已自動套用已記憶版式
                         </span>
                       )}
                     </span>
@@ -634,7 +633,7 @@ export function CsvImportModal({
                 {selectedRows.some((r) => r.matchedFpsUpgradeEntryId) && (
                   <div className="flex items-center justify-between gap-2 rounded-xl bg-[#007AFF]/10 px-3 py-2 text-[11px] dark:bg-[#0A84FF]/16">
                     <span className="font-semibold text-[#007AFF] dark:text-[#64D2FF]">
-                      🔗 自動將 {selectedRows.filter((r) => r.matchedFpsUpgradeEntryId).length} 筆銀行「FPS」升級為真實商戶（免重複扣數）
+                      自動將 {selectedRows.filter((r) => r.matchedFpsUpgradeEntryId).length} 筆銀行「FPS」升級為真實商戶（免重複扣數）
                     </span>
                     <button
                       type="button"
@@ -660,7 +659,7 @@ export function CsvImportModal({
               {(missingFileHint || missingRowHints.length > 0) && (
                 <div className="space-y-2 rounded-2xl border border-[#FF9500]/40 bg-[#FF9500]/12 p-3 text-[11px] dark:border-[#FF9F0A]/35 dark:bg-[#FF9F0A]/16">
                   <p className="font-bold text-[#C93400] dark:text-[#FF9F0A]">
-                    ⚠️ 帳本未找到對應帳戶（已停止自動歸帳，避免誤入 PayMe 等錯誤帳戶）
+                    帳本未找到對應帳戶（已停止自動歸帳，避免誤入 PayMe 等錯誤帳戶）
                   </p>
                   {missingFileHint && (
                     <div className="space-y-1.5 rounded-xl bg-white/85 p-2.5 dark:bg-[#1C1C1E]">
@@ -689,7 +688,7 @@ export function CsvImportModal({
                           <option value="">改揀現有帳戶...</option>
                           {paymentAccounts.map((acc) => (
                             <option key={acc.id} value={acc.id}>
-                              {acc.icon} {acc.name}
+                              {acc.name}
                             </option>
                           ))}
                         </select>
@@ -741,7 +740,7 @@ export function CsvImportModal({
                             .filter((a) => a.id !== accountId)
                             .map((acc) => (
                               <option key={acc.id} value={acc.id}>
-                                {acc.icon} {acc.name}
+                                {acc.name}
                               </option>
                             ))}
                         </select>
@@ -819,42 +818,42 @@ export function CsvImportModal({
                           )}
                           {row.semanticTag === 'paired_self_transfer' && (
                             <span className="ml-1.5 rounded bg-[#007AFF]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[#007AFF] dark:text-[#64D2FF]">
-                              🔄 同額互轉淨額化
+                              同額互轉淨額化
                             </span>
                           )}
                           {row.semanticTag === 'topup' && (
                             <span className="ml-1.5 rounded bg-[#007AFF]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[#007AFF] dark:text-[#64D2FF]">
-                              🚇 錢包增值
+                              錢包增值
                             </span>
                           )}
                           {row.semanticTag === 'atm' && (
                             <span className="ml-1.5 rounded bg-[#007AFF]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[#007AFF] dark:text-[#64D2FF]">
-                              💵 ATM 提款
+                              ATM 提款
                             </span>
                           )}
                           {row.semanticTag === 'card_payment' && (
                             <span className="ml-1.5 rounded bg-[#5856D6]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[#5856D6] dark:text-[#A5A4FF]">
-                              💳 繳付卡數
+                              繳付卡數
                             </span>
                           )}
                           {row.semanticTag === 'refund' && (
                             <span className="ml-1.5 rounded bg-[#34C759]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[#248A3D] dark:text-[#30D158]">
-                              ↩️ 退款沖銷
+                              退款沖銷
                             </span>
                           )}
                           {row.semanticTag === 'fps' && (
                             <span className="ml-1.5 rounded bg-[#FF9500]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[#C93400] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]">
-                              ⚡ FPS／錢包
+                              FPS／錢包
                             </span>
                           )}
                           {row.coveredByRealMerchant && (
                             <span className="ml-1.5 rounded bg-[#007AFF]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[#007AFF] dark:text-[#64D2FF]">
-                              🔗 已配對：{row.coveredByRealMerchant}
+                              已配對：{row.coveredByRealMerchant}
                             </span>
                           )}
                           {row.matchedFpsUpgradeEntryId && autoPairFpsUpgrades && (
                             <span className="ml-1.5 rounded bg-[#34C759]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[#248A3D] dark:text-[#30D158]">
-                              🔗 升級原 FPS
+                              升級原 FPS
                             </span>
                           )}
                         </span>
@@ -910,14 +909,13 @@ export function CsvImportModal({
                               className="rounded-lg bg-[#007AFF]/12 px-2 py-0.5 text-[11px] font-semibold text-[#007AFF] outline-none dark:bg-[#0A84FF]/22 dark:text-[#64D2FF]"
                             >
                               {!row.counterAccountId && (
-                                <option value="">⚠️ 請選擇目標帳戶...</option>
+                                <option value="">請選擇目標帳戶...</option>
                               )}
                               {paymentAccounts
                                 .filter((a) => a.id !== accountId)
                                 .map((acc) => (
                                   <option key={acc.id} value={acc.id}>
                                     {row.transferDirection === 'in' ? '← ' : '→ '}
-                                    {acc.icon ? `${acc.icon} ` : ''}
                                     {acc.name}
                                   </option>
                                 ))}
@@ -944,12 +942,11 @@ export function CsvImportModal({
                               {revenueAccounts.length > 0 ? (
                                 revenueAccounts.map((rev) => (
                                   <option key={rev.id} value={rev.id}>
-                                    {rev.icon ? `${rev.icon} ` : ''}
                                     {rev.name}
                                   </option>
                                 ))
                               ) : (
-                                <option value="">💰 薪金／一般收入</option>
+                                <option value="">薪金／一般收入</option>
                               )}
                             </select>
                           ) : (
@@ -969,7 +966,6 @@ export function CsvImportModal({
                               <option value="">待分類</option>
                               {visibleCategories.map((c) => (
                                 <option key={c.id} value={c.id}>
-                                  {c.icon ? `${c.icon} ` : ''}
                                   {c.name}
                                 </option>
                               ))}

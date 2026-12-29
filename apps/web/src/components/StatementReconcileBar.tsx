@@ -63,8 +63,8 @@ export function StatementReconcileBar({ isCreditCard, rows }: StatementReconcile
             >
               {result.isBalanced
                 ? hideAmounts
-                  ? '✓ 已對平'
-                  : '✓ 差額 HK$0.00'
+                  ? '已對平'
+                  : '差額 HK$0.00'
                 : `差額 ${displayHkd(result.diffCents, hideAmounts)}`}
             </span>
           )}
@@ -139,8 +139,8 @@ export function StatementReconcileBar({ isCreditCard, rows }: StatementReconcile
                 )}
                 {result.isBalanced
                   ? hideAmounts
-                    ? '✓ 月結單完全對平'
-                    : '✓ 月結單完全對平 · 差額 HK$0.00'
+                    ? '月結單完全對平'
+                    : '月結單完全對平 · 差額 HK$0.00'
                   : `驗算差額 ${displayHkd(result.diffCents, hideAmounts)}（已勾選 ${displayHkd(result.selectedNetDeltaCents, hideAmounts)} vs 應為 ${displayHkd(result.expectedNetDeltaCents, hideAmounts)}）`}
               </p>
               {result.hint && (

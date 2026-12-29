@@ -299,13 +299,11 @@ export function LedgerFilterBar({
               <option value="">全部付款帳戶</option>
               {activePaymentAccounts.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.icon ? `${a.icon} ` : ''}
                   {a.name}
                 </option>
               ))}
               {archivedAccounts.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.icon ? `${a.icon} ` : ''}
                   {a.name}（已封存）
                 </option>
               ))}
@@ -320,7 +318,6 @@ export function LedgerFilterBar({
               <option value="">全部分類</option>
               {expenseAccounts.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.icon ? `${c.icon} ` : ''}
                   {c.name}
                 </option>
               ))}

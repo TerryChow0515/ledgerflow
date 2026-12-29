@@ -177,7 +177,7 @@ export function computeMerchantInsight(
 }
 
 /**
- * 3. 本期「零消費日 🌿」打卡與近 7 日正向小結（從帳本每日支出分錄精算）：
+ * 3. 本期「零消費日」打卡與近 7 日正向小結（從帳本每日支出分錄精算）：
  */
 export function computeNoSpendStatsFromEntries(
   entries: JournalEntryDto[],
@@ -220,7 +220,7 @@ export function computeNoSpendStatsFromEntries(
 }
 
 /**
- * 3b. 由每日支出序列計算「零消費日 🌿」打卡與近 7 日正向小結：
+ * 3b. 由每日支出序列計算「零消費日」打卡與近 7 日正向小結：
  */
 export function computeNoSpendStats(
   trendPoints: Array<{ date: string; expenseCents: number }>,
@@ -240,9 +240,9 @@ export function computeNoSpendStats(
   const last7DaysSpentCents = last7.reduce((sum, pt) => sum + Math.max(0, pt.expenseCents), 0);
 
   let positiveBadge = '保持輕鬆節奏';
-  if (noSpendDaysCount >= 7) positiveBadge = '🌿 零消費達人（≥7日）';
-  else if (noSpendDaysCount >= 3) positiveBadge = `🌿 已打卡 ${noSpendDaysCount} 個零消費日`;
-  else if (noSpendDaysCount >= 1) positiveBadge = `🌱 已有 ${noSpendDaysCount} 個零消費日`;
+  if (noSpendDaysCount >= 7) positiveBadge = '零消費達人（≥7日）';
+  else if (noSpendDaysCount >= 3) positiveBadge = `已打卡 ${noSpendDaysCount} 個零消費日`;
+  else if (noSpendDaysCount >= 1) positiveBadge = `已有 ${noSpendDaysCount} 個零消費日`;
 
   return {
     elapsedDays,

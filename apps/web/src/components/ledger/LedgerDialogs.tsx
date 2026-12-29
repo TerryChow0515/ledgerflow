@@ -124,7 +124,6 @@ export function LedgerDialogs({
                 >
                   {expenseAccounts.map((cat) => (
                     <option key={cat.id} value={cat.id}>
-                      {cat.icon ? `${cat.icon} ` : ''}
                       {cat.name}
                     </option>
                   ))}
@@ -171,7 +170,6 @@ export function LedgerDialogs({
                 >
                   {batchAccountCandidates.map((acc) => (
                     <option key={acc.id} value={acc.id}>
-                      {acc.icon ? `${acc.icon} ` : ''}
                       {acc.name}
                       {acc.kind === 'liability' ? ' (信用卡)' : ''}
                     </option>

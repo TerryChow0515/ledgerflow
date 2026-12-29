@@ -99,7 +99,7 @@ export function computeSharedSettlement(input: SharedSettlementInput): SharedSet
 
   const transferInstruction =
     netTransferBToACents === 0
-      ? `🎉 ${partnerAName} 與 ${partnerBName} 已完全平帳，無須轉帳！`
+      ? `${partnerAName} 與 ${partnerBName} 已完全平帳，無須轉帳！`
       : netTransferBToACents > 0
         ? `${partnerBName} 應轉帳 ${formatHkd(netTransferBToACents)} 給 ${partnerAName}`
         : `${partnerAName} 應轉帳 ${formatHkd(-netTransferBToACents)} 給 ${partnerBName}`;
@@ -114,14 +114,14 @@ export function computeSharedSettlement(input: SharedSettlementInput): SharedSet
     .join('\n');
 
   const shareText = [
-    `💑 智帳通｜${headerTitle}`,
+    `智帳通｜${headerTitle}`,
     `────────────────`,
     `總共同支出：${formatHkd(totalNetExpenseCents)}（共 ${lines.length} 筆）`,
     `分攤比例：${partnerAName} ${ratioAPercent}% / ${partnerBName} ${ratioBPercent}%`,
     `• ${partnerAName} 已付 ${formatHkd(partnerAPaidCents)}（應承擔 ${formatHkd(partnerAShareCents)}）`,
     `• ${partnerBName} 已付 ${formatHkd(partnerBPaidCents)}（應承擔 ${formatHkd(partnerBShareCents)}）`,
     `────────────────`,
-    `✅ 結算結果：${transferInstruction}`,
+    `結算結果：${transferInstruction}`,
     ...(lines.length > 0
       ? [
           '',

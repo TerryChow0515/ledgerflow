@@ -350,7 +350,7 @@ export function SmsImportModal({
                     >
                       {(row.txKind === 'income' ? activeAssets : paymentAccounts).map((a) => (
                         <option key={a.id} value={a.id}>
-                          {a.icon} {a.name}
+                          {a.name}
                         </option>
                       ))}
                     </select>
@@ -368,7 +368,7 @@ export function SmsImportModal({
                           .filter((a) => a.id !== row.suggestedAccountId)
                           .map((a) => (
                             <option key={a.id} value={a.id}>
-                              → {a.icon} {a.name}
+                              → {a.name}
                             </option>
                           ))}
                       </select>
@@ -380,7 +380,7 @@ export function SmsImportModal({
                       >
                         {activeExpenses.map((c) => (
                           <option key={c.id} value={c.id}>
-                            {c.icon} {c.name}
+                            {c.name}
                           </option>
                         ))}
                       </select>

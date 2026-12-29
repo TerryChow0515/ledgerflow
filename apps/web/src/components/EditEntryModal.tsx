@@ -796,7 +796,6 @@ export function EditEntryModal({
           >
             {sourcePaymentOptions.map(({ account, archived }) => (
               <option key={account.id} value={account.id}>
-                {account.icon ? `${account.icon} ` : ''}
                 {account.name}
                 {account.kind === 'liability' ? ' (信用卡)' : ''}
                 {archived ? '（已封存）' : ''}
@@ -818,7 +817,6 @@ export function EditEntryModal({
             >
               {counterPaymentOptions.map(({ account, archived }) => (
                 <option key={account.id} value={account.id}>
-                  {account.icon ? `${account.icon} ` : ''}
                   {account.name}
                   {account.kind === 'liability' ? ' (還卡數)' : ''}
                   {archived ? '（已封存）' : ''}
@@ -841,7 +839,6 @@ export function EditEntryModal({
             >
               {revenueAccounts.map((acc) => (
                 <option key={acc.id} value={acc.id}>
-                  {acc.icon ? `${acc.icon} ` : ''}
                   {acc.name}
                 </option>
               ))}
@@ -929,7 +926,7 @@ export function EditEntryModal({
           <div className="space-y-1.5 rounded-2xl bg-[#F2F2F7]/75 px-3.5 py-2.5 dark:bg-[#2C2C2E]/80">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-[#6E6E73] dark:text-[#98989D]">
-                🛡️ 保養期提醒
+                保養期提醒
               </span>
               <div className="flex items-center gap-1">
                 {(
@@ -994,7 +991,7 @@ export function EditEntryModal({
         {confirmingLargeCents !== null && (
           <div className="space-y-2 rounded-2xl border border-[#FF9500]/45 bg-[#FF9500]/12 p-3 text-xs dark:border-[#FF9F0A]/45 dark:bg-[#FF9F0A]/18">
             <p className="font-bold text-[#C93400] dark:text-[#FF9F0A]">
-              ⚠️ 大額修改確認：金額高達 {displayHkd(confirmingLargeCents, hideAmounts && !revealAmountField)}，請再次按下方「儲存修改」確認無誤。
+              大額修改確認：金額高達 {displayHkd(confirmingLargeCents, hideAmounts && !revealAmountField)}，請再次按下方「儲存修改」確認無誤。
             </p>
           </div>
         )}

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { TrendingUp, X } from 'lucide-react';
+import { EntityIcon } from '../EntityIcon';
 import {
   centsToDecimalString,
   parseHkdStringToCents,
@@ -141,8 +142,9 @@ export function BatchMarketValueModal({
         {rows.map(({ account, nextCents, pnl, diff }) => (
           <div key={account.id} className="rounded-2xl bg-white p-3 dark:bg-[#2C2C2E]">
             <div className="flex items-center justify-between gap-2">
-              <p className="min-w-0 truncate text-[13px] font-semibold text-[#1D1D1F] dark:text-white">
-                {account.icon} {account.name}
+              <p className="flex min-w-0 items-center gap-1.5 truncate text-[13px] font-semibold text-[#1D1D1F] dark:text-white">
+                <EntityIcon icon={account.icon} size={14} className="lf-accent-text" />
+                <span className="truncate">{account.name}</span>
               </p>
               <p className="shrink-0 text-[11px] tabular-nums text-[#8E8E93]">
                 帳面 {displayHkd(account.balanceCents, hideAmounts)}

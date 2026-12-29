@@ -4,12 +4,16 @@ import {
   CheckSquare,
   ChevronDown,
   ChevronUp,
+  Clock,
   Copy,
   FileSpreadsheet,
+  Paperclip,
   Pencil,
+  Scale,
   Square,
   Trash2,
 } from 'lucide-react';
+import { EntityIcon } from '../EntityIcon';
 import {
   formatForeignAmount,
   formatHkDateTime,
@@ -265,8 +269,8 @@ export function LedgerEntryList({
 
       {hiddenAdjustmentCount > 0 && (
         <div className="mb-2.5 flex items-center justify-between rounded-xl bg-[#F2F2F7]/85 px-3 py-1.5 text-[11px] dark:bg-[#2C2C2E]/85">
-          <span className="text-[#6E6E73] dark:text-[#AEAEB2]">
-            ⚖️{' '}
+          <span className="inline-flex items-center gap-1.5 text-[#6E6E73] dark:text-[#AEAEB2]">
+            <Scale className="h-3.5 w-3.5 shrink-0 text-[#FF9500] dark:text-[#FF9F0A]" />
             {showAdjustments
               ? `已顯示 ${hiddenAdjustmentCount} 筆餘額基準／校準紀錄`
               : `已自動收合 ${hiddenAdjustmentCount} 筆餘額基準／校準紀錄`}
@@ -302,26 +306,26 @@ export function LedgerEntryList({
             const firstExpAcc = expenseLines[0]
               ? expenseAccounts.find((a) => a.id === expenseLines[0]!.accountId)
               : undefined;
-            const avatarEmoji =
+            const avatarIcon =
               entry.txKind === 'income'
-                ? '💰'
+                ? 'salary'
                 : entry.txKind === 'transfer'
-                  ? '⇄'
+                  ? 'repeat'
                   : entry.txKind === 'adjustment'
-                    ? '⚖️'
+                    ? 'transfer'
                     : isSplitEntry
-                      ? '✂️'
-                      : firstExpAcc?.icon || (entry.txKind === 'refund' ? '↩️' : '🧾');
+                      ? 'scissors'
+                      : firstExpAcc?.icon || (entry.txKind === 'refund' ? 'refund' : 'receipt');
             const avatarBg =
               entry.txKind === 'income' || entry.txKind === 'refund'
-                ? 'bg-[#34C759]/14 dark:bg-[#30D158]/20'
+                ? 'bg-[#34C759]/14 text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]'
                 : entry.txKind === 'transfer'
-                  ? 'bg-[#007AFF]/12 text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#0A84FF]'
+                  ? 'bg-[#007AFF]/12 text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#64D2FF]'
                   : entry.txKind === 'adjustment'
-                    ? 'bg-[#FF9500]/14 dark:bg-[#FF9F0A]/20'
+                    ? 'bg-[#FF9500]/14 text-[#C93400] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]'
                     : isSplitEntry
-                      ? 'bg-[#5856D6]/14 dark:bg-[#5E5CE6]/22'
-                      : 'bg-[#F2F2F7] dark:bg-[#2C2C2E]';
+                      ? 'bg-[#5856D6]/14 text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]'
+                      : 'bg-[#F2F2F7] text-[#1D1D1F] dark:bg-[#2C2C2E] dark:text-white';
             const amountColor =
               entry.txKind === 'income' || entry.txKind === 'refund'
                 ? 'text-[#34C759] dark:text-[#30D158]'
@@ -424,9 +428,9 @@ export function LedgerEntryList({
                     className="flex min-w-0 flex-1 items-center gap-2.5 text-left transition duration-150 active:scale-[0.99]"
                   >
                     <div
-                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl text-base font-bold ${avatarBg}`}
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] ${avatarBg}`}
                     >
-                      {avatarEmoji}
+                      <EntityIcon icon={avatarIcon} size={17} />
                     </div>
 
                     <div className="min-w-0 flex-1">
@@ -450,9 +454,7 @@ export function LedgerEntryList({
                           </span>
                         )}
                         {entry.receiptKey && (
-                          <span className="text-[10px]" title="附有收據圖片">
-                            📎
-                          </span>
+                          <Paperclip className="h-3 w-3 shrink-0 text-[#8E8E93]" aria-label="附有收據圖片" />
                         )}
                         {entry.excludeFromBudget && (
                           <span className="rounded-md bg-[#767680]/12 px-1.5 py-0.5 text-[9px] text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#98989D]">
@@ -467,8 +469,9 @@ export function LedgerEntryList({
                         {entry.txKind !== 'adjustment' &&
                           entry.occurredAt.slice(0, 10) >
                             new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10) && (
-                            <span className="rounded-md bg-[#5856D6]/14 px-1.5 py-0.5 text-[9px] font-bold text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]">
-                              ⏳ 預定未到期
+                            <span className="inline-flex items-center gap-0.5 rounded-md bg-[#5856D6]/14 px-1.5 py-0.5 text-[9px] font-bold text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]">
+                              <Clock className="h-2.5 w-2.5" />
+                              預定未到期
                             </span>
                           )}
                         {entry.tags &&

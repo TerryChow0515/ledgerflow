@@ -188,7 +188,7 @@ export function AiMonthlyReportCard({
               {/* 3 大慳錢行動建議 */}
               <div className="space-y-2">
                 <p className="text-[11px] font-semibold text-[#8E8E93]">
-                  💡 下週期 3 大慳錢行動建議
+                  下週期 3 大慳錢行動建議
                 </p>
                 {report.actionItems.map((item, idx) => (
                   <div

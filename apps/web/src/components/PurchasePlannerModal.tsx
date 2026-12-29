@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { parseHkdStringToCents } from '@ledgerflow/shared';
+import { EntityIcon } from './EntityIcon';
 import { api } from '../lib/api';
 import { loadVault, type LedgerVaultData } from '../lib/local-engine/vault-store';
 import { triggerHaptic } from '../lib/native';
@@ -30,10 +31,10 @@ interface PurchasePlannerModalProps {
 }
 
 const ITEM_PRESETS = [
-  { icon: '💻', name: '電腦' },
-  { icon: '📱', name: '新手機' },
-  { icon: '✈️', name: '旅行' },
-  { icon: '🏠', name: '家電' },
+  { icon: 'laptop', name: '電腦' },
+  { icon: 'ewallet', name: '新手機' },
+  { icon: 'travel', name: '旅行' },
+  { icon: 'housing', name: '家電' },
 ];
 
 const VERDICT_STYLE: Record<
@@ -158,7 +159,7 @@ export function PurchasePlannerModal({
     setCreatingFund(true);
     try {
       const presetIcon =
-        ITEM_PRESETS.find((p) => itemName.includes(p.name))?.icon ?? '🎯';
+        ITEM_PRESETS.find((p) => itemName.includes(p.name))?.icon ?? 'target';
       await api.createSinkingFund({
         name: `${plan.itemName}儲蓄計劃`.slice(0, 32),
         icon: presetIcon,
@@ -251,7 +252,7 @@ export function PurchasePlannerModal({
                         : 'bg-white text-[#6E6E73] dark:bg-[#1C1C1E] dark:text-[#AEAEB2]'
                     }`}
                   >
-                    {p.icon} {p.name}
+                    <EntityIcon icon={p.icon} size={13} className="lf-accent-text" /> {p.name}
                   </button>
                 ))}
               </div>
@@ -340,7 +341,7 @@ export function PurchasePlannerModal({
                 <option value="">不匯入（僅計算自由現金）</option>
                 {activeFunds.map((f) => (
                   <option key={f.id} value={f.id}>
-                    {f.icon} {f.name}（已儲 {fmt(f.currentAmountCents)}）
+                    {f.name}（已儲 {fmt(f.currentAmountCents)}）
                   </option>
                 ))}
               </select>
@@ -452,7 +453,7 @@ export function PurchasePlannerModal({
               {plan.linkedFund && (
                 <p className="inline-flex items-center gap-1 rounded-full bg-white/80 px-2.5 py-0.5 text-[10px] font-semibold text-[#248A3D] dark:bg-[#1C1C1E]/80 dark:text-[#30D158]">
                   <PiggyBank className="h-3 w-3" />
-                  已計入「{plan.linkedFund.icon} {plan.linkedFund.name}」現有結餘{' '}
+                  已計入「{plan.linkedFund.name}」現有結餘{' '}
                   {fmt(plan.linkedFund.currentAmountCents)}
                 </p>
               )}

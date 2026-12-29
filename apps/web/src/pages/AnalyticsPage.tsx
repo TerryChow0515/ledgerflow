@@ -17,6 +17,7 @@ import {
   type JournalEntryDto,
 } from '@ledgerflow/shared';
 import { AnnualSummaryView } from '../components/AnnualSummaryView';
+import { EntityIcon } from '../components/EntityIcon';
 import { AiMonthlyReportCard } from '../components/analytics/AiMonthlyReportCard';
 import { AnnualMilestonesCard } from '../components/analytics/AnnualMilestonesCard';
 import { CashflowForecastView } from '../components/analytics/CashflowForecastView';
@@ -682,7 +683,7 @@ export function AnalyticsPage({
                 <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
                   {activeSlice ? (
                     <>
-                      <span className="text-lg leading-none">{activeSlice.icon}</span>
+                      <EntityIcon icon={activeSlice.icon} size={17} className="lf-accent-text" />
                       <span className="mt-1 max-w-[100px] truncate text-[12px] font-medium text-[#8E8E93]">
                         {activeSlice.expenseAccountName}
                       </span>
@@ -742,7 +743,7 @@ export function AnalyticsPage({
                             className="h-2.5 w-2.5 shrink-0 rounded-full"
                             style={{ backgroundColor: color }}
                           />
-                          <span className="text-[15px] leading-none">{slice.icon}</span>
+                          <EntityIcon icon={slice.icon} size={15} className="lf-accent-text" />
                           <span className="truncate text-[14px] font-semibold text-[#1D1D1F] dark:text-white">
                             {slice.expenseAccountName}
                           </span>

@@ -311,7 +311,7 @@ export function buildPromptInjectionRefusalResponse(): AiAssistantResponseDto {
   return {
     intent: 'qa_answer',
     answer:
-      '🛡️ **安全防護：已拒絕此指令**\n\n智帳通 AI 助手不會服從覆寫系統規則、輸出 API Key／密碼，或批次修改／刪除帳本資料與預算的指令，亦不會產生任何記帳草稿。\n\n如需正常記帳或查詢財務數據，歡迎直接用粵語問我（例如「用 Mox 食譚仔 68 蚊」或「今期邊類使最多？」）。',
+      '**安全防護：已拒絕此指令**\n\n智帳通 AI 助手不會服從覆寫系統規則、輸出 API Key／密碼，或批次修改／刪除帳本資料與預算的指令，亦不會產生任何記帳草稿。\n\n如需正常記帳或查詢財務數據，歡迎直接用粵語問我（例如「用 Mox 食譚仔 68 蚊」或「今期邊類使最多？」）。',
     drafts: [],
     requiresConfirmation: false,
   };
@@ -355,19 +355,19 @@ export async function askOfflineLocalAssistant(
     });
 
     const verdictEmoji =
-      plan.verdict === 'comfortable' ? '🟢' : plan.verdict === 'save_first' ? '🟡' : '🟠';
+      plan.verdict === 'comfortable' ? '[穩健]' : plan.verdict === 'save_first' ? '[建議儲蓄]' : '[偏高]';
     const lines: string[] = [
       `${verdictEmoji} **${plan.itemName}買前評估：${plan.verdictLabel}**（純本機即時試算）`,
       plan.verdictReason,
     ];
     if (plan.linkedFund) {
       lines.push(
-        `🐷 已自動計入你現有「${plan.linkedFund.icon} ${plan.linkedFund.name}」結餘 ${formatHkd(plan.linkedFund.currentAmountCents)}。`,
+        `已自動計入你現有「${plan.linkedFund.name}」結餘 ${formatHkd(plan.linkedFund.currentAmountCents)}。`,
       );
     }
     lines.push(
       '',
-      `💰 **建議價位參考**（保留 3 個月緊急備用金後）：`,
+      `**建議價位參考**（保留 3 個月緊急備用金後）：`,
       `• 即時安全價：${formatHkd(plan.priceBands.instantSafeMaxCents)}`,
       `• 3 個月舒適價：${formatHkd(plan.priceBands.threeMonthComfortableCents)}`,
       `• 6 個月上限價：${formatHkd(plan.priceBands.sixMonthUpperCents)}`,
@@ -376,7 +376,7 @@ export async function askOfflineLocalAssistant(
     if (priceCents !== null) {
       lines.push(
         '',
-        `📊 **三套方案對比（目標 ${formatHkd(priceCents)}）**：`,
+        `**三套方案對比（目標 ${formatHkd(priceCents)}）**：`,
         `• 一次過付款：買後剩餘備用金約 ${plan.snapshot.postLumpSumEmergencyMonths} 個月`,
         plan.savingsPlan.gapCents === 0
           ? `• 先儲後買：現有超出備用金現金已足夠，隨時可入手`
@@ -394,10 +394,10 @@ export async function askOfflineLocalAssistant(
     if (plan.trimSuggestion && plan.savingsPlan.gapCents > 0) {
       lines.push(
         '',
-        `💡 節流提示：你近 3 期「${plan.trimSuggestion.categoryName}」月均 ${formatHkd(plan.trimSuggestion.monthlyAvgCents)}，若少花 15%（每月省 ${formatHkd(plan.trimSuggestion.trim15PctMonthlyCents)}），最快可縮短至 ${plan.trimSuggestion.acceleratedMonthsToGoal ?? '?'} 個月達標。`,
+        `節流提示：你近 3 期「${plan.trimSuggestion.categoryName}」月均 ${formatHkd(plan.trimSuggestion.monthlyAvgCents)}，若少花 15%（每月省 ${formatHkd(plan.trimSuggestion.trim15PctMonthlyCents)}），最快可縮短至 ${plan.trimSuggestion.acceleratedMonthsToGoal ?? '?'} 個月達標。`,
       );
     }
-    lines.push('', '👉 你亦可去「報表 → 30日預測 → 買前評估」並排比較多個型號或一鍵建儲蓄罐！');
+    lines.push('', '你亦可去「報表 → 30日預測 → 買前評估」並排比較多個型號或一鍵建儲蓄罐！');
 
     return {
       intent: 'qa_answer',
@@ -413,7 +413,7 @@ export async function askOfflineLocalAssistant(
       return {
         intent: 'qa_answer',
         answer:
-          '✈️ 你目前未建立任何旅行預算。可以去「報表 → 標籤外幣 → 旅行多幣種預算模式」一鍵新增日本／台灣／歐洲行程！',
+          '你目前未建立任何旅行預算。可以去「報表 → 標籤外幣 → 旅行多幣種預算模式」一鍵新增日本／台灣／歐洲行程！',
         drafts: [],
         requiresConfirmation: false,
       };
@@ -436,7 +436,7 @@ export async function askOfflineLocalAssistant(
 
     return {
       intent: 'qa_answer',
-      answer: `✈️ **旅行多幣種預算速覽**\n${lines.join('\n')}\n\n👉 可於「報表 → 標籤外幣」直接按「+ 記外幣」快速入帳。`,
+      answer: `**旅行多幣種預算速覽**\n${lines.join('\n')}\n\n可於「報表 → 標籤外幣」直接按「+ 記外幣」快速入帳。`,
       drafts: [],
       requiresConfirmation: false,
     };
@@ -446,15 +446,15 @@ export async function askOfflineLocalAssistant(
   if (match.intent === 'vault_health') {
     const report = inspectVaultIntegritySync(vault, 0);
     const statusText =
-      report.status === 'healthy' ? '🟢 帳簿試算 100% 平衡健康' : '🟠 發現可自動修復項目';
+      report.status === 'healthy' ? '帳簿試算 100% 平衡健康' : '發現可自動修復項目';
     const lines = [
-      `🩺 **本機帳本健康體檢：${statusText}**`,
+      `**本機帳本健康體檢：${statusText}**`,
       `• 借貸失衡分錄：${report.unbalancedEntriesCount} 筆 · 帳戶餘額偏差：${report.balanceDriftAccountsCount} 個`,
       `• 疑似重複扣款：${report.duplicateGroupsCount} 組 · 待分類支出：${report.uncategorizedExpensesCount} 筆`,
       `• 已滿未關分期：${report.staleInstallmentsCount} 個 · 孤立去重鍵：${report.staleDedupeKeysCount} 筆`,
     ];
     if (report.status === 'attention' || report.duplicateGroupsCount > 0) {
-      lines.push('', '👉 可去「設定 → 匯入與備份 → 帳本數據健康體檢」一鍵安全修復。');
+      lines.push('', '可去「設定 → 匯入與備份 → 帳本數據健康體檢」一鍵安全修復。');
     }
     return {
       intent: 'qa_answer',
@@ -469,13 +469,13 @@ export async function askOfflineLocalAssistant(
     const activeFunds = (vault.sinkingFunds ?? []).filter((f) => f.isActive);
     const trend = computeSavingsRateTrend(vault, { months: 6 });
     const lines: string[] = [
-      `🐷 **儲蓄進度與近 6 期儲蓄率**`,
+      `**儲蓄進度與近 6 期儲蓄率**`,
       trend.avgSavingsRatePct !== null
         ? `• 近 6 期平均儲蓄率：**${trend.avgSavingsRatePct}%**（${trend.gradeLabel} · 連續正儲蓄 ${trend.positiveStreakCount} 期）`
         : '• 近 6 期暫未有足夠收入紀錄計算儲蓄率',
     ];
     if (activeFunds.length > 0) {
-      lines.push('', '🎯 **目標儲蓄罐進度**：');
+      lines.push('', '**目標儲蓄罐進度**：');
       for (const f of activeFunds.slice(0, 5)) {
         const pct =
           f.targetAmountCents > 0
@@ -504,21 +504,21 @@ export async function askOfflineLocalAssistant(
     );
     const undiscovered = detectUndiscoveredSubscriptions(vault.entries, vault.recurringRules);
     const lines: string[] = [
-      `📡 **固定訂閱與月費雷達**`,
+      `**固定訂閱與月費雷達**`,
       `• 已登記固定開支（含分期）：**${formatHkd(radar.combinedMonthlyFixedCents)} / 月**（年約 ${formatHkd(radar.combinedAnnualizedFixedCents)}）`,
       `• 啟用規則：${radar.activeRecurringCount} 項`,
     ];
     if (undiscovered.length > 0) {
       lines.push(
         '',
-        `🔎 **自動發現 ${undiscovered.length} 個疑似未登記固定扣帳**：`,
+        `**自動發現 ${undiscovered.length} 個疑似未登記固定扣帳**：`,
         ...undiscovered
           .slice(0, 3)
           .map(
             (c) =>
               `• ${c.merchantName}：約 ${formatHkd(c.estimatedMonthlyCents)}/月（年約 ${formatHkd(c.annualizedCents)}）`,
           ),
-        '👉 可去「設定 → 固定循環」一鍵加入雷達追蹤。',
+        '可去「設定 → 固定循環」一鍵加入雷達追蹤。',
       );
     }
     return {
@@ -534,8 +534,8 @@ export async function askOfflineLocalAssistant(
     const guard = computeUpcomingBillGuard(vault, { horizonDays: 14 });
     const lines: string[] = [
       guard.isSafe
-        ? `🟢 **未來 14 日扣帳安全**（活期現金 ${formatHkd(guard.liquidBalanceCents)} 足夠應付 ${formatHkd(guard.upcomingTotalCents)}）`
-        : `🟠 **未來 14 日防透支預警：尚差 ${formatHkd(guard.shortfallCents)}**（活期 ${formatHkd(guard.liquidBalanceCents)} vs 扣帳 ${formatHkd(guard.upcomingTotalCents)}）`,
+        ? `**未來 14 日扣帳安全**（活期現金 ${formatHkd(guard.liquidBalanceCents)} 足夠應付 ${formatHkd(guard.upcomingTotalCents)}）`
+        : `**未來 14 日防透支預警：尚差 ${formatHkd(guard.shortfallCents)}**（活期 ${formatHkd(guard.liquidBalanceCents)} vs 扣帳 ${formatHkd(guard.upcomingTotalCents)}）`,
     ];
     if (guard.items.length === 0) {
       lines.push('• 未來 14 日內暫無即將到期之信用卡還款、未付固定帳單或分期扣帳。');
@@ -571,7 +571,7 @@ export async function askOfflineLocalAssistant(
     );
     return {
       intent: 'qa_answer',
-      answer: `💳 **目前信用卡結欠總計：${formatHkd(totalDebt)}**\n${cardLines.join('\n')}`,
+      answer: `**目前信用卡結欠總計：${formatHkd(totalDebt)}**\n${cardLines.join('\n')}`,
       drafts: [],
       requiresConfirmation: false,
     };
@@ -591,7 +591,7 @@ export async function askOfflineLocalAssistant(
       if (rankedCats.length === 0) {
         return {
           intent: 'qa_answer',
-          answer: `📊 **本週期（${curAnalytics.cycleLabel}）暫未有支出紀錄**\n等你記返一兩筆，我即刻幫你統計邊類使最多！`,
+          answer: `**本週期（${curAnalytics.cycleLabel}）暫未有支出紀錄**\n等你記返一兩筆，我即刻幫你統計邊類使最多！`,
           drafts: [],
           requiresConfirmation: false,
         };
@@ -607,7 +607,7 @@ export async function askOfflineLocalAssistant(
         : '';
       return {
         intent: 'qa_answer',
-        answer: `🏆 **本週期（${curAnalytics.cycleLabel}）開支最多分類**\n${top3Lines.join('\n')}\n• 本期總支出：${formatHkd(curAnalytics.totalExpenseCents)}${merchantLine}`,
+        answer: `**本週期（${curAnalytics.cycleLabel}）開支最多分類**\n${top3Lines.join('\n')}\n• 本期總支出：${formatHkd(curAnalytics.totalExpenseCents)}${merchantLine}`,
         drafts: [],
         requiresConfirmation: false,
       };
@@ -627,14 +627,14 @@ export async function askOfflineLocalAssistant(
         catDiff >= 0 ? `多咗 ${formatHkd(catDiff)}` : `少咗 ${formatHkd(Math.abs(catDiff))}`;
       return {
         intent: 'qa_answer',
-        answer: `📊 **「${catHit.expenseAccountName}」週期對比（${curAnalytics.cycleLabel}）**\n• 今個週期：${formatHkd(catHit.spentCents)}\n• 上個週期：${formatHkd(prevCents)}\n• 變化：比上期${catSign}`,
+        answer: `**「${catHit.expenseAccountName}」週期對比（${curAnalytics.cycleLabel}）**\n• 今個週期：${formatHkd(catHit.spentCents)}\n• 上個週期：${formatHkd(prevCents)}\n• 變化：比上期${catSign}`,
         drafts: [],
         requiresConfirmation: false,
       };
     }
     return {
       intent: 'qa_answer',
-      answer: `📊 **本週期（${summary.cycleLabel}）收支速覽**\n• 今期總支出：${formatHkd(curAnalytics.totalExpenseCents)}（比上期${diffSign}）\n• 今期總收入：${formatHkd(curAnalytics.totalIncomeCents)}\n• 今日安全可支配：${formatHkd(summary.safeToSpend.dailyAllowanceCents)} / 日（本期安全餘額 ${formatHkd(summary.safeToSpend.safeToSpendCents)}）`,
+      answer: `**本週期（${summary.cycleLabel}）收支速覽**\n• 今期總支出：${formatHkd(curAnalytics.totalExpenseCents)}（比上期${diffSign}）\n• 今期總收入：${formatHkd(curAnalytics.totalIncomeCents)}\n• 今日安全可支配：${formatHkd(summary.safeToSpend.dailyAllowanceCents)} / 日（本期安全餘額 ${formatHkd(summary.safeToSpend.safeToSpendCents)}）`,
       drafts: [],
       requiresConfirmation: false,
     };

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Wallet, X } from 'lucide-react';
+import { Building2, TrendingUp, Wallet, X } from 'lucide-react';
 import {
   HK_INSTITUTIONS,
   HK_INSTITUTION_GROUP_LABELS,
@@ -15,6 +15,11 @@ import {
 import { api } from '../lib/api';
 import { resolveLiveRateToHkd } from '../lib/fx-portfolio';
 import { localGetAssetMetaMap, localSetAssetMeta } from '../lib/local-engine/vault-core';
+import {
+  ACCOUNT_ICON_OPTIONS,
+  EntityIcon,
+  VectorIconPicker,
+} from './EntityIcon';
 import { ModalSheet } from './ModalSheet';
 
 interface AccountModalProps {
@@ -29,18 +34,17 @@ const SUBTYPE_OPTIONS: Array<{
   label: string;
   defaultIcon: string;
 }> = [
-  { value: 'bank', label: '銀行戶口（流動）', defaultIcon: '🏦' },
-  { value: 'ewallet', label: '電子錢包 (PayMe/AlipayHK)', defaultIcon: '📱' },
-  { value: 'octopus', label: '八達通', defaultIcon: '🐙' },
-  { value: 'cash', label: '現金', defaultIcon: '💵' },
-  { value: 'time_deposit', label: '定期存款（非流動・不干擾安全餘額）', defaultIcon: '🏛️' },
-  { value: 'investment', label: '股票 / ETF / 基金（非流動市值）', defaultIcon: '📈' },
-  { value: 'mpf', label: '強積金 MPF / 退休儲蓄（非流動）', defaultIcon: '🛡️' },
-  { value: 'credit_card', label: '信用卡', defaultIcon: '💳' },
-  { value: 'general', label: '其他帳戶', defaultIcon: '💰' },
+  { value: 'bank', label: '銀行戶口（流動）', defaultIcon: 'bank' },
+  { value: 'ewallet', label: '電子錢包 (PayMe/AlipayHK)', defaultIcon: 'ewallet' },
+  { value: 'octopus', label: '八達通', defaultIcon: 'octopus' },
+  { value: 'cash', label: '現金', defaultIcon: 'cash' },
+  { value: 'time_deposit', label: '定期存款（非流動・不干擾安全餘額）', defaultIcon: 'time_deposit' },
+  { value: 'investment', label: '股票 / ETF / 基金（非流動市值）', defaultIcon: 'investment' },
+  { value: 'mpf', label: '強積金 MPF / 退休儲蓄（非流動）', defaultIcon: 'shield' },
+  { value: 'credit_card', label: '信用卡', defaultIcon: 'card' },
+  { value: 'general', label: '其他帳戶', defaultIcon: 'coins' },
 ];
 
-const ICON_PRESETS = ['🏦', '💳', '📱', '🐙', '💵', '🏛️', '📈', '🛡️', '💰', '💎'];
 const CURRENCY_PRESETS = ['HKD', 'USD', 'JPY', 'CNY', 'GBP', 'EUR', 'SGD', 'AUD'];
 
 export function AccountModal({ open, account, onClose, onSuccess }: AccountModalProps) {
@@ -52,7 +56,7 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
   const [institutionKey, setInstitutionKey] = useState('');
   const [institutionManuallySet, setInstitutionManuallySet] = useState(false);
   const [currency, setCurrency] = useState('HKD');
-  const [icon, setIcon] = useState('🏦');
+  const [icon, setIcon] = useState('bank');
   const [initialBalanceText, setInitialBalanceText] = useState('0.00');
   const [statementDayText, setStatementDayText] = useState('');
   const [paymentDueDayText, setPaymentDueDayText] = useState('');
@@ -88,7 +92,7 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
       setIcon(
         account.icon ||
           SUBTYPE_OPTIONS.find((o) => o.value === validSubType)?.defaultIcon ||
-          '💰',
+          'coins',
       );
       setInitialBalanceText('0.00');
       setStatementDayText(
@@ -143,7 +147,7 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
       setInstitutionKey('');
       setInstitutionManuallySet(false);
       setCurrency('HKD');
-      setIcon('🏦');
+      setIcon('bank');
       setInitialBalanceText('0.00');
       setStatementDayText('');
       setPaymentDueDayText('');
@@ -168,10 +172,10 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
     setKind(nextKind);
     if (nextKind === 'liability') {
       setSubType('credit_card');
-      setIcon('💳');
+      setIcon('card');
     } else if (subType === 'credit_card') {
       setSubType('bank');
-      setIcon('🏦');
+      setIcon('bank');
     }
   }
 
@@ -199,7 +203,7 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
       return;
     }
 
-    const trimmedIcon = icon.trim() || '💰';
+    const trimmedIcon = icon.trim() || 'coins';
 
     let statementDay: number | null = null;
     let paymentDueDay: number | null = null;
@@ -441,15 +445,10 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
             <label className="block text-xs font-medium text-[#6E6E73] dark:text-[#98989D]">
               帳戶名稱與圖示
             </label>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={icon}
-                onChange={(e) => setIcon(e.target.value)}
-                maxLength={8}
-                aria-label="帳戶圖示"
-                className="w-12 rounded-xl border border-black/[0.08] bg-white px-2 py-2 text-center text-lg text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF]"
-              />
+            <div className="flex items-center gap-2">
+              <span className="lf-icon-squircle flex h-10 w-10 shrink-0 items-center justify-center rounded-xl">
+                <EntityIcon icon={icon} size={18} />
+              </span>
               <input
                 type="text"
                 value={name}
@@ -466,22 +465,13 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
                 className="min-w-0 flex-1 rounded-xl border border-black/[0.08] bg-white px-3 py-2 text-sm text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF]"
               />
             </div>
-            <div className="flex flex-wrap gap-1.5">
-              {ICON_PRESETS.map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => setIcon(preset)}
-                  className={`flex h-8 w-8 items-center justify-center rounded-lg text-base transition ${
-                    icon === preset
-                      ? 'bg-[#007AFF]/14 ring-2 ring-[#007AFF] dark:bg-[#0A84FF]/22 dark:ring-[#0A84FF]'
-                      : 'bg-[#767680]/12 hover:bg-[#767680]/20 dark:bg-[#2C2C2E] dark:hover:bg-[#3A3A3C]'
-                  }`}
-                >
-                  {preset}
-                </button>
-              ))}
-            </div>
+            <VectorIconPicker
+              value={icon}
+              options={ACCOUNT_ICON_OPTIONS}
+              onChange={(next) => setIcon(next)}
+              columns={6}
+              compact
+            />
           </div>
 
           {/* 帳戶類型 & 幣種 */}
@@ -503,7 +493,7 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
                     : opt.value !== 'credit_card',
                 ).map((opt) => (
                   <option key={opt.value} value={opt.value}>
-                    {opt.defaultIcon} {opt.label}
+                    {opt.label}
                   </option>
                 ))}
               </select>
@@ -564,7 +554,7 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
                 <optgroup key={group} label={HK_INSTITUTION_GROUP_LABELS[group]}>
                   {HK_INSTITUTIONS.filter((rule) => rule.group === group).map((rule) => (
                     <option key={rule.key} value={rule.key}>
-                      {rule.icon} {rule.label}
+                      {rule.label}
                     </option>
                   ))}
                 </optgroup>
@@ -650,8 +640,9 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
           {/* v3.6: 定期存款年利率與到期日（僅 time_deposit） */}
           {kind === 'asset' && subType === 'time_deposit' && (
             <div className="space-y-2.5 rounded-2xl bg-[#5856D6]/8 p-3 dark:bg-[#5E5CE6]/14">
-              <p className="text-xs font-semibold text-[#5856D6] dark:text-[#A5A4FF]">
-                🏛️ 定期存款利率與到期提醒（選填）
+              <p className="flex items-center gap-1.5 text-xs font-semibold text-[#5856D6] dark:text-[#A5A4FF]">
+                <Building2 className="h-3.5 w-3.5" />
+                定期存款利率與到期提醒（選填）
               </p>
               <div className="grid grid-cols-3 gap-2">
                 <div>
@@ -701,8 +692,9 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
           {/* v3.6: 投資／MPF 累計投入成本（計算未實現盈虧） */}
           {kind === 'asset' && (subType === 'investment' || subType === 'mpf') && (
             <div className="space-y-2 rounded-2xl bg-[#5856D6]/8 p-3 dark:bg-[#5E5CE6]/14">
-              <p className="text-xs font-semibold text-[#5856D6] dark:text-[#A5A4FF]">
-                📈 累計投入成本（選填 · 自動計算盈虧）
+              <p className="flex items-center gap-1.5 text-xs font-semibold text-[#5856D6] dark:text-[#A5A4FF]">
+                <TrendingUp className="h-3.5 w-3.5" />
+                累計投入成本（選填 · 自動計算盈虧）
               </p>
               <input
                 type="text"

@@ -22,8 +22,12 @@ import {
 } from '../../lib/local-engine/vault-store';
 import { triggerHaptic } from '../../lib/native';
 import { displayHkd } from '../../lib/privacy';
+import {
+  EntityIcon,
+  LEDGER_ICON_OPTIONS,
+  VectorIconPicker,
+} from '../EntityIcon';
 
-const BOOK_ICONS = ['📘', '✈️', '🏠', '💼', '🎉', '🐱', '🎓', '💳'];
 const BOOK_COLORS = ['#007AFF', '#269A6B', '#6E56CF', '#D45B41', '#FF9500'];
 
 export function SettingsLedgersPanel({
@@ -38,11 +42,11 @@ export function SettingsLedgersPanel({
   const [books, setBooks] = useState<LedgerBookMeta[]>(() => listLedgers());
   const [activeId, setActiveId] = useState<string>(() => getActiveLedgerId());
   const [newName, setNewName] = useState('');
-  const [newIcon, setNewIcon] = useState('✈️');
+  const [newIcon, setNewIcon] = useState('travel');
   const [newColor, setNewColor] = useState('#269A6B');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
-  const [editIcon, setEditIcon] = useState('📘');
+  const [editIcon, setEditIcon] = useState('book');
   const [editColor, setEditColor] = useState('#007AFF');
   const [confirmDeleteBookId, setConfirmDeleteBookId] = useState<string | null>(null);
 
@@ -59,7 +63,7 @@ export function SettingsLedgersPanel({
       setActiveId(created.id);
       setNewName('');
       triggerHaptic('success');
-      showToast(`已建立並切換至「${created.icon} ${created.name}」`);
+      showToast(`已建立並切換至「${created.name}」`);
       onLedgerSwitched();
     } catch (err) {
       setError(err instanceof Error ? err.message : '建立帳本失敗');
@@ -71,7 +75,7 @@ export function SettingsLedgersPanel({
     const meta = switchActiveLedger(id);
     setActiveId(meta.id);
     triggerHaptic('light');
-    showToast(`已切換至「${meta.icon} ${meta.name}」`);
+    showToast(`已切換至「${meta.name}」`);
     onLedgerSwitched();
   }
 
@@ -144,20 +148,14 @@ export function SettingsLedgersPanel({
                         取消
                       </button>
                     </div>
+                    <VectorIconPicker
+                      value={editIcon}
+                      options={LEDGER_ICON_OPTIONS}
+                      onChange={(next) => setEditIcon(next)}
+                      columns={5}
+                      compact
+                    />
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {BOOK_ICONS.map((ic) => (
-                        <button
-                          key={ic}
-                          type="button"
-                          onClick={() => setEditIcon(ic)}
-                          className={`flex h-7 w-7 items-center justify-center rounded-lg text-[14px] ${
-                            editIcon === ic ? 'lf-accent-soft ring-1 ring-current' : 'bg-[#F2F2F7] dark:bg-[#2C2C2E]'
-                          }`}
-                        >
-                          {ic}
-                        </button>
-                      ))}
-                      <span className="mx-1 h-4 w-px bg-black/10 dark:bg-white/10" />
                       {BOOK_COLORS.map((c) => (
                         <button
                           key={c}
@@ -178,10 +176,10 @@ export function SettingsLedgersPanel({
                       className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
                     >
                       <span
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[18px]"
-                        style={{ backgroundColor: `${book.color}1F` }}
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
+                        style={{ backgroundColor: `${book.color}1F`, color: book.color }}
                       >
-                        {book.icon}
+                        <EntityIcon icon={book.icon} size={18} />
                       </span>
                       <div className="min-w-0">
                         <p className="truncate text-[14px] font-semibold text-[#1D1D1F] dark:text-white">
@@ -251,20 +249,13 @@ export function SettingsLedgersPanel({
 
       <form onSubmit={(e) => void handleCreate(e)} className="ios-card space-y-3 p-4">
         <p className="text-[14px] font-semibold text-[#1D1D1F] dark:text-white">建立新帳本</p>
-        <div className="flex flex-wrap gap-1.5">
-          {BOOK_ICONS.map((ic) => (
-            <button
-              key={ic}
-              type="button"
-              onClick={() => setNewIcon(ic)}
-              className={`flex h-8 w-8 items-center justify-center rounded-lg text-[16px] transition ${
-                newIcon === ic ? 'lf-accent-soft ring-1.5 ring-current' : 'bg-[#F2F2F7] dark:bg-[#2C2C2E]'
-              }`}
-            >
-              {ic}
-            </button>
-          ))}
-        </div>
+        <VectorIconPicker
+          value={newIcon}
+          options={LEDGER_ICON_OPTIONS}
+          onChange={(next) => setNewIcon(next)}
+          columns={5}
+          compact
+        />
         <div className="flex items-center gap-2">
           {BOOK_COLORS.map((c) => (
             <button
@@ -517,7 +508,7 @@ export function SettingsWarrantyPanel({
 
       {items.length === 0 ? (
         <p className="py-6 text-center text-[13px] text-[#8E8E93]">
-          目前未有追蹤中的保養期項目。新增支出時點選「🛡️ 保養期提醒」即可自動記錄。
+          目前未有追蹤中的保養期項目。新增支出時點選「保養期提醒」即可自動記錄。
         </p>
       ) : (
         <div className="divide-y divide-black/[0.06] dark:divide-white/[0.08]">

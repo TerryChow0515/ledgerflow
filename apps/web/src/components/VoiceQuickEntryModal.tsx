@@ -433,7 +433,7 @@ export function VoiceQuickEntryModal({
                       >
                         {visibleExpenseAccounts.map((c) => (
                           <option key={c.id} value={c.id}>
-                            {c.icon} {c.name}
+                            {c.name}
                           </option>
                         ))}
                       </select>

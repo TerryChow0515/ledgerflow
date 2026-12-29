@@ -20,37 +20,37 @@ export interface FeatureModuleMeta {
 export const FEATURE_MODULE_LIST: FeatureModuleMeta[] = [
   {
     key: 'savingsPlanning',
-    emoji: '🎯',
+    emoji: 'target',
     title: '儲蓄與大額規劃',
     description: '目標儲蓄罐、出糧日儀式與分帳、大額購買能力評估、FIRE 備用金',
   },
   {
     key: 'creditCards',
-    emoji: '💳',
+    emoji: 'card',
     title: '信用卡玩家',
     description: '最佳回贈卡推薦、最長免息期、迎新簽帳進度與免息分期管理',
   },
   {
     key: 'travelFx',
-    emoji: '✈️',
+    emoji: 'travel',
     title: '旅行與外幣',
     description: '多幣種旅行預算模式、外幣戶口匯率重估與外幣消費統計',
   },
   {
     key: 'aaCouple',
-    emoji: '👥',
+    emoji: 'couple',
     title: 'AA 拆帳與情侶對數',
     description: 'AA 待收款追蹤、快速收數與情侶共同帳本結算',
   },
   {
     key: 'billingReconcile',
-    emoji: '🧾',
+    emoji: 'receipt',
     title: '帳單與對數效率',
     description: '30 秒一頁快速對數、14 日自動扣帳雷達與固定訂閱追蹤',
   },
   {
     key: 'habitsInsights',
-    emoji: '📊',
+    emoji: 'layers',
     title: '習慣與深度洞察',
     description: '7 日微打卡條、每週正向週報、零消費日與隱形小額拿鐵因子偵測',
   },

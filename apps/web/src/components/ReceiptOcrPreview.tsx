@@ -345,7 +345,7 @@ export function ReceiptOcrPreview({
                   >
                     {expenseAccounts.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.icon} {c.name}
+                        {c.name}
                       </option>
                     ))}
                   </select>
@@ -462,7 +462,7 @@ export function ReceiptOcrPreview({
             onClick={() => onUpgradeExistingFps(singleFpsMatch.id, draft)}
             className="w-full rounded-lg bg-[#007AFF] py-1.5 text-[11.5px] font-bold text-white transition active:scale-[0.99] disabled:opacity-50 dark:bg-[#0A84FF]"
           >
-            🔗 一鍵升級原 FPS 為「{draft.merchantName}」並附上收據（免重計）
+            一鍵升級原 FPS 為「{draft.merchantName}」並附上收據（免重計）
           </button>
         </div>
       )}

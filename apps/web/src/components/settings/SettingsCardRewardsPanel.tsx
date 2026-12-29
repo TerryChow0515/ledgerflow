@@ -6,6 +6,7 @@ import {
   type AccountDto,
 } from '@ledgerflow/shared';
 import { displayHkd, usePrivacyMode } from '../../lib/privacy';
+import { EntityIcon } from '../EntityIcon';
 import {
   buildCardRewardsExport,
   parseCardRewardsExport,
@@ -383,7 +384,9 @@ export function SettingsCardRewardsPanel({
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
-                        <span className="text-base">{card.icon || '💳'}</span>
+                        <span className="lf-icon-squircle flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px]">
+                  <EntityIcon icon={card.icon || 'card'} size={16} />
+                </span>
                         <p className="truncate text-[14px] font-semibold text-[#1D1D1F] dark:text-white">
                           {card.name}
                         </p>
@@ -431,7 +434,7 @@ export function SettingsCardRewardsPanel({
                               .map(([catId, rateBps]) => {
                                 const cat = expenseCategories.find((c) => c.id === catId);
                                 if (!cat) return null;
-                                return { id: catId, icon: cat.icon || '🏷️', name: cat.name, rateBps };
+                                return { id: catId, icon: cat.icon || 'tag', name: cat.name, rateBps };
                               })
                               .filter(
                                 (x): x is { id: string; icon: string; name: string; rateBps: number } =>
@@ -446,7 +449,7 @@ export function SettingsCardRewardsPanel({
                                     key={chip.id}
                                     className="rounded-full bg-[#007AFF]/10 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-[#007AFF] dark:bg-[#0A84FF]/18 dark:text-[#64D2FF]"
                                   >
-                                    {chip.icon} {chip.name} {formatBpsAsPercent(chip.rateBps)}
+                                    <EntityIcon icon={chip.icon} size={12} /> {chip.name} {formatBpsAsPercent(chip.rateBps)}
                                   </span>
                                 ))}
                               </div>
@@ -531,7 +534,7 @@ export function SettingsCardRewardsPanel({
                               className="flex items-center justify-between gap-1.5 rounded-xl bg-white px-2.5 py-1.5 dark:bg-[#1C1C1E]"
                             >
                               <span className="truncate text-[11px] font-medium text-[#1D1D1F] dark:text-white">
-                                {cat.icon} {cat.name}
+                                {cat.name}
                               </span>
                               <input
                                 type="number"

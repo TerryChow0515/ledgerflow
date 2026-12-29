@@ -465,7 +465,6 @@ export function SettingsRecurringTab({
                     <option value="">不綁定付款帳戶（到期使用預設帳戶）</option>
                     {settings.paymentAccounts.map((acc) => (
                       <option key={acc.id} value={acc.id}>
-                        {acc.icon ? `${acc.icon} ` : ''}
                         {acc.name}
                       </option>
                     ))}
@@ -552,7 +551,6 @@ export function SettingsRecurringTab({
           <option value="">不綁定付款帳戶（到期自動使用預設帳戶）</option>
           {settings.paymentAccounts.map((acc) => (
             <option key={acc.id} value={acc.id}>
-              {acc.icon ? `${acc.icon} ` : ''}
               {acc.name}
             </option>
           ))}

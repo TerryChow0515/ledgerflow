@@ -33,6 +33,11 @@ import {
 } from '../../lib/notifications';
 import { isCountUpEnabled, setCountUpEnabled as setGlobalCountUpEnabled } from '../../lib/useAnimatedCents';
 import { triggerHaptic } from '../../lib/native';
+import {
+  EntityIcon,
+  TEMPLATE_ICON_OPTIONS,
+  VectorIconPicker,
+} from '../EntityIcon';
 import { ModalSheet } from '../ModalSheet';
 import { ScreenshotAccountSetupPanel } from '../ScreenshotAccountSetupPanel';
 import { SinkingFundsSection } from '../SinkingFundsSection';
@@ -95,7 +100,7 @@ export function SettingsGeneralTab({
   const [cleanupSummary, setCleanupSummary] = useState<string | null>(null);
   const [screenshotSetupOpen, setScreenshotSetupOpen] = useState(false);
 
-  const [tplIcon, setTplIcon] = useState('⚡');
+  const [tplIcon, setTplIcon] = useState('zap');
   const [tplTitle, setTplTitle] = useState('');
   const [tplAmount, setTplAmount] = useState('');
   const [tplCatId, setTplCatId] = useState('');
@@ -364,8 +369,9 @@ export function SettingsGeneralTab({
               .filter((e) => e.expenseAccountName !== '待分類')
               .map((env) => (
                 <div key={env.id} className="flex items-center justify-between gap-3">
-                  <span className="text-[13px] font-medium text-[#1D1D1F] dark:text-white">
-                    {env.icon} {env.expenseAccountName}
+                  <span className="inline-flex items-center gap-2 text-[13px] font-medium text-[#1D1D1F] dark:text-white">
+                    <EntityIcon icon={env.icon} size={15} className="lf-accent-text" />
+                    <span>{env.expenseAccountName}</span>
                   </span>
                   <div className="flex items-center gap-1.5">
                     <span className="text-[12px] text-[#8E8E93]">HK$</span>
@@ -672,7 +678,7 @@ export function SettingsGeneralTab({
               setSaving(true);
               await api.createTemplate({
                 title: tplTitle.trim(),
-                icon: tplIcon.trim() || '⚡',
+                icon: tplIcon.trim() || 'zap',
                 txKind: 'expense',
                 merchantName: tplTitle.trim(),
                 amountCents,
@@ -692,14 +698,9 @@ export function SettingsGeneralTab({
           className="space-y-2 rounded-2xl bg-[#F2F2F7] p-2.5 dark:bg-[#2C2C2E]"
         >
           <div className="flex gap-1.5">
-            <input
-              type="text"
-              value={tplIcon}
-              onChange={(e) => setTplIcon(e.target.value)}
-              maxLength={8}
-              className="w-10 rounded-xl bg-white px-1.5 py-1.5 text-center text-sm dark:bg-[#1C1C1E]"
-              title="圖示"
-            />
+            <span className="lf-icon-squircle flex h-9 w-9 shrink-0 items-center justify-center rounded-xl">
+              <EntityIcon icon={tplIcon} size={16} />
+            </span>
             <input
               type="text"
               value={tplTitle}
@@ -716,6 +717,13 @@ export function SettingsGeneralTab({
               className="w-20 rounded-xl bg-white px-2 py-1.5 text-right text-xs tabular-nums text-[#1D1D1F] dark:bg-[#1C1C1E] dark:text-white"
             />
           </div>
+          <VectorIconPicker
+            value={tplIcon}
+            options={TEMPLATE_ICON_OPTIONS}
+            onChange={(next) => setTplIcon(next)}
+            columns={4}
+            compact
+          />
           <div className="flex gap-1.5">
             <select
               value={tplCatId}
@@ -753,10 +761,11 @@ export function SettingsGeneralTab({
           {templates.map((tpl) => (
             <div key={tpl.id} className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0">
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] font-semibold text-[#1D1D1F] dark:text-white">
-                  {tpl.icon} {tpl.title}
+                <p className="flex items-center gap-1.5 truncate text-[13px] font-semibold text-[#1D1D1F] dark:text-white">
+                  <EntityIcon icon={tpl.icon} size={14} className="lf-accent-text" />
+                  <span className="truncate">{tpl.title}</span>
                   {tpl.amountCents ? (
-                    <span className="ml-1.5 text-[12px] font-medium tabular-nums text-[#007AFF] dark:text-[#0A84FF]">
+                    <span className="ml-1 text-[12px] font-medium tabular-nums text-[#007AFF] dark:text-[#0A84FF]">
                       {displayHkd(tpl.amountCents, hideAmounts)}
                     </span>
                   ) : null}

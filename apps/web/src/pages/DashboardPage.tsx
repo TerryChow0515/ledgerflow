@@ -9,7 +9,9 @@ import {
   ChevronUp,
   CopyCheck,
   CreditCard,
+  Flame,
   Layers,
+  Paperclip,
   PiggyBank,
   Plus,
   ShieldAlert,
@@ -33,6 +35,7 @@ import {
   type QuickTemplateDto,
 } from '@ledgerflow/shared';
 import { AaReceivablesSection } from '../components/AaReceivablesSection';
+import { EntityIcon, IconBadge, type IconBadgeTone } from '../components/EntityIcon';
 import { SinkingFundsSection } from '../components/SinkingFundsSection';
 
 const DuplicateMergeModal = lazy(() =>
@@ -73,10 +76,10 @@ const DEFAULT_DASHBOARD_PRESETS: Array<{
   amountCents: number;
   categoryHint: string;
 }> = [
-  { id: 'def_breakfast', icon: '☕', label: '早餐', merchantName: '早餐', amountCents: 4200, categoryHint: '飲食' },
-  { id: 'def_mtr', icon: '🚇', label: '港鐵', merchantName: '港鐵 MTR', amountCents: 1400, categoryHint: '交通' },
-  { id: 'def_lunch', icon: '🍜', label: '午餐', merchantName: '午餐', amountCents: 6800, categoryHint: '飲食' },
-  { id: 'def_coffee', icon: '🧋', label: '咖啡', merchantName: '咖啡', amountCents: 3800, categoryHint: '飲食' },
+  { id: 'def_breakfast', icon: 'coffee', label: '早餐', merchantName: '早餐', amountCents: 4200, categoryHint: '飲食' },
+  { id: 'def_mtr', icon: 'transport', label: '港鐵', merchantName: '港鐵 MTR', amountCents: 1400, categoryHint: '交通' },
+  { id: 'def_lunch', icon: 'dining', label: '午餐', merchantName: '午餐', amountCents: 6800, categoryHint: '飲食' },
+  { id: 'def_coffee', icon: 'drinks', label: '咖啡', merchantName: '咖啡', amountCents: 3800, categoryHint: '飲食' },
 ];
 
 interface DashboardPageProps {
@@ -271,7 +274,7 @@ export function DashboardPage({
       dateKey,
       label:
         todayKey && dateKey > todayKey
-          ? `⏳ 預定排程 · ${formatHkDayGroupLabel(dateKey, todayKey)}`
+          ? `預定排程 · ${formatHkDayGroupLabel(dateKey, todayKey)}`
           : formatHkDayGroupLabel(dateKey, todayKey),
       items: bucket.items,
       netSpendCents: bucket.netSpendCents,
@@ -350,35 +353,29 @@ export function DashboardPage({
     setExpandedDrawer((prev) => (prev === key ? null : key));
   }
 
-  function resolveEntryAvatar(entry: JournalEntryDto): { emoji: string; bgCls: string } {
+  function resolveEntryAvatar(entry: JournalEntryDto): { iconKey: string; tone: IconBadgeTone } {
     if (entry.txKind === 'income') {
-      return { emoji: '💰', bgCls: 'bg-[#34C759]/12 dark:bg-[#30D158]/20' };
+      return { iconKey: 'salary', tone: 'green' };
     }
     if (entry.txKind === 'transfer') {
-      return {
-        emoji: '⇄',
-        bgCls: 'bg-[#007AFF]/12 text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#0A84FF]',
-      };
+      return { iconKey: 'repeat', tone: 'accent' };
     }
     if (entry.txKind === 'adjustment') {
-      return { emoji: '⚖️', bgCls: 'bg-[#FF9500]/12 dark:bg-[#FF9F0A]/20' };
+      return { iconKey: 'transfer', tone: 'orange' };
     }
     const expLines = entry.lines.filter((l) => l.accountKind === 'expense');
     if (entry.isSplit || expLines.length >= 2) {
-      return { emoji: '✂️', bgCls: 'bg-[#5856D6]/12 dark:bg-[#5E5CE6]/22' };
+      return { iconKey: 'scissors', tone: 'indigo' };
     }
     const firstExp = expLines[0];
-    const icon = firstExp
+    const iconKey = firstExp
       ? resolveCategoryIcon(firstExp.accountName, iconByCategoryId.get(firstExp.accountId))
       : entry.txKind === 'refund'
-        ? '↩️'
-        : '🧾';
+        ? 'refund'
+        : 'receipt';
     return {
-      emoji: icon,
-      bgCls:
-        entry.txKind === 'refund'
-          ? 'bg-[#34C759]/12 dark:bg-[#30D158]/20'
-          : 'bg-[#F2F2F7] dark:bg-[#2C2C2E]',
+      iconKey,
+      tone: entry.txKind === 'refund' ? 'green' : 'neutral',
     };
   }
 
@@ -406,8 +403,9 @@ export function DashboardPage({
               距出糧 {safeToSpend.daysUntilNextPayday} 天
             </span>
             {loggingStreakDays > 0 && (
-              <span className="rounded-full bg-[#FF9500]/14 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-[#C93400] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]">
-                🔥 連續記帳 {loggingStreakDays} 日
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#FF9500]/14 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-[#C93400] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]">
+                <Flame className="h-3 w-3 shrink-0" />
+                連續記帳 {loggingStreakDays} 日
               </span>
             )}
           </div>
@@ -618,11 +616,13 @@ export function DashboardPage({
       {featureModules.savingsPlanning && paydayRitual.shouldShow && currentCycleId && (
         <section className="lf-bento-tile lf-card-rise flex items-center justify-between gap-3 border border-[#FF9500]/25 bg-gradient-to-r from-[#FF9500]/10 via-[#34C759]/8 to-transparent px-4 py-3 dark:border-[#FF9F0A]/30 dark:from-[#FF9F0A]/14 dark:via-[#30D158]/10">
           <div className="min-w-0 flex-1">
-            <p className="text-[13px] font-bold text-[#1D1D1F] dark:text-white">
-              🎉{' '}
-              {paydayRitual.reason === 'salary_logged' && paydayRitual.suggestedIncomeCents
-                ? `出糧啦！已偵測薪金 ${displayHkd(paydayRitual.suggestedIncomeCents, hideAmounts, { hideZeroCents: true })}`
-                : '出糧日到！一鍵將薪金先儲後洗'}
+            <p className="flex items-center gap-1.5 text-[13px] font-bold text-[#1D1D1F] dark:text-white">
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#FF9500] dark:text-[#FF9F0A]" />
+              <span>
+                {paydayRitual.reason === 'salary_logged' && paydayRitual.suggestedIncomeCents
+                  ? `出糧啦！已偵測薪金 ${displayHkd(paydayRitual.suggestedIncomeCents, hideAmounts, { hideZeroCents: true })}`
+                  : '出糧日到！一鍵將薪金先儲後洗'}
+              </span>
             </p>
             <p className="mt-0.5 text-[11px] text-[#6E6E73] dark:text-[#AEAEB2]">
               趁剛出糧即時劃分儲蓄目標與日常預算，最容易儲到錢
@@ -694,7 +694,7 @@ export function DashboardPage({
                       }
                       className="flex items-center gap-1.5 py-2 pl-3 pr-2.5 text-[12px] font-semibold text-[#1D1D1F] transition active:opacity-60 dark:text-white"
                     >
-                      <span>{tpl.icon || '⚡'}</span>
+                      <EntityIcon icon={tpl.icon || 'zap'} size={14} className="lf-accent-text" />
                       <span>{tpl.title}</span>
                       {tpl.amountCents && tpl.amountCents > 0 && (
                         <span className="tabular-nums text-[#8E8E93]">
@@ -756,7 +756,7 @@ export function DashboardPage({
                     }
                     className="ios-card flex shrink-0 items-center gap-1.5 rounded-full px-3 py-2 text-[12px] font-semibold text-[#1D1D1F] transition active:scale-[0.97] dark:text-white"
                   >
-                    <span>{preset.icon}</span>
+                    <EntityIcon icon={preset.icon} size={14} className="lf-accent-text" />
                     <span>{preset.label}</span>
                     <span className="tabular-nums text-[#8E8E93]">
                       {hideAmounts
@@ -1192,9 +1192,7 @@ export function DashboardPage({
                   return (
                     <div key={env.id}>
                       <div className="flex items-center gap-3 px-1 py-2.5">
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-[#F2F2F7] text-[16px] dark:bg-[#2C2C2E]">
-                          {env.icon}
-                        </div>
+                        <IconBadge icon={env.icon} size="sm" tone={isOver ? 'red' : 'accent'} />
                         <div className="min-w-0 flex-1">
                           <div className="mb-1 flex items-baseline justify-between gap-2">
                             <div className="flex min-w-0 items-center gap-1.5">
@@ -1483,7 +1481,7 @@ export function DashboardPage({
 
         {groupedRecent.length === 0 ? (
           <div className="ios-card px-4 py-8 text-center text-[13px] text-[#8E8E93]">
-            暫未有交易紀錄，點下方「+ 記一筆收入或支出」或 🎤 語音即可即時記帳。
+            暫未有交易紀錄，點下方「+」記帳或上方語音按鈕即可即時記帳。
           </div>
         ) : (
           <div className="space-y-3.5">
@@ -1530,11 +1528,7 @@ export function DashboardPage({
                           onClick={() => onEditEntry(entry)}
                           className="flex w-full items-center gap-3 px-4 py-3 text-left transition active:bg-black/[0.04] dark:active:bg-white/[0.05]"
                         >
-                          <div
-                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] text-[17px] font-semibold ${avatar.bgCls}`}
-                          >
-                            {avatar.emoji}
-                          </div>
+                          <IconBadge icon={avatar.iconKey} tone={avatar.tone} size="md" />
 
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5">
@@ -1556,9 +1550,7 @@ export function DashboardPage({
                                   </span>
                                 )}
                               {entry.receiptKey && (
-                                <span className="shrink-0 text-[11px]" title="附有收據圖片">
-                                  📎
-                                </span>
+                                <Paperclip className="h-3.5 w-3.5 shrink-0 text-[#8E8E93]" aria-label="附有收據圖片" />
                               )}
                             </div>
                             <p className="mt-0.5 truncate text-[12px] text-[#8E8E93]">

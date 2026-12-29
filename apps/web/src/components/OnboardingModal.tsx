@@ -7,6 +7,7 @@ import {
   type SettingsResponseDto,
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
+import { EntityIcon } from './EntityIcon';
 import { ModalSheet } from './ModalSheet';
 import { ScreenshotAccountSetupPanel } from './ScreenshotAccountSetupPanel';
 
@@ -401,7 +402,6 @@ export function OnboardingModal({
                         )}
                         <div className="min-w-0">
                           <p className="truncate text-[13px] font-semibold text-[#1D1D1F] dark:text-white">
-                            {acc.icon ? `${acc.icon} ` : ''}
                             {acc.name}
                           </p>
                           <p className="text-[10px] text-[#8E8E93]">
@@ -443,8 +443,9 @@ export function OnboardingModal({
                     key={env.id}
                     className="flex items-center justify-between gap-3 rounded-xl bg-[#F2F2F7] px-3 py-2 dark:bg-[#1C1C1E]"
                   >
-                    <span className="truncate text-[13px] font-medium text-[#1D1D1F] dark:text-white">
-                      {env.icon} {env.expenseAccountName}
+                    <span className="inline-flex items-center gap-2 truncate text-[13px] font-medium text-[#1D1D1F] dark:text-white">
+                      <EntityIcon icon={env.icon} size={15} className="lf-accent-text" />
+                      <span className="truncate">{env.expenseAccountName}</span>
                     </span>
                     <div className="flex shrink-0 items-center gap-1.5">
                       <span className="text-[11px] text-[#8E8E93]">HK$</span>

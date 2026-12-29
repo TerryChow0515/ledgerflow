@@ -85,7 +85,6 @@ export function EntrySplitEditor({
         >
           {expenseCategoryOptions.map(({ account, disabled }) => (
             <option key={account.id} value={account.id}>
-              {account.icon ? `${account.icon} ` : ''}
               {account.name}
               {disabled ? '（已停用）' : ''}
             </option>
@@ -112,7 +111,6 @@ export function EntrySplitEditor({
                 >
                   {expenseCategoryOptions.map(({ account, disabled }) => (
                     <option key={account.id} value={account.id}>
-                      {account.icon ? `${account.icon} ` : ''}
                       {account.name}
                       {disabled ? '（已停用）' : ''}
                     </option>

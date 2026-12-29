@@ -16,6 +16,12 @@ import {
 } from '@ledgerflow/shared';
 import { api, isCategoryDeleteConflict, type RefreshScope } from '../../lib/api';
 import { displayHkd, usePrivacyMode } from '../../lib/privacy';
+import {
+  CATEGORY_ICON_OPTIONS,
+  EntityIcon,
+  IconBadge,
+  VectorIconPicker,
+} from '../EntityIcon';
 import { ModalSheet } from '../ModalSheet';
 import { PrivacyAmountInput } from '../PrivacyAmountInput';
 
@@ -29,8 +35,6 @@ interface SettingsCategoriesTabProps {
   onUpdated: (scope?: RefreshScope) => void;
 }
 
-const CATEGORY_ICON_PRESETS = ['🍜', '🚇', '🧋', '🍻', '🧻', '💡', '🏠', '🛒', '🎬', '🛍️', '💊', '💝', '📌'];
-
 export function SettingsCategoriesTab({
   settings,
   orderedCategories,
@@ -42,13 +46,13 @@ export function SettingsCategoriesTab({
 }: SettingsCategoriesTabProps) {
   const [hideAmounts] = usePrivacyMode();
   const [newCatName, setNewCatName] = useState('');
-  const [newCatIcon, setNewCatIcon] = useState('📌');
+  const [newCatIcon, setNewCatIcon] = useState('tag');
   const [newCatBudget, setNewCatBudget] = useState('500');
   const [newCatEssential, setNewCatEssential] = useState(false);
 
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
   const [editCatName, setEditCatName] = useState('');
-  const [editCatIcon, setEditCatIcon] = useState('📌');
+  const [editCatIcon, setEditCatIcon] = useState('tag');
   const [editCatBudget, setEditCatBudget] = useState('0.00');
   const [editCatEssential, setEditCatEssential] = useState(false);
 
@@ -83,13 +87,13 @@ export function SettingsCategoriesTab({
       await api.updateSettings({
         createExpenseCategory: {
           name: newCatName.trim(),
-          icon: newCatIcon.trim() || '📌',
+          icon: newCatIcon.trim() || 'tag',
           allocatedCents,
           isEssential: newCatEssential,
         },
       });
       setNewCatName('');
-      setNewCatIcon('📌');
+      setNewCatIcon('tag');
       setNewCatBudget('500');
       setNewCatEssential(false);
       onUpdated('accounts');
@@ -105,7 +109,7 @@ export function SettingsCategoriesTab({
     const env = envelopeByCatId.get(cat.id);
     setEditingCatId(cat.id);
     setEditCatName(cat.name);
-    setEditCatIcon(env?.icon || cat.icon || '📌');
+    setEditCatIcon(env?.icon || cat.icon || 'tag');
     setEditCatBudget(centsToDecimalString(env?.allocatedCents ?? 0));
     setEditCatEssential(env?.isEssential ?? false);
     setError(null);
@@ -132,7 +136,7 @@ export function SettingsCategoriesTab({
         updateExpenseCategory: {
           accountId: catId,
           name: editCatName.trim(),
-          icon: editCatIcon.trim() || '📌',
+          icon: editCatIcon.trim() || 'tag',
           allocatedCents,
           isEssential: editCatEssential,
           monthKey: settings.monthKey,
@@ -264,13 +268,9 @@ export function SettingsCategoriesTab({
           className="space-y-2 rounded-2xl bg-[#F2F2F7] p-2.5 dark:bg-[#2C2C2E]"
         >
           <div className="flex gap-1.5">
-            <input
-              type="text"
-              value={newCatIcon}
-              onChange={(e) => setNewCatIcon(e.target.value)}
-              className="w-11 rounded-xl border border-black/[0.08] bg-white px-2 py-2 text-center text-sm dark:border-white/[0.1] dark:bg-[#1C1C1E]"
-              title="圖示 Emoji"
-            />
+            <span className="lf-icon-squircle flex h-9 w-9 shrink-0 items-center justify-center rounded-xl">
+              <EntityIcon icon={newCatIcon} size={16} />
+            </span>
             <input
               type="text"
               placeholder="新分類名稱 (例：健身)"
@@ -294,6 +294,13 @@ export function SettingsCategoriesTab({
               新增
             </button>
           </div>
+          <VectorIconPicker
+            value={newCatIcon}
+            options={CATEGORY_ICON_OPTIONS.slice(0, 12)}
+            onChange={(next) => setNewCatIcon(next)}
+            columns={6}
+            compact
+          />
           <label className="inline-flex items-center gap-1.5 text-[11px] text-[#6E6E73] dark:text-[#98989D]">
             <input
               type="checkbox"
@@ -308,7 +315,7 @@ export function SettingsCategoriesTab({
         <div className="divide-y divide-black/[0.06] dark:divide-white/[0.08]">
           {orderedCategories.map((cat, idx) => {
             const env = envelopeByCatId.get(cat.id);
-            const displayIcon = env?.icon || cat.icon || '📌';
+            const displayIcon = env?.icon || cat.icon || 'tag';
             const isEditing = editingCatId === cat.id;
 
             return (
@@ -316,8 +323,8 @@ export function SettingsCategoriesTab({
                 {!isEditing ? (
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-base leading-none">{displayIcon}</span>
+                      <div className="flex items-center gap-2">
+                        <IconBadge icon={displayIcon} size="sm" tone={cat.isActive ? 'accent' : 'neutral'} />
                         <span
                           className={`truncate text-xs font-semibold ${
                             cat.isActive
@@ -403,14 +410,9 @@ export function SettingsCategoriesTab({
                 ) : (
                   <div className="space-y-2 rounded-xl border border-[#007AFF]/25 bg-[#007AFF]/[0.05] p-2.5 dark:border-[#0A84FF]/35 dark:bg-[#0A84FF]/10">
                     <div className="flex gap-1.5">
-                      <input
-                        type="text"
-                        value={editCatIcon}
-                        onChange={(e) => setEditCatIcon(e.target.value)}
-                        maxLength={8}
-                        aria-label="分類圖示"
-                        className="w-11 rounded-lg border border-black/[0.08] bg-white px-2 py-1.5 text-center text-sm dark:border-white/[0.1] dark:bg-[#2C2C2E]"
-                      />
+                      <span className="lf-icon-squircle flex h-9 w-9 shrink-0 items-center justify-center rounded-lg">
+                        <EntityIcon icon={editCatIcon} size={16} />
+                      </span>
                       <input
                         type="text"
                         value={editCatName}
@@ -429,22 +431,13 @@ export function SettingsCategoriesTab({
                         className="w-24 rounded-lg border border-black/[0.08] bg-white px-2 py-1.5 text-right text-xs font-semibold tabular-nums text-[#1D1D1F] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white"
                       />
                     </div>
-                    <div className="flex flex-wrap gap-1">
-                      {CATEGORY_ICON_PRESETS.map((preset) => (
-                        <button
-                          key={preset}
-                          type="button"
-                          onClick={() => setEditCatIcon(preset)}
-                          className={`flex h-6 w-6 items-center justify-center rounded text-xs ${
-                            editCatIcon === preset
-                              ? 'bg-[#007AFF]/20 ring-1 ring-[#007AFF] dark:bg-[#0A84FF]/30 dark:ring-[#0A84FF]'
-                              : 'bg-white hover:bg-[#F2F2F7] dark:bg-[#2C2C2E]'
-                          }`}
-                        >
-                          {preset}
-                        </button>
-                      ))}
-                    </div>
+                    <VectorIconPicker
+                      value={editCatIcon}
+                      options={CATEGORY_ICON_OPTIONS}
+                      onChange={(next) => setEditCatIcon(next)}
+                      columns={6}
+                      compact
+                    />
                     <div className="flex items-center justify-between">
                       <label className="inline-flex items-center gap-1.5 text-[11px] text-[#6E6E73] dark:text-[#98989D]">
                         <input
@@ -496,8 +489,7 @@ export function SettingsCategoriesTab({
                 <AlertTriangle className="h-5 w-5 shrink-0 text-[#FF3B30] dark:text-[#FF453A]" />
                 <div>
                   <h4 className="text-base font-bold text-[#1D1D1F] dark:text-white">
-                    確定要刪除分類「{pendingDeleteConfirm.icon ? `${pendingDeleteConfirm.icon} ` : ''}
-                    {pendingDeleteConfirm.name}」？
+                    確定要刪除分類「{pendingDeleteConfirm.name}」？
                   </h4>
                   <p className="mt-0.5 text-xs text-[#6E6E73] dark:text-[#98989D]">
                     若此分類尚無交易會永久移除；若已有歷史交易，下一步可選擇停用或安全轉移至其他分類。
@@ -605,7 +597,6 @@ export function SettingsCategoriesTab({
                     .filter((a) => a.id !== deleteResolution.category.id)
                     .map((cat) => (
                       <option key={cat.id} value={cat.id}>
-                        {cat.icon ? `${cat.icon} ` : ''}
                         {cat.name}
                       </option>
                     ))}

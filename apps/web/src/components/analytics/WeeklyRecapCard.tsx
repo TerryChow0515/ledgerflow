@@ -97,7 +97,7 @@ export function WeeklyRecapCard({ hideAmounts, refreshNonce = 0 }: WeeklyRecapCa
           <p className="mt-0.5 text-[13px] font-bold tabular-nums text-[#34C759] dark:text-[#30D158]">
             {recap.noSpendDays} / 7 日
           </p>
-          <p className="text-[10px] text-[#8E8E93]">🌿 自律打卡</p>
+          <p className="text-[10px] text-[#8E8E93]">自律打卡</p>
         </div>
         <div className="rounded-xl bg-[#F2F2F7]/75 px-2.5 py-2 dark:bg-black/30">
           <p className="text-[10px] text-[#8E8E93]">最大開支</p>

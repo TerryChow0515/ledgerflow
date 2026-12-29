@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import type { QuickTemplateDto, SettingsResponseDto } from '@ledgerflow/shared';
 import type { RefreshScope } from '../lib/api';
+import { EntityIcon } from '../components/EntityIcon';
 import type { AppLockConfig } from '../lib/app-lock';
 import {
   localListActiveWarranties,
@@ -383,10 +384,10 @@ export function SettingsPage({
           >
             <div className="flex min-w-0 items-center gap-3">
               <span
-                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-[24px]"
-                style={{ backgroundColor: `${activeLedger.color}1F` }}
+                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl"
+                style={{ backgroundColor: `${activeLedger.color}1F`, color: activeLedger.color }}
               >
-                {activeLedger.icon}
+                <EntityIcon icon={activeLedger.icon} size={22} />
               </span>
               <div className="min-w-0">
                 <p className="truncate text-[16px] font-bold text-[#1D1D1F] dark:text-white">
@@ -471,8 +472,9 @@ export function SettingsPage({
                       className="flex items-center justify-between gap-3 py-2.5"
                     >
                       <div className="min-w-0 flex-1">
-                        <p className="text-[13px] font-semibold text-[#1D1D1F] dark:text-white">
-                          {mod.emoji} {mod.title}
+                        <p className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#1D1D1F] dark:text-white">
+                          <EntityIcon icon={mod.emoji} size={14} className="lf-accent-text" />
+                          <span>{mod.title}</span>
                         </p>
                         <p className="mt-0.5 text-[11px] leading-snug text-[#8E8E93]">
                           {mod.description}

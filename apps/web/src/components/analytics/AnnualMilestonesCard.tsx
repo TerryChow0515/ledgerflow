@@ -8,6 +8,7 @@ import {
 import { loadVault } from '../../lib/local-engine/vault-store';
 import { triggerHaptic } from '../../lib/native';
 import { displayHkd, displayPercent, maskAmountsInText } from '../../lib/privacy';
+import { IconBadge } from '../EntityIcon';
 
 interface AnnualMilestonesCardProps {
   hideAmounts: boolean;
@@ -100,7 +101,7 @@ export function AnnualMilestonesCard({
 
       {report.mostFrugalMonth && (
         <p className="rounded-xl bg-[#34C759]/10 px-3 py-2 text-[11px] font-medium text-[#248A3D] dark:bg-[#30D158]/16 dark:text-[#30D158]">
-          🌿 {report.year} 年最慳錢月份係 <strong>{report.mostFrugalMonth.monthLabel}</strong>（全月僅支出{' '}
+          {report.year} 年最慳錢月份係 <strong>{report.mostFrugalMonth.monthLabel}</strong>（全月僅支出{' '}
           {fmt(report.mostFrugalMonth.expenseCents)}）！
         </p>
       )}
@@ -117,7 +118,7 @@ export function AnnualMilestonesCard({
             }`}
           >
             <div className="flex min-w-0 items-center gap-2.5">
-              <span className="text-[18px] leading-none">{m.icon}</span>
+              <IconBadge icon={m.icon} size="sm" tone="accent" />
               <div className="min-w-0">
                 <p className="truncate text-[12px] font-bold text-[#1D1D1F] dark:text-white">
                   {m.title}
@@ -133,7 +134,7 @@ export function AnnualMilestonesCard({
               }`}
             >
               {m.unlocked
-                ? `✓ ${maskAmountsInText(m.progressText, hideAmounts)}`
+                ? `已達成 · ${maskAmountsInText(m.progressText, hideAmounts)}`
                 : maskAmountsInText(m.progressText, hideAmounts)}
             </span>
           </div>

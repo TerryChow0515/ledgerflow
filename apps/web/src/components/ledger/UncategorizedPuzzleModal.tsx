@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   Check,
   ClipboardPaste,
   HelpCircle,
@@ -11,6 +12,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { EntityIcon } from '../EntityIcon';
 import {
   formatHkDateTime,
   type AccountDto,
@@ -528,7 +530,7 @@ export function UncategorizedPuzzleModal({
         {analyses.length === 0 ? (
           <div className="ios-card p-8 text-center">
             <p className="text-[15px] font-bold text-[#34C759] dark:text-[#30D158]">
-              🎉 帳本內已無任何「待分類」紀錄！
+              帳本內已無任何「待分類」紀錄
             </p>
             <p className="mt-1 text-[12px] text-[#8E8E93]">
               所有銀行月結單與電子錢包消費均已分類清晰。
@@ -629,11 +631,14 @@ export function UncategorizedPuzzleModal({
             {/* 拼圖配對結果面板 */}
             {pieces.length > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#5856D6]/10 px-3 py-2 text-[11.5px] dark:bg-[#5E5CE6]/18">
-                <span className="font-semibold text-[#1D1D1F] dark:text-white">
-                  🧩 已投入 {pieces.length} 塊碎片 · 成功拼出{' '}
-                  <strong className="text-[#34C759] dark:text-[#30D158]">
-                    {proposals.length} 組待分類交易
-                  </strong>
+                <span className="inline-flex items-center gap-1 font-semibold text-[#1D1D1F] dark:text-white">
+                  <Puzzle className="h-3.5 w-3.5 shrink-0 text-[#5856D6] dark:text-[#A5A4FF]" />
+                  <span>
+                    已投入 {pieces.length} 塊碎片 · 成功拼出{' '}
+                    <strong className="text-[#34C759] dark:text-[#30D158]">
+                      {proposals.length} 組待分類交易
+                    </strong>
+                  </span>
                 </span>
                 {unmatchedCount > 0 && (
                   <span className="text-[10.5px] text-[#8E8E93]">
@@ -678,10 +683,10 @@ export function UncategorizedPuzzleModal({
                           }`}
                         >
                           {prop.kind === 'combo_split'
-                            ? `🧩 ${prop.pieces.length} 筆組合拆帳`
+                            ? `${prop.pieces.length} 筆組合拆帳`
                             : prop.confidence === 'high'
-                              ? '🧩 精準吻合'
-                              : '🧩 金額吻合'}
+                              ? '精準吻合'
+                              : '金額吻合'}
                         </span>
                         <span className="text-[10.5px] text-[#8E8E93]">{prop.matchReason}</span>
                       </label>
@@ -712,9 +717,7 @@ export function UncategorizedPuzzleModal({
                           key={piece.id}
                           className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#34C759]/25 bg-[#34C759]/6 px-2.5 py-1.5 dark:border-[#30D158]/25 dark:bg-[#30D158]/10"
                         >
-                          <span className="text-[11px] font-bold text-[#248A3D] dark:text-[#30D158]">
-                            ➜
-                          </span>
+                          <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#248A3D] dark:text-[#30D158]" />
                           <input
                             type="text"
                             value={piece.merchantName}
@@ -749,7 +752,7 @@ export function UncategorizedPuzzleModal({
                           >
                             {visibleExpenseAccounts.map((c) => (
                               <option key={c.id} value={c.id}>
-                                {c.icon} {c.name}
+                                {c.name}
                               </option>
                             ))}
                           </select>
@@ -762,7 +765,7 @@ export function UncategorizedPuzzleModal({
             ) : pieces.length === 0 ? (
               <div className="rounded-2xl bg-[#F2F2F7]/80 p-3.5 text-[11.5px] leading-relaxed text-[#6E6E73] dark:bg-[#2C2C2E]/70 dark:text-[#AEAEB2]">
                 <p className="font-bold text-[#1D1D1F] dark:text-white">
-                  💡 點樣最快清走中銀／信用卡月結單上的「FPS／待分類」？
+                  點樣最快清走中銀／信用卡月結單上的「FPS／待分類」？
                 </p>
                 <ol className="mt-1.5 list-decimal space-y-1 pl-4">
                   <li>打開 <strong>AlipayHK「我的 → 賬單」</strong> 或 <strong>PayMe／Keeta</strong> 訂單列表，直接截圖（一頁有多筆都得，可一次截幾張）。</li>
@@ -823,7 +826,10 @@ export function UncategorizedPuzzleModal({
                         : 'bg-[#007AFF]/8 text-[#007AFF] dark:bg-[#0A84FF]/16 dark:text-[#64D2FF]'
                     }`}
                   >
-                    <span className="font-bold">🔎 {maskAmountsInText(clue.badge, hideAmounts)}：</span>
+                    <span className="inline-flex items-center gap-1 font-bold">
+                      <Search className="h-3 w-3 shrink-0" />
+                      {maskAmountsInText(clue.badge, hideAmounts)}：
+                    </span>
                     <span>{maskAmountsInText(clue.detail, hideAmounts)}</span>
                   </div>
                 ))}
@@ -870,9 +876,10 @@ export function UncategorizedPuzzleModal({
                       onClick={() =>
                         void handleQuickResolveClue(item.sameMerchantEntryIds, cat.id)
                       }
-                      className="shrink-0 rounded-full bg-[#F2F2F7] px-2.5 py-1 text-[11px] font-semibold text-[#1D1D1F] transition active:scale-95 dark:bg-[#2C2C2E] dark:text-white"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#F2F2F7] px-2.5 py-1 text-[11px] font-semibold text-[#1D1D1F] transition active:scale-95 dark:bg-[#2C2C2E] dark:text-white"
                     >
-                      {cat.icon} {cat.name}
+                      <EntityIcon icon={cat.icon} size={12} className="lf-accent-text" />
+                      <span>{cat.name}</span>
                     </button>
                   ))}
                 </div>

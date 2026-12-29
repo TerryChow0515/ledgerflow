@@ -110,11 +110,11 @@ export function computeWeeklyRecap(
 
   let cheerMessage = '繼續保持每日記帳習慣，財務清晰自然更安心！';
   if (noSpendDays >= 3) {
-    cheerMessage = `今個星期達成 ${noSpendDays} 個零消費日，自律力爆燈！🌿`;
+    cheerMessage = `今個星期達成 ${noSpendDays} 個零消費日，自律力爆燈！`;
   } else if (expenseDeltaPct !== null && expenseDeltaPct <= -10) {
-    cheerMessage = `今週開支比上週慳咗 ${Math.abs(expenseDeltaPct)}%，做得好！👏`;
+    cheerMessage = `今週開支比上週慳咗 ${Math.abs(expenseDeltaPct)}%，做得好！`;
   } else if (thisWeekIncomeCents > thisWeekExpenseCents && thisWeekIncomeCents > 0) {
-    cheerMessage = '今週現金流正數，記得順手撥少少入儲蓄目標！✨';
+    cheerMessage = '今週現金流正數，記得順手撥少少入儲蓄目標！';
   }
 
   return {
@@ -145,11 +145,11 @@ export function formatWeeklyRecapShareText(
     ? `\n• 最大開支分類：${recap.topCategoryName} ${fmt(recap.topCategoryCents)}`
     : '';
   return [
-    `📊 智帳通每週回顧（${recap.weekStartDate.slice(5)} 至 ${recap.weekEndDate.slice(5)}）`,
+    `智帳通每週回顧（${recap.weekStartDate.slice(5)} 至 ${recap.weekEndDate.slice(5)}）`,
     `• 本週總支出：${fmt(recap.thisWeekExpenseCents)}${deltaPart}`,
     `• 零消費日：${recap.noSpendDays} / 7 日`,
     topPart ? topPart.trimStart() : null,
-    `💬 ${recap.cheerMessage}`,
+    recap.cheerMessage,
   ]
     .filter(Boolean)
     .join('\n');

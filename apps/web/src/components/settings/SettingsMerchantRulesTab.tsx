@@ -552,7 +552,7 @@ export function SettingsMerchantRulesTab({
             >
               <div>
                 <p className="text-[12px] font-bold text-[#1D1D1F] dark:text-white">
-                  {pack.icon} {pack.title}
+                  {pack.title}
                 </p>
                 <p className="mt-0.5 text-[10px] leading-snug text-[#8E8E93]">
                   {pack.description}

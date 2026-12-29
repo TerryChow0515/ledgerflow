@@ -999,7 +999,7 @@ export function PdfImportModal({
               >
                 {paymentAccounts.map((acc) => (
                   <option key={acc.id} value={acc.id}>
-                    {acc.icon} {acc.name}（{acc.kind === 'liability' ? '信用卡' : '資產'}）
+                    {acc.name}（{acc.kind === 'liability' ? '信用卡' : '資產'}）
                   </option>
                 ))}
               </select>
@@ -1162,16 +1162,16 @@ export function PdfImportModal({
               {/* 分類統計膠囊：一眼睇清去掉咗邊幾類敏感資料 */}
               <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
                 <span className="rounded-full bg-white/90 px-2.5 py-0.5 text-[#1D1D1F] shadow-2xs dark:bg-[#1C1C1E] dark:text-white">
-                  🏠 地址 {address}
+                  地址 {address}
                 </span>
                 <span className="rounded-full bg-white/90 px-2.5 py-0.5 text-[#1D1D1F] shadow-2xs dark:bg-[#1C1C1E] dark:text-white">
-                  👤 姓名 {name}
+                  姓名 {name}
                 </span>
                 <span className="rounded-full bg-white/90 px-2.5 py-0.5 text-[#1D1D1F] shadow-2xs dark:bg-[#1C1C1E] dark:text-white">
-                  💳 戶口／卡號 {accountCard}
+                  戶口／卡號 {accountCard}
                 </span>
                 <span className="rounded-full bg-white/90 px-2.5 py-0.5 text-[#1D1D1F] shadow-2xs dark:bg-[#1C1C1E] dark:text-white">
-                  📱 電話／電郵／證件 {contactId}
+                  電話／電郵／證件 {contactId}
                 </span>
               </div>
 
@@ -1333,12 +1333,14 @@ export function PdfImportModal({
             {/* Meta & Account Selector */}
             <div className="space-y-2 rounded-2xl bg-[#F2F2F7]/85 p-3 dark:bg-[#2C2C2E]">
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                <span className="font-semibold text-[#1D1D1F] dark:text-white">
-                  📄{' '}
-                  {selectedFilesCount > 1
-                    ? `已合併 ${selectedFilesCount} 份月結單`
-                    : selectedFile?.name}
-                  （共 {pageCount} 頁 · 偵測 {rows.length} 筆）
+                <span className="inline-flex items-center gap-1 font-semibold text-[#1D1D1F] dark:text-white">
+                  <FileText className="h-3.5 w-3.5 shrink-0 lf-accent-text" />
+                  <span>
+                    {selectedFilesCount > 1
+                      ? `已合併 ${selectedFilesCount} 份月結單`
+                      : selectedFile?.name}
+                    （共 {pageCount} 頁 · 偵測 {rows.length} 筆）
+                  </span>
                 </span>
                 <div className="flex items-center gap-1.5">
                   {bankHint && (
@@ -1368,7 +1370,7 @@ export function PdfImportModal({
                 >
                   {paymentAccounts.map((acc) => (
                     <option key={acc.id} value={acc.id}>
-                      {acc.icon} {acc.name}（{acc.kind === 'liability' ? '信用卡' : '資產'}）
+                      {acc.name}（{acc.kind === 'liability' ? '信用卡' : '資產'}）
                     </option>
                   ))}
                 </select>
@@ -1379,7 +1381,7 @@ export function PdfImportModal({
             {(missingFileAccountHint || missingRowHints.length > 0) && (
               <div className="space-y-2 rounded-2xl border border-[#FF9500]/40 bg-[#FF9500]/12 p-3 text-[11px] dark:border-[#FF9F0A]/35 dark:bg-[#FF9F0A]/16">
                 <p className="font-bold text-[#C93400] dark:text-[#FF9F0A]">
-                  ⚠️ 帳本未找到對應帳戶（已暫停自動歸帳，避免跌入錯帳戶）
+                  帳本未找到對應帳戶（已暫停自動歸帳，避免跌入錯帳戶）
                 </p>
                 {missingFileAccountHint && (
                   <div className="space-y-1.5 rounded-xl bg-white/85 p-2.5 dark:bg-[#1C1C1E]">
@@ -1410,7 +1412,7 @@ export function PdfImportModal({
                         <option value="">改揀現有帳戶...</option>
                         {paymentAccounts.map((acc) => (
                           <option key={acc.id} value={acc.id}>
-                            {acc.icon} {acc.name}
+                            {acc.name}
                           </option>
                         ))}
                       </select>
@@ -1460,7 +1462,7 @@ export function PdfImportModal({
                         <option value="">改揀現有帳戶...</option>
                         {transferCandidates.map((acc) => (
                           <option key={acc.id} value={acc.id}>
-                            {acc.icon} {acc.name}
+                            {acc.name}
                           </option>
                         ))}
                       </select>
@@ -1491,7 +1493,7 @@ export function PdfImportModal({
               >
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
-                  ⚠️ 大額異常提示：
+                  大額異常提示：
                   {selectedHighAmountRows.length > 0
                     ? `預覽中有 ${selectedHighAmountRows.length} 筆單筆達 HK$100,000 以上`
                     : ''}
@@ -1508,7 +1510,7 @@ export function PdfImportModal({
 
             {coveredFpsSkippedCount > 0 && (
               <div className="rounded-2xl border border-[#007AFF]/25 bg-[#007AFF]/8 px-3.5 py-2.5 text-[11px] text-[#007AFF] dark:border-[#0A84FF]/30 dark:bg-[#0A84FF]/14 dark:text-[#64D2FF]">
-                🔗 已自動識別並取消勾選 <strong>{coveredFpsSkippedCount} 筆銀行 FPS 扣款</strong>（帳本內已有同額真實商戶收據／記錄，避免重複計算）。
+                已自動識別並取消勾選 <strong>{coveredFpsSkippedCount} 筆銀行 FPS 扣款</strong>（帳本內已有同額真實商戶收據／記錄，避免重複計算）。
               </div>
             )}
 
@@ -1528,7 +1530,7 @@ export function PdfImportModal({
               <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#007AFF]/30 bg-[#007AFF]/8 px-3.5 py-2.5 dark:border-[#0A84FF]/30 dark:bg-[#0A84FF]/14">
                 <div className="min-w-0 flex-1">
                   <p className="text-[12px] font-bold text-[#1D1D1F] dark:text-white">
-                    🔗 穿透配對 {fpsUpgradeCandidateRows.length} 筆銀行「FPS」待分類紀錄
+                    穿透配對 {fpsUpgradeCandidateRows.length} 筆銀行「FPS」待分類紀錄
                   </p>
                   <p className="mt-0.5 text-[10.5px] leading-snug text-[#6E6E73] dark:text-[#AEAEB2]">
                     自動把帳本原有的籠統 FPS 升級為真實商戶名稱與分類，不重複扣數
@@ -1582,7 +1584,7 @@ export function PdfImportModal({
                         )}
                         {transferCandidates.map((acc) => (
                           <option key={acc.id} value={acc.id}>
-                            → {acc.icon} {acc.name}
+                            → {acc.name}
                           </option>
                         ))}
                       </select>
@@ -1627,7 +1629,7 @@ export function PdfImportModal({
                   >
                     {visibleExpenseAccounts.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.icon} {c.name}
+                        {c.name}
                       </option>
                     ))}
                   </select>
@@ -1839,32 +1841,32 @@ export function PdfImportModal({
 
                       {row.amountCents >= 10_000_000 && (
                         <span className="rounded-md bg-[#FF9500]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#C93400] dark:text-[#FF9F0A]">
-                          ⚠️ 大額
+                          大額
                         </span>
                       )}
                       {row.semanticTag === 'paired_self_transfer' && (
                         <span className="rounded-md bg-[#007AFF]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#007AFF] dark:text-[#64D2FF]">
-                          🔄 同額互轉淨額化
+                          同額互轉淨額化
                         </span>
                       )}
                       {row.semanticTag === 'topup' && (
                         <span className="rounded-md bg-[#007AFF]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#007AFF] dark:text-[#64D2FF]">
-                          🚇 錢包增值
+                          錢包增值
                         </span>
                       )}
                       {row.semanticTag === 'atm' && (
                         <span className="rounded-md bg-[#007AFF]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#007AFF] dark:text-[#64D2FF]">
-                          💵 ATM 提款
+                          ATM 提款
                         </span>
                       )}
                       {row.semanticTag === 'card_payment' && (
                         <span className="rounded-md bg-[#5856D6]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#5856D6] dark:text-[#A5A4FF]">
-                          💳 繳付卡數
+                          繳付卡數
                         </span>
                       )}
                       {row.semanticTag === 'refund' && (
                         <span className="rounded-md bg-[#34C759]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#248A3D] dark:text-[#30D158]">
-                          ↩️ 退款沖銷
+                          退款沖銷
                         </span>
                       )}
 
@@ -1875,12 +1877,12 @@ export function PdfImportModal({
                       )}
                       {row.coveredByRealMerchant && (
                         <span className="rounded-md bg-[#007AFF]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#007AFF] dark:bg-[#0A84FF]/22 dark:text-[#64D2FF]">
-                          🔗 已配對：{row.coveredByRealMerchant}
+                          已配對：{row.coveredByRealMerchant}
                         </span>
                       )}
                       {row.matchedFpsUpgradeEntryId && autoPairFpsUpgrades && (
                         <span className="rounded-md bg-[#34C759]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#248A3D] dark:bg-[#30D158]/22 dark:text-[#30D158]">
-                          🔗 升級原銀行 FPS
+                          升級原銀行 FPS
                         </span>
                       )}
                       {row.learningMatched && (
@@ -1924,7 +1926,7 @@ export function PdfImportModal({
                       >
                         {expenseAccounts.map((c) => (
                           <option key={c.id} value={c.id}>
-                            {c.icon} {c.name}
+                            {c.name}
                           </option>
                         ))}
                       </select>
@@ -1950,11 +1952,11 @@ export function PdfImportModal({
                         {revenueAccounts.length > 0 ? (
                           revenueAccounts.map((rev) => (
                             <option key={rev.id} value={rev.id}>
-                              {rev.icon} {rev.name}
+                              {rev.name}
                             </option>
                           ))
                         ) : (
-                          <option value="">💰 薪金／一般收入</option>
+                          <option value="">薪金／一般收入</option>
                         )}
                       </select>
                     )}
@@ -1978,12 +1980,12 @@ export function PdfImportModal({
                         className="rounded-lg bg-[#007AFF]/10 px-2 py-0.5 text-[11px] font-semibold text-[#007AFF] dark:bg-[#0A84FF]/18 dark:text-[#64D2FF]"
                       >
                         {!row.counterAccountId && (
-                          <option value="">⚠️ 請選擇目標帳戶...</option>
+                          <option value="">請選擇目標帳戶...</option>
                         )}
                         {transferCandidates.map((acc) => (
                           <option key={acc.id} value={acc.id}>
                             {row.transferDirection === 'in' ? '轉自：' : '轉入：'}
-                            {acc.icon} {acc.name}
+                            {acc.name}
                           </option>
                         ))}
                       </select>

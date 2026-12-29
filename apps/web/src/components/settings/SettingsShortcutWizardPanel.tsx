@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { AlertTriangle, Check, Copy, Eye, EyeOff, Link2, MessageSquareText, Play, RefreshCw, ShieldCheck, Smartphone, Zap } from 'lucide-react';
 import type { QuickTemplateDto } from '@ledgerflow/shared';
 import { displayHkd, usePrivacyMode } from '../../lib/privacy';
+import { IconBadge } from '../EntityIcon';
 import {
   getOrCreateShortcutToken,
   processShortcutAutoEntryUrl,
@@ -10,15 +11,15 @@ import {
 import { triggerHaptic } from '../../lib/native';
 
 const LOCK_SCREEN_ACTIONS: Array<{ id: string; icon: string; label: string; desc: string; query: string }> = [
-  { id: 'quick', icon: '➕', label: '一鍵開記帳鍵盤', desc: '鎖屏／動作按鈕直開記帳頁', query: '?action=quick-entry' },
-  { id: 'voice', icon: '🎙️', label: '粵語語音記帳', desc: '按一下即刻講廣東話入帳', query: '?action=voice-entry' },
-  { id: 'ai', icon: '✨', label: 'AI 財務助手', desc: '鎖屏直開對話問數與掃單', query: '?action=ai-assistant' },
+  { id: 'quick', icon: 'plus', label: '一鍵開記帳鍵盤', desc: '鎖屏／動作按鈕直開記帳頁', query: '?action=quick-entry' },
+  { id: 'voice', icon: 'mic', label: '粵語語音記帳', desc: '按一下即刻講廣東話入帳', query: '?action=voice-entry' },
+  { id: 'ai', icon: 'sparkles', label: 'AI 財務助手', desc: '鎖屏直開對話問數與掃單', query: '?action=ai-assistant' },
 ];
 
 const DEFAULT_PRESET_SHORTCUTS: Array<{ id: string; icon: string; title: string; merchant: string; amount: string; category: string }> = [
-  { id: 'hk_breakfast', icon: '☕', title: '茶記早餐', merchant: '早餐', amount: '42', category: '飲食' },
-  { id: 'hk_mtr', icon: '🚇', title: '港鐵通勤', merchant: '港鐵 MTR', amount: '14', category: '交通' },
-  { id: 'hk_coffee', icon: '🧋', title: '日常咖啡', merchant: '咖啡', amount: '38', category: '飲食' },
+  { id: 'hk_breakfast', icon: 'coffee', title: '茶記早餐', merchant: '早餐', amount: '42', category: '飲食' },
+  { id: 'hk_mtr', icon: 'transport', title: '港鐵通勤', merchant: '港鐵 MTR', amount: '14', category: '交通' },
+  { id: 'hk_coffee', icon: 'drinks', title: '日常咖啡', merchant: '咖啡', amount: '38', category: '飲食' },
 ];
 
 export function SettingsShortcutWizardPanel({
@@ -194,7 +195,7 @@ export function SettingsShortcutWizardPanel({
               </button>
             </div>
           </div>
-          <code className="block break-all font-mono leading-relaxed">{displayedShortcutUrl}</code>
+          <code className="select-text block break-all font-mono leading-relaxed">{displayedShortcutUrl}</code>
         </div>
 
         <div className="flex items-start gap-2 rounded-xl bg-[#FF9500]/12 px-3 py-2 text-[11px] leading-relaxed text-[#C93400] dark:bg-[#FF9F0A]/18 dark:text-[#FF9F0A]">
@@ -271,7 +272,7 @@ export function SettingsShortcutWizardPanel({
               {copiedSms ? '已複製' : '複製網址'}
             </button>
           </div>
-          <code className="block break-all font-mono leading-relaxed">{displayedSmsUrl}</code>
+          <code className="select-text block break-all font-mono leading-relaxed">{displayedSmsUrl}</code>
         </div>
 
         <div className="space-y-1.5 rounded-2xl bg-[#F2F2F7]/85 p-3 text-[11px] leading-relaxed text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]">
@@ -337,7 +338,7 @@ export function SettingsShortcutWizardPanel({
                   className="flex items-center justify-between gap-2 rounded-xl bg-[#F2F2F7]/85 px-3 py-2 dark:bg-[#2C2C2E]"
                 >
                   <div className="flex min-w-0 items-center gap-2">
-                    <span className="text-base">{item.icon}</span>
+                    <IconBadge icon={item.icon} size="sm" tone="accent" />
                     <div className="min-w-0">
                       <p className="truncate text-[12px] font-semibold text-[#1D1D1F] dark:text-white">
                         {item.label}
@@ -378,7 +379,7 @@ export function SettingsShortcutWizardPanel({
                         className="flex items-center justify-between gap-2 rounded-xl bg-[#F2F2F7]/85 px-3 py-2 dark:bg-[#2C2C2E]"
                       >
                         <div className="flex min-w-0 items-center gap-2">
-                          <span className="text-base">{tpl.icon || '⚡'}</span>
+                          <IconBadge icon={tpl.icon || 'zap'} size="sm" tone="accent" />
                           <div className="min-w-0">
                             <p className="truncate text-[12px] font-semibold text-[#1D1D1F] dark:text-white">
                               {tpl.title} · {displayHkd(tpl.amountCents!, hideAmounts)}
@@ -409,7 +410,7 @@ export function SettingsShortcutWizardPanel({
                       className="flex items-center justify-between gap-2 rounded-xl bg-[#F2F2F7]/85 px-3 py-2 dark:bg-[#2C2C2E]"
                     >
                       <div className="flex min-w-0 items-center gap-2">
-                        <span className="text-base">{p.icon}</span>
+                        <IconBadge icon={p.icon} size="sm" tone="accent" />
                         <div className="min-w-0">
                           <p className="truncate text-[12px] font-semibold text-[#1D1D1F] dark:text-white">
                             {p.title} · HK${p.amount}

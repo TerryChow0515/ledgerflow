@@ -4,6 +4,7 @@ import type {
   AnalyticsCategorySliceDto,
 } from '@ledgerflow/shared';
 import { displayHkd } from '../../lib/privacy';
+import { EntityIcon } from '../EntityIcon';
 
 interface CycleComparisonCardProps {
   comparisons?: AnalyticsCategoryComparisonDto[];
@@ -66,7 +67,7 @@ export function CycleComparisonCard({
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-[#F2F2F7] text-[16px] dark:bg-[#2C2C2E]">
-                      {item.icon}
+                      <EntityIcon icon={item.icon} size={16} className="lf-accent-text" />
                     </span>
                     <div className="min-w-0">
                       <p className="truncate text-[13px] font-semibold text-[#1D1D1F] dark:text-white">

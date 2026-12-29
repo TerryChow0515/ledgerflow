@@ -379,7 +379,7 @@ export function AiAssistantModal({
           <div className="space-y-4 py-3">
             <div className="rounded-2xl bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:bg-[#2C2C2E]">
               <p className="text-[14px] font-semibold text-[#1D1D1F] dark:text-white">
-                講句粵語或中文，幫你記帳或查數 ✨
+                講句粵語或中文，幫你記帳或查數
               </p>
               <p className="mt-1 text-[12px] leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
                 所有記帳都會先生成<strong>未入帳草稿</strong>，經你確認先會正式寫入複式帳簿，唔會擅自扣數。

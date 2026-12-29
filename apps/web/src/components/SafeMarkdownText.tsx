@@ -76,7 +76,7 @@ export function SafeMarkdownText({
   const lines = masked.split(/\r?\n/);
 
   return (
-    <div className={`space-y-1 text-[13px] leading-relaxed ${className}`}>
+    <div className={`select-text space-y-1 text-[13px] leading-relaxed ${className}`}>
       {lines.map((rawLine, idx) => {
         const line = rawLine.trim();
         if (!line) {

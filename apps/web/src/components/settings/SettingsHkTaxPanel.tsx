@@ -117,7 +117,7 @@ export function SettingsHkTaxPanel({
       const label = formatHkTaxYearLabel(taxYearStart);
       await api.createSinkingFund({
         name: `交稅儲備 ${label}`,
-        icon: '🧾',
+        icon: 'receipt',
         color: '#FF9500',
         targetAmountCents: result.finalTaxCents,
         currentAmountCents: 0,

@@ -399,7 +399,7 @@ export function GmailImportModal({
               >
                 {paymentAccounts.map((acc) => (
                   <option key={acc.id} value={acc.id}>
-                    {acc.icon} {acc.name}（{acc.kind === 'liability' ? '信用卡' : '資產'}）
+                    {acc.name}（{acc.kind === 'liability' ? '信用卡' : '資產'}）
                   </option>
                 ))}
               </select>
@@ -507,7 +507,7 @@ export function GmailImportModal({
                       >
                         {revenueAccounts.map((rev) => (
                           <option key={rev.id} value={rev.id}>
-                            {rev.icon} {rev.name}
+                            {rev.name}
                           </option>
                         ))}
                       </select>
@@ -527,7 +527,7 @@ export function GmailImportModal({
                       >
                         {expenseAccounts.map((c) => (
                           <option key={c.id} value={c.id}>
-                            {c.icon} {c.name}
+                            {c.name}
                           </option>
                         ))}
                       </select>

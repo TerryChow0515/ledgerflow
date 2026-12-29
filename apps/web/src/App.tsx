@@ -34,6 +34,7 @@ import {
   type SettingsResponseDto,
 } from '@ledgerflow/shared';
 import { AppLockOverlay } from './components/AppLockOverlay';
+import { EntityIcon } from './components/EntityIcon';
 import { GoogleSignInScreen } from './components/GoogleSignInScreen';
 import { api, type RefreshScope } from './lib/api';
 import { hydrateAppLock, readAppLockSync, type AppLockConfig } from './lib/app-lock';
@@ -913,7 +914,7 @@ export function App() {
       });
       await refreshCore('transactions');
       showUndoBanner(
-        `⚡ 已一鍵入帳：${tpl.title} ${displayHkd(tpl.amountCents, hideAmounts, { hideZeroCents: true })}`,
+        `已一鍵入帳：${tpl.title} ${displayHkd(tpl.amountCents, hideAmounts, { hideZeroCents: true })}`,
         async () => {
           await api.deleteTransaction(created.entry.id);
         },
@@ -1127,7 +1128,9 @@ export function App() {
             className="inline-flex min-w-0 items-center gap-1 rounded-full bg-[#767680]/10 px-2.5 py-1 text-[12px] font-semibold tracking-tight text-[#1D1D1F] transition active:scale-95 dark:bg-[#767680]/24 dark:text-white"
             title="切換或建立多帳本"
           >
-            <span>{activeLedgerMeta.icon}</span>
+            <span className="lf-icon-squircle inline-flex h-5 w-5 items-center justify-center rounded-md">
+              <EntityIcon icon={activeLedgerMeta.icon} size={12} />
+            </span>
             <span className="max-w-[105px] truncate">{activeLedgerMeta.name}</span>
             <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#8E8E93]" />
           </button>
@@ -1678,7 +1681,10 @@ export function App() {
       {!fabHintDismissed && !fabQuickMenuOpen && !undoBanner && activeTab === 'dashboard' && (
         <div className="pointer-events-none fixed inset-x-0 bottom-[74px] z-30 mx-auto flex max-w-md justify-center px-4 safe-bottom animate-fade-in">
           <div className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-black/[0.08] bg-white/95 py-1 pr-1.5 pl-3 text-[11px] font-semibold text-[#1D1D1F] shadow-md backdrop-blur-md dark:border-white/[0.14] dark:bg-[#2C2C2E]/95 dark:text-white">
-            <span>💡 長按「＋記帳」可快速開語音／掃單／月結單</span>
+            <span className="inline-flex items-center gap-1.5">
+              <Sparkles className="h-3.5 w-3.5 shrink-0 lf-accent-text" />
+              長按「＋」可快速開語音／掃單／月結單
+            </span>
             <button
               type="button"
               onClick={dismissFabHint}
@@ -1753,12 +1759,12 @@ export function App() {
                 setQuickAutoReceipt(false);
                 handleOpenQuickEntry();
               }}
-              className="lf-accent-cta lf-cta-pulse flex h-11 w-full items-center justify-center gap-1 whitespace-nowrap rounded-[20px] px-2 text-[13px] font-bold tracking-tight transition duration-150 active:scale-[0.94]"
+              className="lf-fab-raised lf-cta-pulse -mt-4 flex h-12 w-12 items-center justify-center rounded-full transition duration-150 active:scale-[0.92]"
               aria-label="記一筆收入或支出（長按開啟語音與掃單選單）"
               title="點擊記帳 · 長按開啟語音／掃單／PDF 選單"
             >
-              <Plus className="h-4.5 w-4.5 shrink-0" strokeWidth={2.7} />
-              <span>記帳</span>
+              <Plus className="h-5.5 w-5.5 shrink-0" strokeWidth={2.6} />
+              <span className="sr-only">記帳</span>
             </button>
           </div>
           {renderNavBtn(bottomNav[2]!)}

@@ -173,7 +173,7 @@ export function TripBudgetSection({
                     : 'bg-white text-[#6E6E73] dark:bg-[#1C1C1E] dark:text-[#AEAEB2]'
                 }`}
               >
-                {p.icon} {p.name}
+                {p.name}
               </button>
             ))}
           </div>
@@ -288,7 +288,7 @@ export function TripBudgetSection({
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="truncate text-[13px] font-bold text-[#1D1D1F] dark:text-white">
-                      {p.trip.icon} {p.trip.name}
+                      {p.trip.name}
                       <span className="ml-1.5 rounded-full bg-[#007AFF]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#64D2FF]">
                         #{p.trip.tag} · {p.trip.currency}
                       </span>

@@ -23,6 +23,7 @@ import {
   readByokAiSettingsSync,
 } from '../lib/byok-ai';
 import { displayHkd, maskAmountsInText, usePrivacyMode } from '../lib/privacy';
+import { EntityIcon } from './EntityIcon';
 import { formatPiiTagLabel, splitRedactedTextSegments } from '../lib/pii-redact';
 import {
   deleteCustomScreenshotRule,
@@ -58,15 +59,15 @@ const SUBTYPE_META: Array<{
   icon: string;
   kind: 'asset' | 'liability';
 }> = [
-  { value: 'bank', label: '銀行戶口', icon: '🏦', kind: 'asset' },
-  { value: 'ewallet', label: '電子錢包', icon: '📱', kind: 'asset' },
-  { value: 'octopus', label: '八達通', icon: '🐙', kind: 'asset' },
-  { value: 'cash', label: '現金', icon: '💵', kind: 'asset' },
-  { value: 'time_deposit', label: '定期存款', icon: '🏛️', kind: 'asset' },
-  { value: 'investment', label: '股票／投資', icon: '📈', kind: 'asset' },
-  { value: 'mpf', label: '強積金 MPF', icon: '🛡️', kind: 'asset' },
-  { value: 'credit_card', label: '信用卡', icon: '💳', kind: 'liability' },
-  { value: 'general', label: '其他帳戶', icon: '💰', kind: 'asset' },
+  { value: 'bank', label: '銀行戶口', icon: 'bank', kind: 'asset' },
+  { value: 'ewallet', label: '電子錢包', icon: 'ewallet', kind: 'asset' },
+  { value: 'octopus', label: '八達通', icon: 'octopus', kind: 'asset' },
+  { value: 'cash', label: '現金', icon: 'cash', kind: 'asset' },
+  { value: 'time_deposit', label: '定期存款', icon: 'time_deposit', kind: 'asset' },
+  { value: 'investment', label: '股票／投資', icon: 'investment', kind: 'asset' },
+  { value: 'mpf', label: '強積金 MPF', icon: 'shield', kind: 'asset' },
+  { value: 'credit_card', label: '信用卡', icon: 'card', kind: 'liability' },
+  { value: 'general', label: '其他帳戶', icon: 'coins', kind: 'asset' },
 ];
 
 interface DraftRowInputState {
@@ -230,7 +231,7 @@ export function ScreenshotAccountSetupPanel({
       kind: 'asset',
       subType: 'bank',
       currency: 'HKD',
-      icon: '🏦',
+      icon: 'bank',
       balanceCents: 0,
       creditLimitCents: null,
       availableCreditCents: null,
@@ -619,7 +620,7 @@ export function ScreenshotAccountSetupPanel({
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-bold text-[#1D1D1F] dark:text-white">
-                  {rule.icon || '🏦'} {rule.accountName}
+                  <EntityIcon icon={rule.icon || 'bank'} size={12} /> {rule.accountName}
                 </span>
                 <span className="rounded bg-[#767680]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[#6E6E73] dark:bg-white/10 dark:text-[#AEAEB2]">
                   {rule.kind === 'liability' ? '信用卡' : '資產戶口'}
@@ -746,7 +747,7 @@ export function ScreenshotAccountSetupPanel({
                           : 'bg-[#767680]/12 text-[#6E6E73] dark:bg-white/10 dark:text-[#AEAEB2]'
                       }`}
                     >
-                      ✨ 自動開新戶口
+                      自動開新戶口
                     </button>
                     <button
                       type="button"
@@ -763,7 +764,7 @@ export function ScreenshotAccountSetupPanel({
                           : 'bg-[#767680]/12 text-[#6E6E73] dark:bg-white/10 dark:text-[#AEAEB2]'
                       }`}
                     >
-                      🔄 更新現有帳戶
+                      更新現有帳戶
                     </button>
                     {d.action === 'update' && sameKindAccounts.length > 0 && (
                       <select
@@ -773,7 +774,7 @@ export function ScreenshotAccountSetupPanel({
                       >
                         {sameKindAccounts.map((acc) => (
                           <option key={acc.id} value={acc.id}>
-                            {acc.icon} {acc.name}
+                            {acc.name}
                           </option>
                         ))}
                       </select>
@@ -800,7 +801,7 @@ export function ScreenshotAccountSetupPanel({
                       >
                         {SUBTYPE_META.map((m) => (
                           <option key={m.value} value={m.value}>
-                            {m.icon} {m.label}
+                            {m.label}
                           </option>
                         ))}
                       </select>
@@ -944,7 +945,7 @@ export function ScreenshotAccountSetupPanel({
                                   key={sIdx}
                                   className="mx-0.5 inline-flex items-center rounded bg-[#34C759]/16 px-1.5 py-0.5 font-sans text-[10px] font-bold text-[#1B7A34] dark:bg-[#30D158]/24 dark:text-[#30D158]"
                                 >
-                                  🔒 {seg.label}
+                                  {seg.label}
                                 </span>
                               ) : (
                                 <span key={sIdx}>{maskAmountsInText(seg.value, hideAmounts)}</span>
@@ -1007,7 +1008,7 @@ export function ScreenshotAccountSetupPanel({
                 >
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold text-[#1D1D1F] dark:text-white">
-                      {rule.icon} {rule.accountName}
+                      {rule.accountName}
                     </p>
                     <p className="truncate text-[10px] text-[#8E8E93]">
                       {rule.brandKeywords.join('、')}

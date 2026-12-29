@@ -141,13 +141,32 @@
   color: var(--lf-accent);
 }
 
+.lf-icon-squircle {
+  background-color: var(--lf-accent-soft);
+  color: var(--lf-accent);
+}
+
+.lf-fab-raised {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--lf-accent) 90%, #ffffff 10%) 0%,
+    var(--lf-accent) 100%
+  );
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 12px 26px -6px var(--lf-accent-shadow),
+    0 3px 10px rgba(0, 0, 0, 0.16);
+}
+
 .lf-accent-pill-shadow {
   box-shadow: 0 6px 20px -4px var(--lf-accent-shadow);
 }
 
 @layer base {
   html,
-  body {
+  body,
+  #root {
     overflow-x: clip;
     background-color: var(--ios-bg);
     color: var(--ios-label);
@@ -158,6 +177,19 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     overscroll-behavior-y: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  input,
+  textarea,
+  select,
+  [contenteditable='true'],
+  .select-text {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
   }
 
   :focus-visible {
@@ -217,24 +249,24 @@
     0 -8px 28px -12px rgba(0, 0, 0, 0.75);
 }
 
-/* v7.0 / v8.4 Single-Layer Floating Glass Tab Island（提高不透明度避免底部滾動文字干擾閱讀） */
+/* v7.0 / v10.0 Apple Titanium Floating Glass Tab Island */
 .lf-floating-island {
-  background-color: rgba(255, 255, 255, 0.94);
-  backdrop-filter: saturate(160%) blur(14px);
-  -webkit-backdrop-filter: saturate(160%) blur(14px);
+  background-color: rgba(255, 255, 255, 0.90);
+  backdrop-filter: saturate(180%) blur(18px);
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.92),
-    0 14px 32px -10px rgba(0, 0, 0, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    0 16px 36px -12px rgba(0, 0, 0, 0.18),
     0 2px 8px -2px rgba(0, 0, 0, 0.06),
     0 0 0 0.5px rgba(0, 0, 0, 0.075);
 }
 
 .dark .lf-floating-island {
-  background-color: rgba(24, 24, 26, 0.94);
+  background-color: rgba(24, 24, 28, 0.90);
   box-shadow:
     inset 0 0.5px 0 rgba(255, 255, 255, 0.14),
-    0 18px 36px -10px rgba(0, 0, 0, 0.82),
-    0 0 0 0.5px rgba(255, 255, 255, 0.11);
+    0 18px 40px -12px rgba(0, 0, 0, 0.84),
+    0 0 0 0.5px rgba(255, 255, 255, 0.12);
 }
 
 /* v7.0 Bento 2.0 Interactive Tile */
@@ -281,29 +313,29 @@
     0 0 0 0.5px rgba(255, 255, 255, 0.075);
 }
 
-/* Apple Card Titanium Pearl / Midnight Hero Surface */
+/* Apple Titanium Pearl / Midnight Hero Surface */
 .apple-card-hero {
   background:
-    radial-gradient(125% 95% at 96% 2%, var(--lf-accent-glow) 0%, rgba(0, 0, 0, 0) 60%),
-    radial-gradient(95% 85% at 10% 100%, rgba(52, 199, 89, 0.13) 0%, rgba(52, 199, 89, 0) 58%),
-    linear-gradient(160deg, #ffffff 0%, #f5f7fb 100%);
+    radial-gradient(120% 90% at 96% 0%, var(--lf-accent-glow) 0%, rgba(0, 0, 0, 0) 62%),
+    radial-gradient(95% 85% at 8% 100%, rgba(52, 199, 89, 0.12) 0%, rgba(52, 199, 89, 0) 58%),
+    linear-gradient(155deg, #ffffff 0%, #eef3fb 100%);
   border-radius: 26px;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    0 16px 36px -14px rgba(0, 0, 0, 0.11),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 18px 38px -16px rgba(0, 32, 74, 0.14),
     0 2px 6px rgba(0, 0, 0, 0.04),
-    0 0 0 0.5px rgba(0, 0, 0, 0.055);
+    0 0 0 0.5px rgba(0, 0, 0, 0.06);
 }
 
 .dark .apple-card-hero {
   background:
-    radial-gradient(125% 95% at 96% 2%, var(--lf-accent-glow) 0%, rgba(0, 0, 0, 0) 60%),
-    radial-gradient(95% 85% at 8% 100%, rgba(48, 209, 88, 0.16) 0%, rgba(48, 209, 88, 0) 58%),
-    linear-gradient(160deg, #27272a 0%, #151517 100%);
+    radial-gradient(120% 90% at 96% 0%, var(--lf-accent-glow) 0%, rgba(0, 0, 0, 0) 62%),
+    radial-gradient(95% 85% at 8% 100%, rgba(48, 209, 88, 0.15) 0%, rgba(48, 209, 88, 0) 58%),
+    linear-gradient(155deg, #27272c 0%, #131418 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 18px 40px -14px rgba(0, 0, 0, 0.78),
-    0 0 0 0.5px rgba(255, 255, 255, 0.11);
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.15),
+    0 20px 42px -14px rgba(0, 0, 0, 0.82),
+    0 0 0 0.5px rgba(255, 255, 255, 0.12);
 }
 
 /* Hairline iOS divider */

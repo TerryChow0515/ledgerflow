@@ -2,6 +2,7 @@ import { lazy, Suspense, useState } from 'react';
 import { Calculator, Calendar, Minus, Pencil, PiggyBank, Plus, Sparkles } from 'lucide-react';
 import type { SinkingFundDto } from '@ledgerflow/shared';
 import { displayHkd, displayPercent } from '../lib/privacy';
+import { EntityIcon } from './EntityIcon';
 import { SinkingFundModal, type SinkingFundModalState } from './SinkingFundModal';
 
 const PaydaySplitModal = lazy(() =>
@@ -128,10 +129,10 @@ export function SinkingFundsSection({
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-3">
                     <div
-                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] text-[20px]"
-                      style={{ backgroundColor: `${fund.color}1F` }}
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px]"
+                      style={{ backgroundColor: `${fund.color}1F`, color: fund.color }}
                     >
-                      {fund.icon}
+                      <EntityIcon icon={fund.icon} size={20} />
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
@@ -147,7 +148,7 @@ export function SinkingFundsSection({
                       <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-[#8E8E93]">
                         <span className="tabular-nums">
                           {isCompleted
-                            ? '已達標 ✓'
+                            ? '已達標'
                             : `還差 ${displayHkd(fund.remainingAmountCents, hideAmounts, { hideZeroCents: true })}`}
                         </span>
                         {fund.targetDate && (

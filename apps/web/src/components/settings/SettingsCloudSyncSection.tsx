@@ -963,7 +963,7 @@ export function SettingsCloudSyncSection({
                           ))}
                         </optgroup>
                       )}
-                      <option value="__custom__">✏️ 自訂輸入其他模型 ID...</option>
+                      <option value="__custom__">自訂輸入其他模型 ID...</option>
                     </select>
                     {selectValue === '__custom__' && (
                       <input

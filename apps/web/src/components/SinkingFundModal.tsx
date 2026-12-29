@@ -7,6 +7,11 @@ import {
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
 import { displayHkd, usePrivacyMode } from '../lib/privacy';
+import {
+  EntityIcon,
+  FUND_ICON_OPTIONS,
+  VectorIconPicker,
+} from './EntityIcon';
 import { ModalSheet } from './ModalSheet';
 import { PrivacyAmountInput } from './PrivacyAmountInput';
 
@@ -21,13 +26,12 @@ interface SinkingFundModalProps {
   onSaved: () => void;
 }
 
-const ICON_PRESETS = ['🎯', '✈️', '🛡️', '🧾', '🏥', '🎁', '💻', '🏠'];
 const FUND_QUICK_TEMPLATES = [
-  { name: '日本旅遊', icon: '✈️', color: '#007AFF', target: '15000' },
-  { name: '應急備用金', icon: '🛡️', color: '#34C759', target: '50000' },
-  { name: '換新手機', icon: '💻', color: '#5856D6', target: '9500' },
-  { name: '年度交稅', icon: '🧾', color: '#FF9500', target: '20000' },
-  { name: '婚禮基金', icon: '🎁', color: '#FF2D55', target: '100000' },
+  { name: '日本旅遊', icon: 'travel', color: '#007AFF', target: '15000' },
+  { name: '應急備用金', icon: 'shield', color: '#34C759', target: '50000' },
+  { name: '換新手機', icon: 'laptop', color: '#5856D6', target: '9500' },
+  { name: '年度交稅', icon: 'receipt', color: '#FF9500', target: '20000' },
+  { name: '婚禮基金', icon: 'gift', color: '#FF2D55', target: '100000' },
 ];
 const COLOR_PRESETS = [
   '#007AFF',
@@ -43,7 +47,7 @@ const COLOR_PRESETS = [
 export function SinkingFundModal({ state, onClose, onSaved }: SinkingFundModalProps) {
   const [hideAmounts] = usePrivacyMode();
   const [name, setName] = useState('');
-  const [icon, setIcon] = useState('🎯');
+  const [icon, setIcon] = useState('target');
   const [color, setColor] = useState('#007AFF');
   const [targetAmountStr, setTargetAmountStr] = useState('');
   const [targetManuallyEdited, setTargetManuallyEdited] = useState(false);
@@ -65,7 +69,7 @@ export function SinkingFundModal({ state, onClose, onSaved }: SinkingFundModalPr
     setConfirmDelete(false);
     if (state.mode === 'create') {
       setName('');
-      setIcon('🎯');
+      setIcon('target');
       setColor('#007AFF');
       setTargetAmountStr('');
       setTargetManuallyEdited(false);
@@ -123,7 +127,7 @@ export function SinkingFundModal({ state, onClose, onSaved }: SinkingFundModalPr
       if (state.mode === 'create') {
         await api.createSinkingFund({
           name: name.trim(),
-          icon: icon.trim() || '🎯',
+          icon: icon.trim() || 'target',
           color,
           targetAmountCents,
           currentAmountCents,
@@ -132,7 +136,7 @@ export function SinkingFundModal({ state, onClose, onSaved }: SinkingFundModalPr
       } else {
         await api.updateSinkingFund(state.fund.id, {
           name: name.trim(),
-          icon: icon.trim() || '🎯',
+          icon: icon.trim() || 'target',
           color,
           targetAmountCents,
           targetDate: targetDate.trim() || null,
@@ -217,7 +221,12 @@ export function SinkingFundModal({ state, onClose, onSaved }: SinkingFundModalPr
             ? '新增儲蓄罐目標'
             : state.mode === 'edit'
               ? `編輯「${state.fund.name}」`
-              : `${state.fund.icon} ${state.fund.name}`}
+              : (
+                  <span className="inline-flex items-center gap-2">
+                    <EntityIcon icon={state.fund.icon} size={18} className="lf-accent-text" />
+                    <span>{state.fund.name}</span>
+                  </span>
+                )}
         </h3>
         <button
           type="button"
@@ -396,7 +405,7 @@ export function SinkingFundModal({ state, onClose, onSaved }: SinkingFundModalPr
                     }}
                     className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white px-2.5 py-1.5 text-[12px] font-semibold text-[#1D1D1F] shadow-xs transition active:scale-95 dark:bg-[#2C2C2E] dark:text-white"
                   >
-                    <span>{tpl.icon}</span>
+                    <EntityIcon icon={tpl.icon} size={13} className="lf-accent-text" />
                     <span>{tpl.name}</span>
                   </button>
                 ))}
@@ -404,15 +413,10 @@ export function SinkingFundModal({ state, onClose, onSaved }: SinkingFundModalPr
             </div>
           )}
 
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={icon}
-              onChange={(e) => setIcon(e.target.value)}
-              maxLength={8}
-              className="w-12 rounded-xl bg-white px-2 py-2.5 text-center text-[18px] shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none dark:bg-[#2C2C2E]"
-              aria-label="目標圖示"
-            />
+          <div className="flex items-center gap-2">
+            <span className="lf-icon-squircle flex h-11 w-11 shrink-0 items-center justify-center rounded-xl">
+              <EntityIcon icon={icon} size={20} />
+            </span>
             <input
               type="text"
               value={name}
@@ -423,22 +427,13 @@ export function SinkingFundModal({ state, onClose, onSaved }: SinkingFundModalPr
             />
           </div>
 
-          <div className="flex flex-wrap gap-1.5">
-            {ICON_PRESETS.map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                onClick={() => setIcon(preset)}
-                className={`flex h-8 w-8 items-center justify-center rounded-lg text-[16px] transition ${
-                  icon === preset
-                    ? 'bg-[#007AFF]/15 ring-1.5 ring-[#007AFF] dark:bg-[#0A84FF]/25 dark:ring-[#0A84FF]'
-                    : 'bg-white dark:bg-[#2C2C2E]'
-                }`}
-              >
-                {preset}
-              </button>
-            ))}
-          </div>
+          <VectorIconPicker
+            value={icon}
+            options={FUND_ICON_OPTIONS}
+            onChange={(next) => setIcon(next)}
+            columns={6}
+            compact
+          />
 
           <div className="flex items-center gap-2">
             <span className="text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">

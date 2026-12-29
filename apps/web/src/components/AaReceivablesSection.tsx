@@ -307,7 +307,6 @@ export function AaReceivablesSection({
                           >
                             {activePaymentAccounts.map((acc) => (
                               <option key={acc.id} value={acc.id}>
-                                {acc.icon ? `${acc.icon} ` : ''}
                                 {acc.name}
                               </option>
                             ))}

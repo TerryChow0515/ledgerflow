@@ -8,6 +8,7 @@ import {
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
 import { displayHkd } from '../lib/privacy';
+import { EntityIcon } from './EntityIcon';
 import { FxSummarySection } from './analytics/FxSummarySection';
 
 interface AnnualSummaryViewProps {
@@ -726,7 +727,7 @@ export function AnnualSummaryView({
                   <div key={cat.expenseAccountId} className="space-y-1">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2">
-                        <span className="text-[15px] leading-none">{cat.icon}</span>
+                        <EntityIcon icon={cat.icon} size={15} className="lf-accent-text" />
                         <span className="truncate text-[13px] font-semibold text-[#1D1D1F] dark:text-white">
                           {cat.expenseAccountName}
                         </span>

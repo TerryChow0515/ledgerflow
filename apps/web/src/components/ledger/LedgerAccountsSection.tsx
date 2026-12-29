@@ -12,9 +12,11 @@ import {
   Plus,
   Scale,
   Sparkles,
+  Star,
   TrendingUp,
   X,
 } from 'lucide-react';
+import { EntityIcon } from '../EntityIcon';
 import {
   centsToDecimalString,
   formatForeignAmount,
@@ -367,15 +369,15 @@ export function LedgerAccountsSection({
                     </div>
                   )}
                   <div
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] text-[17px] ${
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] ${
                       isCard
-                        ? 'bg-[#FF3B30]/10 dark:bg-[#FF453A]/18'
+                        ? 'bg-[#FF3B30]/10 text-[#D70015] dark:bg-[#FF453A]/18 dark:text-[#FF453A]'
                         : isNonLiquid
-                          ? 'bg-[#5856D6]/12 dark:bg-[#5E5CE6]/22'
-                          : 'bg-[#F2F2F7] dark:bg-[#2C2C2E]'
+                          ? 'bg-[#5856D6]/12 text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]'
+                          : 'lf-icon-squircle'
                     }`}
                   >
-                    {acc.icon || (isCard ? '💳' : '🏦')}
+                    <EntityIcon icon={acc.icon || (isCard ? 'card' : 'bank')} size={17} />
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
@@ -436,7 +438,12 @@ export function LedgerAccountsSection({
                             }`}
                           >
                             今日新簽免息 {cardGrace.graceDays} 日（{cardGrace.paymentDueDateKey.slice(5)} 還款）
-                            {isTopGraceCard && cardGrace.isOptimalWindow ? ' ★最抵' : ''}
+                            {isTopGraceCard && cardGrace.isOptimalWindow && (
+                              <span className="ml-1 inline-flex items-center gap-0.5">
+                                <Star className="h-2.5 w-2.5" />
+                                最抵
+                              </span>
+                            )}
                           </span>
                         )}
                       </div>
@@ -767,8 +774,9 @@ export function LedgerAccountsSection({
               {archivedAccounts.map((acc) => (
                 <div key={acc.id} className="flex items-center justify-between gap-2 py-2">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-medium text-[#6E6E73] dark:text-[#98989D]">
-                      {acc.icon || '🏦'} {acc.name}（已封存）
+                    <p className="flex items-center gap-1.5 truncate text-xs font-medium text-[#6E6E73] dark:text-[#98989D]">
+                      <EntityIcon icon={acc.icon || 'bank'} size={13} className="opacity-70" />
+                      <span className="truncate">{acc.name}（已封存）</span>
                     </p>
                     <p className="text-[11px] tabular-nums text-[#8E8E93]">
                       結餘：{displayHkd(acc.balanceCents, hideAmounts)}

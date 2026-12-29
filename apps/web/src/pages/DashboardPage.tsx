@@ -316,7 +316,13 @@ export function DashboardPage({
   const aaPendingCents = summary.aaReceivablesSummary?.totalPendingCents ?? 0;
 
   const unpaidBillsCount = upcomingBills.filter((b) => !b.isPaidThisMonth).length;
-  const displayedAlerts = showAllAlerts ? alerts : alerts.slice(0, 1);
+  const activeDupEntryIds = new Set(
+    duplicateGroups.flatMap((g) => g.entries.map((e) => e.id)),
+  );
+  const visibleAlerts = alerts.filter(
+    (a) => a.type !== 'POSSIBLE_DUPLICATE' || !a.entryId || activeDupEntryIds.has(a.entryId),
+  );
+  const displayedAlerts = showAllAlerts ? visibleAlerts : visibleAlerts.slice(0, 1);
 
   const pacingStyle =
     pacing.status === 'healthy'
@@ -822,7 +828,7 @@ export function DashboardPage({
       )}
 
       {/* 2. 緊急／待辦提醒（僅喺有待確認或異常時先顯示） */}
-      {(pendingReviewCount > 0 || alerts.length > 0) && (
+      {(pendingReviewCount > 0 || visibleAlerts.length > 0) && (
         <section className="space-y-2">
           {pendingReviewCount > 0 && (
             <button
@@ -892,7 +898,7 @@ export function DashboardPage({
             );
           })}
 
-          {alerts.length > 1 && (
+          {visibleAlerts.length > 1 && (
             <button
               type="button"
               onClick={() => setShowAllAlerts((v) => !v)}
@@ -904,7 +910,7 @@ export function DashboardPage({
                 </>
               ) : (
                 <>
-                  查看其餘 {alerts.length - 1} 則提醒 <ChevronDown className="h-3.5 w-3.5" />
+                  查看其餘 {visibleAlerts.length - 1} 則提醒 <ChevronDown className="h-3.5 w-3.5" />
                 </>
               )}
             </button>
@@ -1598,6 +1604,7 @@ export function DashboardPage({
             }}
             onDismissed={() => {
               setDupDismissNonce((n) => n + 1);
+              onAaReceivablesChanged?.();
             }}
           />
         )}

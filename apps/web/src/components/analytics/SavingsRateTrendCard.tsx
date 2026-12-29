@@ -65,7 +65,7 @@ export function SavingsRateTrendCard({
         <div className="rounded-xl bg-[#F2F2F7]/85 px-2.5 py-2 dark:bg-[#2C2C2E]">
           <p className="text-[10px] text-[#8E8E93]">6 期平均儲蓄率</p>
           <p className="mt-0.5 text-[15px] font-bold tabular-nums text-[#1D1D1F] dark:text-white">
-            {report.avgSavingsRatePct !== null ? `${report.avgSavingsRatePct}%` : '—'}
+            {hideAmounts ? '••%' : report.avgSavingsRatePct !== null ? `${report.avgSavingsRatePct}%` : '—'}
           </p>
         </div>
         <div className="rounded-xl bg-[#F2F2F7]/85 px-2.5 py-2 dark:bg-[#2C2C2E]">
@@ -81,7 +81,9 @@ export function SavingsRateTrendCard({
           <p className="text-[10px] text-[#8E8E93]">最佳月份</p>
           <p className="mt-0.5 truncate text-[13px] font-bold tabular-nums text-[#1D1D1F] dark:text-white">
             {report.bestPoint && report.bestPoint.savingsRatePct !== null
-              ? `${report.bestPoint.shortLabel} (${report.bestPoint.savingsRatePct}%)`
+              ? hideAmounts
+                ? `${report.bestPoint.shortLabel} (••%)`
+                : `${report.bestPoint.shortLabel} (${report.bestPoint.savingsRatePct}%)`
               : '—'}
           </p>
         </div>
@@ -108,7 +110,7 @@ export function SavingsRateTrendCard({
                       : 'text-[#D70015] dark:text-[#FF453A]'
                 }`}
               >
-                {rate === null ? '—' : `${Math.round(rate)}%`}
+                {rate === null ? '—' : hideAmounts ? '••%' : `${Math.round(rate)}%`}
               </span>
               <div className="flex h-20 w-full items-end justify-center rounded-xl bg-[#F2F2F7]/70 p-1 dark:bg-[#2C2C2E]/70">
                 <div

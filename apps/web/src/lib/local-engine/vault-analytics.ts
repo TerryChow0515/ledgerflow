@@ -26,6 +26,7 @@ import {
   type TransactionKind,
   type TransactionStatus,
 } from '@ledgerflow/shared';
+import { findSamePaymentDuplicateGroups } from '../duplicate-entries';
 import { enrichRecurringRulesWithPaidStatus } from '../subscription-radar';
 import {
   buildEnvelopeDtos,
@@ -210,33 +211,38 @@ function computeAlertsLocal(vault: LedgerVaultData, now: Date): DashboardAlertDt
     }
   }
 
-  // 2. 近 7 天同商戶同金額 10 分鐘內疑似重複扣款
-  const sevenDaysAgoMs = now.getTime() - 7 * 86400_000;
-  const recentExpenses = vault.entries
-    .filter((e) => e.txKind === 'expense' && toEpochMs(e.occurredAt) >= sevenDaysAgoMs)
-    .sort((a, b) => toEpochMs(a.occurredAt) - toEpochMs(b.occurredAt));
-
-  for (let i = 1; i < recentExpenses.length; i++) {
-    const prev = recentExpenses[i - 1]!;
-    const curr = recentExpenses[i]!;
-    const diffMs = Math.abs(toEpochMs(curr.occurredAt) - toEpochMs(prev.occurredAt));
-    if (
-      diffMs <= 10 * 60 * 1000 &&
-      curr.amountCents === prev.amountCents &&
-      normalizeMerchantName(curr.merchantName) === normalizeMerchantName(prev.merchantName)
-    ) {
-      const txDateKey = getHkDateKey(curr.occurredAt);
-      alerts.push({
-        id: `dup_${curr.id}`,
-        type: 'POSSIBLE_DUPLICATE',
-        severity: 'warning',
-        title: `疑似重複扣款：${curr.merchantName}`,
-        message: `10 分鐘內出現兩筆相同金額 ${formatHkd(curr.amountCents)}（${txDateKey}）`,
-        entryId: curr.id,
-        merchantName: curr.merchantName,
-        amountCents: curr.amountCents,
-        occurredAt: curr.occurredAt,
-      });
+  // 2. 近 7 天同商戶同金額 10 分鐘內疑似重複扣款（複用 duplicate-entries：自動排除退錢再俾與用戶已略過群組）
+  const activeRecentDupGroups = findSamePaymentDuplicateGroups(vault.entries, {
+    lookbackDays: 7,
+    now,
+  });
+  for (const group of activeRecentDupGroups) {
+    const asc = [...group.entries].sort(
+      (a, b) => toEpochMs(a.occurredAt) - toEpochMs(b.occurredAt),
+    );
+    for (let i = 1; i < asc.length; i++) {
+      const prev = asc[i - 1]!;
+      const curr = asc[i]!;
+      const diffMs = Math.abs(toEpochMs(curr.occurredAt) - toEpochMs(prev.occurredAt));
+      if (
+        diffMs <= 10 * 60 * 1000 &&
+        curr.amountCents === prev.amountCents &&
+        normalizeMerchantName(curr.merchantName) === normalizeMerchantName(prev.merchantName)
+      ) {
+        const txDateKey = getHkDateKey(curr.occurredAt);
+        alerts.push({
+          id: `dup_${curr.id}`,
+          type: 'POSSIBLE_DUPLICATE',
+          severity: 'warning',
+          title: `疑似重複扣款：${curr.merchantName}`,
+          message: `10 分鐘內出現兩筆相同金額 ${formatHkd(curr.amountCents)}（${txDateKey}）`,
+          entryId: curr.id,
+          merchantName: curr.merchantName,
+          amountCents: curr.amountCents,
+          occurredAt: curr.occurredAt,
+        });
+        break;
+      }
     }
   }
 

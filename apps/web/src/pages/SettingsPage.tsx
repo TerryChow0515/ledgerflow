@@ -341,7 +341,7 @@ export function SettingsPage({
   ];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-24">
       {toast && (
         <div className="rounded-2xl bg-[#34C759] px-4 py-2.5 text-xs font-bold text-white shadow-sm animate-fade-in dark:bg-[#30D158]">
           {toast}

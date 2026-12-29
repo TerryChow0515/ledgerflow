@@ -9,7 +9,15 @@ import {
   type UpcomingBillGuardReport,
 } from '../../lib/cashflow-guard';
 import { loadVault } from '../../lib/local-engine/vault-store';
-import { displayHkd } from '../../lib/privacy';
+import { displayHkd, maskAmountsInText } from '../../lib/privacy';
+
+function maskHealthDetail(detail: string, hideAmounts: boolean): string {
+  if (!hideAmounts) return detail;
+  const masked = detail
+    .replace(/進度指數\s*\d+(?:\.\d+)?x/g, '進度指數 ••x')
+    .replace(/可覆蓋約\s*\d+(?:\.\d+)?\s*個月開支/g, '可覆蓋約 •• 個月開支');
+  return maskAmountsInText(masked, true);
+}
 
 interface CashflowForecastViewProps {
   hideAmounts: boolean;
@@ -200,7 +208,9 @@ export function CashflowForecastView({
                   {item.score}/{item.maxScore}
                 </span>
               </div>
-              <p className="mt-0.5 truncate text-[10px] text-[#8E8E93]">{item.detail}</p>
+              <p className="mt-0.5 truncate text-[10px] text-[#8E8E93]">
+                {maskHealthDetail(item.detail, hideAmounts)}
+              </p>
             </div>
           ))}
         </div>

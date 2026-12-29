@@ -353,7 +353,7 @@ export function AnnualSummaryView({
                     : 'text-[#FF3B30] dark:text-[#FF453A]'
             }`}
           >
-            {data.savingsRatePercent !== null ? `${data.savingsRatePercent}%` : '--'}
+            {hideAmounts ? '••%' : data.savingsRatePercent !== null ? `${data.savingsRatePercent}%` : '--'}
           </p>
           <p className="mt-1 text-[11px] text-[#8E8E93]">淨儲蓄 ÷ 總收入</p>
         </div>
@@ -392,7 +392,7 @@ export function AnnualSummaryView({
                 </span>
                 {inspectedCycle.savingsRatePercent !== null && (
                   <span className="font-semibold text-[#6E6E73] dark:text-[#98989D]">
-                    儲蓄率 {inspectedCycle.savingsRatePercent}%
+                    儲蓄率 {hideAmounts ? '••%' : `${inspectedCycle.savingsRatePercent}%`}
                   </span>
                 )}
               </div>

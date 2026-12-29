@@ -1848,7 +1848,8 @@ export function App() {
               setCsvImportOpen(false);
               setSharedCsvFile(null);
             }}
-            onSuccess={() => void refreshCore('transactions')}
+            onSuccess={() => void refreshCore('all')}
+            onAccountCreated={() => void refreshCore('accounts')}
             assetAccounts={ledger?.assetAccounts ?? []}
             liabilityAccounts={ledger?.liabilityAccounts ?? []}
             expenseAccounts={ledger?.expenseAccounts ?? []}
@@ -1864,7 +1865,8 @@ export function App() {
               setPdfImportOpen(false);
               setSharedPdfFiles(null);
             }}
-            onSuccess={() => void refreshCore('transactions')}
+            onSuccess={() => void refreshCore('all')}
+            onAccountCreated={() => void refreshCore('accounts')}
             assetAccounts={ledger?.assetAccounts ?? []}
             liabilityAccounts={ledger?.liabilityAccounts ?? []}
             expenseAccounts={ledger?.expenseAccounts ?? []}

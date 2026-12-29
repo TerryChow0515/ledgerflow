@@ -45,7 +45,7 @@ export function CycleComparisonCard({
                 : 'bg-[#FF9500]/14 text-[#C93400] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]'
             }`}
           >
-            預算達標 {underBudgetCount}/{budgetedSlices.length}（{adherencePct}%）
+            預算達標 {underBudgetCount}/{budgetedSlices.length}（{hideAmounts ? '••%' : `${adherencePct}%`}）
           </span>
         )}
       </div>

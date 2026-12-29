@@ -35,6 +35,7 @@ interface CsvImportModalProps {
   open: boolean;
   onClose: () => void;
   onSuccess: () => void;
+  onAccountCreated?: () => void;
   assetAccounts: AccountDto[];
   liabilityAccounts: AccountDto[];
   expenseAccounts: AccountDto[];
@@ -52,6 +53,7 @@ export function CsvImportModal({
   open,
   onClose,
   onSuccess,
+  onAccountCreated,
   assetAccounts,
   liabilityAccounts,
   expenseAccounts,
@@ -265,6 +267,7 @@ export function CsvImportModal({
         institutionKey: spec.institutionKey ?? null,
       });
       setCreatedAccounts((prev) => [...prev, account]);
+      onAccountCreated?.();
       if (scope === 'file') {
         setMissingFileHint(null);
         setAccountId(account.id);

@@ -99,7 +99,7 @@ export function SpendingAnomalyCard({
                   </span>
                   <div className="min-w-0">
                     <p className="truncate text-[13px] font-semibold text-[#1D1D1F] dark:text-white">
-                      「{sp.expenseAccountName}」開支較前 {sp.comparedCycles} 期均線飆升 +{sp.increasePct}%
+                      「{sp.expenseAccountName}」開支較前 {sp.comparedCycles} 期均線飆升 +{hideAmounts ? '••' : sp.increasePct}%
                     </p>
                     <p className="truncate text-[11px] tabular-nums text-[#8E8E93]">
                       本期 {displayHkd(sp.currentCents, hideAmounts)} vs 過往均值{' '}
@@ -128,7 +128,7 @@ export function SpendingAnomalyCard({
                       大額單筆消費：{out.merchantName}
                     </p>
                     <p className="truncate text-[11px] tabular-nums text-[#8E8E93]">
-                      達本期中位數（{displayHkd(out.medianCents, hideAmounts)}）之 {out.multiple} 倍
+                      達本期中位數（{displayHkd(out.medianCents, hideAmounts)}）之 {hideAmounts ? '••' : out.multiple} 倍
                     </p>
                   </div>
                 </div>

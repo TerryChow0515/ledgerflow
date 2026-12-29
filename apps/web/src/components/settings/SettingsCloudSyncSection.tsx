@@ -970,7 +970,7 @@ export function SettingsCloudSyncSection({
                         type="text"
                         value={aiModel}
                         onChange={(e) => setAiModel(e.target.value)}
-                        placeholder="例如 google/gemini-2.5-flash-lite"
+                        placeholder="例如 google/gemini-3.5-flash-lite"
                         className="w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7]/60 px-3 py-1.5 font-mono text-[12px] text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white"
                       />
                     )}

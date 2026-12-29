@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Bell,
+  Camera,
   Compass,
   Download,
   FileJson,
@@ -11,6 +12,7 @@ import {
   Mail,
   Sparkles,
   Trash2,
+  X,
   Zap,
 } from 'lucide-react';
 import {
@@ -30,6 +32,9 @@ import {
   setDailyReminderEnabled,
 } from '../../lib/notifications';
 import { isCountUpEnabled, setCountUpEnabled as setGlobalCountUpEnabled } from '../../lib/useAnimatedCents';
+import { triggerHaptic } from '../../lib/native';
+import { ModalSheet } from '../ModalSheet';
+import { ScreenshotAccountSetupPanel } from '../ScreenshotAccountSetupPanel';
 import { SinkingFundsSection } from '../SinkingFundsSection';
 
 interface SettingsGeneralTabProps {
@@ -88,6 +93,7 @@ export function SettingsGeneralTab({
   const [exporting, setExporting] = useState<'csv' | 'json' | null>(null);
   const [cleaningOrphans, setCleaningOrphans] = useState(false);
   const [cleanupSummary, setCleanupSummary] = useState<string | null>(null);
+  const [screenshotSetupOpen, setScreenshotSetupOpen] = useState(false);
 
   const [tplIcon, setTplIcon] = useState('⚡');
   const [tplTitle, setTplTitle] = useState('');
@@ -579,6 +585,15 @@ export function SettingsGeneralTab({
             從完整 JSON 備份一鍵還原
           </button>
 
+          <button
+            type="button"
+            onClick={() => setScreenshotSetupOpen(true)}
+            className="lf-accent-soft flex w-full items-center justify-center gap-1.5 rounded-[12px] py-2.5 text-[12px] font-semibold transition active:opacity-70"
+          >
+            <Camera className="h-3.5 w-3.5" />
+            截圖一鍵開戶／對齊餘額（支援貼上文字）
+          </button>
+
           {onOpenPdfImport && (
             <button
               type="button"
@@ -808,6 +823,41 @@ export function SettingsGeneralTab({
         </div>
       </section>
       )}
+      <ModalSheet
+        open={screenshotSetupOpen}
+        onClose={() => setScreenshotSetupOpen(false)}
+        ariaLabel="截圖一鍵開戶／對齊餘額"
+        panelClassName="max-h-[90dvh] overflow-y-auto p-5 pt-2.5 sm:pt-5 safe-bottom"
+      >
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Camera className="h-4.5 w-4.5 lf-accent-text" />
+            <h3 className="text-[16px] font-bold text-[#1D1D1F] dark:text-white">
+              截圖一鍵開戶／對齊餘額
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={() => setScreenshotSetupOpen(false)}
+            aria-label="關閉"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#767680]/14 text-[#1D1D1F] dark:bg-[#767680]/28 dark:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <ScreenshotAccountSetupPanel
+          accounts={settings.paymentAccounts}
+          onApplied={(res) => {
+            setScreenshotSetupOpen(false);
+            triggerHaptic('success');
+            const msgParts: string[] = [];
+            if (res.createdCount > 0) msgParts.push(`開立 ${res.createdCount} 個`);
+            if (res.updatedCount > 0) msgParts.push(`更新 ${res.updatedCount} 個`);
+            onUpdated('all');
+            showToast(`截圖開戶完成：${msgParts.join('、') || '已更新'}帳戶（已鎖定現時基準）`);
+          }}
+        />
+      </ModalSheet>
     </div>
   );
 }

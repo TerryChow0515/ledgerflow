@@ -169,9 +169,9 @@ describe('v9.15 Google Drive 流動端 OAuth 修復與 AI 模型下拉選單', (
     it('BYOK_PROVIDER_MODELS 提供 OpenRouter / Gemini / Custom 精選模型清單', () => {
       expect(BYOK_PROVIDER_MODELS.openrouter.length).toBeGreaterThanOrEqual(6);
       const orIds = BYOK_PROVIDER_MODELS.openrouter.map((m) => m.id);
-      expect(orIds).toContain('google/gemini-2.5-flash-lite');
-      expect(orIds).toContain('google/gemini-2.5-flash');
-      expect(orIds).toContain('google/gemini-2.0-flash-exp:free');
+      expect(orIds).toContain('google/gemini-3.5-flash-lite');
+      expect(orIds).toContain('google/gemini-3.8-flash');
+      expect(orIds).toContain('google/gemini-3.6-flash');
       expect(orIds).toContain('openrouter/auto');
 
       expect(BYOK_PROVIDER_MODELS.gemini.length).toBeGreaterThanOrEqual(4);
@@ -189,13 +189,13 @@ describe('v9.15 Google Drive 流動端 OAuth 修復與 AI 模型下拉選單', (
           JSON.stringify({
             data: [
               {
-                id: 'google/gemini-2.5-flash-preview:free',
-                name: 'Gemini 2.5 Preview',
+                id: 'google/gemini-3.5-flash-preview:free',
+                name: 'Gemini 3.5 Preview',
                 pricing: { prompt: '0', completion: '0' },
               },
               {
-                id: 'google/gemini-2.5-flash-lite',
-                name: 'Gemini 2.5 Flash Lite',
+                id: 'google/gemini-3.5-flash-lite',
+                name: 'Gemini 3.5 Flash-Lite',
                 pricing: { prompt: '0.0000001', completion: '0.0000004' },
               },
             ],
@@ -209,8 +209,8 @@ describe('v9.15 Google Drive 流動端 OAuth 修復與 AI 模型下拉選單', (
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(String(fetchMock.mock.calls[0]?.[0])).toContain('https://openrouter.ai/api/v1/models');
       const ids = list.map((m) => m.id);
-      expect(ids).toContain('google/gemini-2.5-flash-preview:free');
-      expect(ids.filter((id) => id === 'google/gemini-2.5-flash-lite')).toHaveLength(1);
+      expect(ids).toContain('google/gemini-3.5-flash-preview:free');
+      expect(ids.filter((id) => id === 'google/gemini-3.5-flash-lite')).toHaveLength(1);
     });
 
     it('fetchAvailableByokModels("gemini") 過濾 generateContent 模型並去除 models/ 前綴', async () => {

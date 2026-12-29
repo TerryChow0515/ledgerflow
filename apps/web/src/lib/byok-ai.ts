@@ -143,24 +143,18 @@ export interface ByokModelOption {
 export const BYOK_PROVIDER_MODELS: Record<ByokAiProvider, ByokModelOption[]> = {
   openrouter: [
     {
-      id: 'google/gemini-2.5-flash-lite',
-      label: 'Gemini 2.5 Flash Lite（推薦・極速省錢・支援讀圖）',
+      id: 'google/gemini-3.5-flash-lite',
+      label: 'Gemini 3.5 Flash-Lite（推薦・極速省錢・支援讀圖）',
       vision: true,
     },
     {
-      id: 'google/gemini-2.5-flash',
-      label: 'Gemini 2.5 Flash（均衡準確・支援讀圖）',
+      id: 'google/gemini-3.8-flash',
+      label: 'Gemini 3.8 Flash（均衡全能・支援讀圖）',
       vision: true,
     },
     {
-      id: 'google/gemini-2.0-flash-exp:free',
-      label: 'Gemini 2.0 Flash Exp（免費・支援讀圖）',
-      free: true,
-      vision: true,
-    },
-    {
-      id: 'google/gemini-2.5-pro',
-      label: 'Gemini 2.5 Pro（高準確分析・支援讀圖）',
+      id: 'google/gemini-3.6-flash',
+      label: 'Gemini 3.6 Flash（穩定快模型・支援讀圖）',
       vision: true,
     },
     {
@@ -376,9 +370,9 @@ export const BYOK_PROVIDER_PRESETS: Record<
   },
   openrouter: {
     label: 'OpenRouter（香港免 VPN · 多款免費模型）',
-    defaultModel: 'google/gemini-2.0-flash-exp:free',
+    defaultModel: 'google/gemini-3.5-flash-lite',
     defaultBaseUrl: 'https://openrouter.ai/api/v1/chat/completions',
-    hint: '香港直連無地區限制（推薦快模型 google/gemini-2.5-flash-lite 或免費視覺模型作 AI 助手與收據讀單）',
+    hint: '香港直連無地區限制（推薦快模型 google/gemini-3.5-flash-lite 或免費視覺模型作 AI 助手與收據讀單）',
   },
   custom: {
     label: '自訂 OpenAI 相容端點',

@@ -438,6 +438,38 @@ export interface ReceiptOcrBatchItemDto {
   note?: string | null;
 }
 
+export type OcrTemplateRuleSource =
+  | 'builtin'
+  | 'community'
+  | 'ai_distilled'
+  | 'user_corrected';
+
+export interface OcrTemplateRuleDto {
+  id: string;
+  name: string;
+  brandKeywords: string[];
+  totalLabels: string[];
+  ignoreLabels: string[];
+  headerSkipKeywords?: string[];
+  canonicalMerchant?: string | null;
+  categoryHint?: string | null;
+  accountHint?: string | null;
+  decimalMode?: '1-2' | '2' | 'any';
+  isMultiRowList?: boolean;
+  source: OcrTemplateRuleSource;
+  hitCount: number;
+  confirmCount: number;
+  updatedAt: string;
+}
+
+export interface CommunityOcrRulePackDto {
+  schemaVersion: 1;
+  packVersion: string;
+  updatedAt: string;
+  maintainer: string;
+  rules: OcrTemplateRuleDto[];
+}
+
 export interface ReceiptOcrDraftDto {
   receiptKey: string;
   receiptType: 'restaurant' | 'supermarket' | 'travel' | 'general';
@@ -453,6 +485,15 @@ export interface ReceiptOcrDraftDto {
   batchItems?: ReceiptOcrBatchItemDto[];
   accountHint?: string | null;
   ocrEngine?: 'byok_ai' | 'local_ocr';
+  ocrTier?: 'local_template' | 'local_generic' | 'ai_redacted_text' | 'ai_vision';
+  ocrScore?: number;
+  matchedTemplateRuleId?: string | null;
+  matchedTemplateRuleName?: string | null;
+  suggestedTemplateRule?: Omit<
+    OcrTemplateRuleDto,
+    'id' | 'source' | 'hitCount' | 'confirmCount' | 'updatedAt'
+  > | null;
+  redactedOcrText?: string | null;
   note: string | null;
   confidence: 'high' | 'medium' | 'low';
   warnings: string[];

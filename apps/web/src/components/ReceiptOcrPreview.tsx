@@ -35,6 +35,8 @@ interface ReceiptOcrPreviewProps {
   ) => void;
   onUpgradeExistingFps?: (targetEntryId: string, draft: ReceiptOcrDraftDto) => void;
   onOpenAiKeySetup?: () => void;
+  onRetryWithAiText?: () => void;
+  hasByokKey?: boolean;
   onDismiss: () => void;
 }
 
@@ -124,6 +126,8 @@ export function ReceiptOcrPreview({
   onConfirmBatchPost,
   onUpgradeExistingFps,
   onOpenAiKeySetup,
+  onRetryWithAiText,
+  hasByokKey = false,
   onDismiss,
 }: ReceiptOcrPreviewProps) {
   const [hideAmounts] = usePrivacyMode();
@@ -317,11 +321,30 @@ export function ReceiptOcrPreview({
             {isLocalOcr ? <Zap className="h-3 w-3" /> : <Sparkles className="h-3 w-3" />}
             {isBatch
               ? `${isLocalOcr ? '本機讀到' : 'AI 讀到'} ${batchRows.length} 筆交易（未入帳）`
-              : isLocalOcr
-                ? '本機離線讀單（免 Key）'
-                : 'AI 讀單草稿（未入帳）'}
+              : draft.ocrTier === 'ai_redacted_text'
+                ? 'AI 去敏文字精準解析（不傳原圖）'
+                : draft.ocrTier === 'ai_vision'
+                  ? 'AI 視覺讀單（未入帳）'
+                  : isLocalOcr
+                    ? '本機離線讀單（免 Key）'
+                    : 'AI 讀單草稿（未入帳）'}
           </span>
-          {isLocalOcr && onOpenAiKeySetup && !hasPrivacyShieldBlock && (
+          {draft.ocrTier === 'local_template' && draft.matchedTemplateRuleName && (
+            <span className="rounded-full bg-[#34C759]/12 px-2 py-0.5 text-[10px] font-semibold text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]">
+              已學版式「{draft.matchedTemplateRuleName}」· 0 Token
+            </span>
+          )}
+          {isLocalOcr && hasByokKey && onRetryWithAiText && (
+            <button
+              type="button"
+              disabled={posting}
+              onClick={onRetryWithAiText}
+              className="rounded-full bg-[#5856D6]/14 px-2 py-0.5 text-[10px] font-semibold text-[#5856D6] disabled:opacity-50 dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]"
+            >
+              用 AI 去敏文字重讀（不傳原圖）
+            </button>
+          )}
+          {isLocalOcr && !hasByokKey && onOpenAiKeySetup && !hasPrivacyShieldBlock && (
             <button
               type="button"
               onClick={onOpenAiKeySetup}
@@ -648,6 +671,15 @@ export function ReceiptOcrPreview({
         <p className="truncate text-[11px] text-[#6E6E73] dark:text-[#98989D]">
           備註：{maskAmountsInText(draft.note, hideAmounts)}
         </p>
+      )}
+
+      {draft.suggestedTemplateRule && (
+        <div className="flex items-start gap-1.5 rounded-xl bg-[#5856D6]/10 px-2.5 py-1.5 text-[10.5px] font-medium text-[#5856D6] dark:bg-[#5E5CE6]/18 dark:text-[#A5A4FF]">
+          <Sparkles className="mt-0.5 h-3 w-3 shrink-0" />
+          <span>
+            已自動蒸餾並學習「{draft.suggestedTemplateRule.name}」版式規則，下次免 Token 秒速辨識（可於設定上傳分享俾社群）。
+          </span>
+        </div>
       )}
 
       {draft.warnings.length > 0 && (

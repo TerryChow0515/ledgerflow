@@ -437,7 +437,12 @@ export const api = {
   // --- BYOK AI + v8.0 純本機離線 OCR（無 Key 亦可直接讀單） ---
   parseReceiptOcr(
     receiptKey: string,
-    options?: { preferLocal?: boolean; onProgress?: (msg: string) => void },
+    options?: {
+      preferLocal?: boolean;
+      forceAiRedactedText?: boolean;
+      routingMode?: 'smart_cascade' | 'ai_text_first' | 'local_only';
+      onProgress?: (msg: string) => void;
+    },
   ): Promise<ReceiptOcrDraftDto> {
     return runLocal(() => parseReceiptWithByokAi(receiptKey, options));
   },

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { SettingsOcrLearningPanel } from './SettingsOcrLearningPanel';
 import {
   CheckCircle2,
   ChevronDown,
@@ -1024,6 +1025,9 @@ export function SettingsCloudSyncSection({
         </form>
         )}
       </section>
+
+      {/* 2.5 OCR 智慧分級與社群規則學習中心 */}
+      <SettingsOcrLearningPanel />
 
       {/* 3. Face ID / 安全密碼鎖 */}
       <section className="ios-card space-y-3 p-4">

@@ -15,11 +15,17 @@ import {
 import { lookupLearningSuggestion } from './learning-memory';
 import { getLocalReceipt, loadVault, SYSTEM_UNCAT_NAME } from './local-engine/vault-store';
 import {
+  listOcrTemplateRules,
+  matchOcrTemplateRule,
+  recordOcrTemplateHit,
+} from './ocr-template-learning';
+import {
   getNativePlatform,
   isNativeApp,
   recognizeImageTextWithNativeVision,
 } from './native';
 import { parseHkBankStatementLines } from './pdf-statement';
+import { redactPiiText } from './pii-redact';
 
 const HK_WALLET_ACCOUNT_HINTS: Array<{ re: RegExp; label: string }> = [
   ...HK_INSTITUTIONS.filter((r) => r.group === 'ewallet').map((r) => ({
@@ -472,6 +478,11 @@ export function parseHkReceiptOrScreenshotOcrText(
   const fallbackIso = now.toISOString();
   const merchantRules = options.merchantRules ?? [];
   const normalizedRawText = collapseCjkOcrSpaces(rawText);
+  const redactedOcrText = redactPiiText(normalizedRawText).text.slice(0, 3000);
+  const matchedRule = matchOcrTemplateRule(normalizedRawText, listOcrTemplateRules());
+  if (matchedRule) {
+    recordOcrTemplateHit(matchedRule.id);
+  }
   const lines = normalizedRawText
     .split(/\r?\n/)
     .map((l) => l.replace(/\s+/g, ' ').trim())
@@ -485,6 +496,7 @@ export function parseHkReceiptOrScreenshotOcrText(
     detectHkAppHomeScreenFingerprint(normalizedRawText)?.label ??
     HK_WALLET_ACCOUNT_HINTS.find((h) => h.re.test(joinedTop))?.label ??
     HK_WALLET_ACCOUNT_HINTS.find((h) => h.re.test(normalizedRawText))?.label ??
+    matchedRule?.accountHint ??
     null;
 
   // 1) 嘗試單行月結單／列表解析 + 多行手機銀行卡片式截圖解析，取辨識筆數較多者
@@ -540,6 +552,11 @@ export function parseHkReceiptOrScreenshotOcrText(
       batchItems: bestBatch,
       accountHint,
       ocrEngine: 'local_ocr',
+      ocrTier: matchedRule ? 'local_template' : 'local_generic',
+      ocrScore: matchedRule ? 92 : 82,
+      matchedTemplateRuleId: matchedRule?.id ?? null,
+      matchedTemplateRuleName: matchedRule?.name ?? null,
+      redactedOcrText,
       note: `本機離線辨識共 ${bestBatch.length} 筆交易（圖片未離開裝置）`,
       confidence: 'high',
       warnings: [],
@@ -659,11 +676,26 @@ export function parseHkReceiptOrScreenshotOcrText(
     return false;
   };
 
+  const matchesAnyLabel = (text: string, labels: string[] | undefined): boolean => {
+    if (!labels || labels.length === 0) return false;
+    const lower = text.toLowerCase();
+    return labels.some((lbl) => {
+      const k = lbl.trim().toLowerCase();
+      return k.length >= 2 && lower.includes(k);
+    });
+  };
+
   lines.forEach((line, idx) => {
     if (isCompactPromoAmountNearBanner(idx, line)) return;
+    const ruleHitTotalSelf = matchedRule ? matchesAnyLabel(line, matchedRule.totalLabels) : false;
+    const ruleHitIgnore = matchedRule ? matchesAnyLabel(line, matchedRule.ignoreLabels) : false;
+    if (ruleHitIgnore && !ruleHitTotalSelf && !TOTAL_KEYWORD_RE.test(line)) {
+      return;
+    }
     if (
       IGNORE_AMOUNT_LINE_RE.test(line) &&
       !TOTAL_KEYWORD_RE.test(line) &&
+      !ruleHitTotalSelf &&
       !(isBalanceScreen && WALLET_BALANCE_SCREEN_RE.test(line))
     ) {
       return;
@@ -674,11 +706,17 @@ export function parseHkReceiptOrScreenshotOcrText(
       isBalanceScreen && prevLines.some((pl) => WALLET_BALANCE_SCREEN_RE.test(pl));
     const cleanedForMoney = normalizeOcrMoneyLine(line);
     const prevLine = idx > 0 ? lines[idx - 1]! : '';
+    const prevIsRuleTotalLabel =
+      Boolean(prevLine) &&
+      !/\d/.test(prevLine) &&
+      Boolean(matchedRule && matchesAnyLabel(prevLine, matchedRule.totalLabels));
     const prevIsStandaloneTotalLabel =
       Boolean(prevLine) &&
-      TOTAL_KEYWORD_RE.test(prevLine) &&
-      !/\d/.test(prevLine);
-    const hasTotalKw = TOTAL_KEYWORD_RE.test(line) || prevIsStandaloneTotalLabel;
+      !/\d/.test(prevLine) &&
+      (TOTAL_KEYWORD_RE.test(prevLine) || prevIsRuleTotalLabel);
+    const ruleHasTotalKw = ruleHitTotalSelf || prevIsRuleTotalLabel;
+    const hasTotalKw = TOTAL_KEYWORD_RE.test(line) || prevIsStandaloneTotalLabel || ruleHasTotalKw;
+    const templateBonus = ruleHasTotalKw ? 40 : 0;
     const bottomBonus = idx >= Math.floor(lines.length * 0.5) ? 12 : 0;
 
     let m: RegExpExecArray | null;
@@ -690,7 +728,7 @@ export function parseHkReceiptOrScreenshotOcrText(
       const isUnitPrice = /\d+\s*[x×*]\s*$/i.test(beforeMatch);
       try {
         const cents = parseHkdStringToCents(rawTok.replace(/,/g, ''));
-        let score = 10 + bottomBonus;
+        let score = 10 + bottomBonus + templateBonus;
         if (hasTotalKw) score += 120;
         if (isUnitPrice) score -= 60;
         if (isRightAfterBalanceHeader && cents > 0) score += 140;
@@ -713,7 +751,7 @@ export function parseHkReceiptOrScreenshotOcrText(
       const isUnitPrice = /\d+\s*[x×*]\s*$/i.test(beforeMatch);
       try {
         const cents = parseHkdStringToCents(rawTok.replace(/,/g, ''));
-        let score = 15 + 35 + bottomBonus;
+        let score = 15 + 35 + bottomBonus + templateBonus;
         if (hasTotalKw) score += 120;
         if (isUnitPrice) score -= 60;
         if (isBalanceScreen && PROMO_BANNER_NEAR_RE.test(line)) continue;
@@ -733,7 +771,7 @@ export function parseHkReceiptOrScreenshotOcrText(
         const rawTok = m[2]!;
         try {
           const cents = parseHkdStringToCents(rawTok.replace(/,/g, ''));
-          let score = 130 + bottomBonus;
+          let score = 130 + bottomBonus + templateBonus;
           if (m[1]) score += 35;
           if (lineItemCount >= 2 && lineItemSumCents > 0) {
             const diffRatio = Math.abs(cents - lineItemSumCents) / lineItemSumCents;
@@ -753,7 +791,7 @@ export function parseHkReceiptOrScreenshotOcrText(
           const rawTok = bareInt[2]!;
           try {
             const cents = parseHkdStringToCents(rawTok.replace(/,/g, ''));
-            let score = 130 + bottomBonus;
+            let score = 130 + bottomBonus + templateBonus;
             if (bareInt[1]) score += 35;
             if (lineItemCount >= 2 && lineItemSumCents > 0) {
               const diffRatio = Math.abs(cents - lineItemSumCents) / lineItemSumCents;
@@ -837,6 +875,7 @@ export function parseHkReceiptOrScreenshotOcrText(
     if (!trimmed || trimmed.length < 2) return false;
     if (RECEIPT_NOISE_HEADER_RE.test(trimmed)) return false;
     if (TOTAL_KEYWORD_RE.test(trimmed) || IGNORE_AMOUNT_LINE_RE.test(trimmed)) return false;
+    if (matchedRule && matchesAnyLabel(trimmed, matchedRule.headerSkipKeywords)) return false;
     const isHkAddressLine =
       /(?:[\u4e00-\u9fff]{1,5}[道路街]\s*\d+\s*號|(?:購物商場|商場|廣場|大廈|中心).*(?:樓|舖|鋪|室|號)|(?:UG|LG|G|B\d|\d+)\s*(?:\/F|樓)\s*[A-Z0-9]*\s*號?[舖鋪室])/i.test(
         trimmed,
@@ -887,9 +926,10 @@ export function parseHkReceiptOrScreenshotOcrText(
     }
   }
 
-  const merchantLowConfidence = !extractedMerchant;
+  const merchantLowConfidence = !extractedMerchant && !matchedRule?.canonicalMerchant;
   const finalMerchant = (
     extractedMerchant ||
+    matchedRule?.canonicalMerchant ||
     bestBatch[0]?.merchantName ||
     accountHint ||
     '收據消費'
@@ -901,6 +941,15 @@ export function parseHkReceiptOrScreenshotOcrText(
     merchantRules,
     options.learningMemory,
   );
+  if (catInfo.categoryName === SYSTEM_UNCAT_NAME && matchedRule?.categoryHint) {
+    const hintCat = options.categories.find((c) =>
+      c.name.includes(matchedRule.categoryHint!) || matchedRule.categoryHint!.includes(c.name),
+    );
+    if (hintCat) {
+      catInfo.categoryId = hintCat.id;
+      catInfo.categoryName = hintCat.name;
+    }
+  }
 
   if (bestAmountCents <= 0) {
     warnings.push('本機離線 OCR 未能清晰辨識總額，請手動輸入並確認金額。');
@@ -908,6 +957,25 @@ export function parseHkReceiptOrScreenshotOcrText(
   if (merchantLowConfidence) {
     warnings.push('未能清晰辨識商戶名稱，請套用至表單後手動確認商戶。');
   }
+
+  const lineSumMatches =
+    lineItemCount >= 2 &&
+    lineItemSumCents > 0 &&
+    Math.abs(bestAmountCents - lineItemSumCents) / lineItemSumCents <= 0.05;
+  let ocrScore = 40;
+  if (topCandidate?.hasTotalKw) ocrScore += 25;
+  if (matchedRule) {
+    ocrScore += 15;
+    if (lineSumMatches) ocrScore += 10;
+  } else if (lineSumMatches) {
+    ocrScore += 15;
+  }
+  if (!merchantLowConfidence) ocrScore += 10;
+  if (Boolean(detectedDateIso)) ocrScore += 10;
+  if (amountAutoRepaired || bestAmountCents <= 0) ocrScore -= 30;
+  if (warnings.length > 0) ocrScore -= 15;
+  if (!detectedDateIso) ocrScore = Math.min(ocrScore, 80);
+  ocrScore = Math.max(0, Math.min(100, ocrScore));
 
   const confidence: ReceiptOcrDraftDto['confidence'] =
     bestAmountCents <= 0 || merchantLowConfidence
@@ -930,7 +998,14 @@ export function parseHkReceiptOrScreenshotOcrText(
     suggestedSplits: [],
     accountHint,
     ocrEngine: 'local_ocr',
-    note: '本機離線 OCR 讀單（免 API Key · 圖片未離開裝置）',
+    ocrTier: matchedRule ? 'local_template' : 'local_generic',
+    ocrScore,
+    matchedTemplateRuleId: matchedRule?.id ?? null,
+    matchedTemplateRuleName: matchedRule?.name ?? null,
+    redactedOcrText,
+    note: matchedRule
+      ? `命中已學版式「${matchedRule.name}」（本機 0 Token 秒速辨識）`
+      : '本機離線 OCR 讀單（免 API Key · 圖片未離開裝置）',
     confidence,
     warnings,
   };

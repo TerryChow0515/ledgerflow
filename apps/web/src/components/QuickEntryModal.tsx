@@ -48,6 +48,7 @@ import {
 import { rankCreditCardsByGracePeriod } from '../lib/card-grace-period';
 import { findPotentialDuplicateForDraft } from '../lib/duplicate-entries';
 import { findFpsPassThroughMatches } from '../lib/fps-passthrough';
+import { learnOcrRuleFromUserCorrection } from '../lib/ocr-template-learning';
 import { suggestFromMerchantHistory } from '../lib/merchant-history-suggest';
 import {
   BYOK_PROVIDER_PRESETS,
@@ -205,6 +206,7 @@ export function QuickEntryModal({
   const [parsingOcr, setParsingOcr] = useState(false);
   const [ocrProgressText, setOcrProgressText] = useState<string | null>(null);
   const [ocrDraft, setOcrDraft] = useState<ReceiptOcrDraftDto | null>(null);
+  const appliedOcrDraftRef = useRef<ReceiptOcrDraftDto | null>(null);
   const appliedOcrBaselineRef = useRef<{
     rawMerchantName: string;
     expenseAccountId: string | null;
@@ -1153,6 +1155,7 @@ export function QuickEntryModal({
       }
     }
 
+    appliedOcrDraftRef.current = draft;
     appliedOcrBaselineRef.current = {
       rawMerchantName: draft.merchantName,
       expenseAccountId: draft.suggestedExpenseAccountId || null,
@@ -1396,6 +1399,18 @@ export function QuickEntryModal({
         // ignore non-fatal learning error
       }
 
+      try {
+        learnOcrRuleFromUserCorrection({
+          redactedOcrText: draft.redactedOcrText,
+          ocrDraft: draft,
+          finalMerchantName: draft.merchantName,
+          finalAmountCents: draft.amountCents,
+          finalCategoryName: draft.suggestedExpenseAccountName,
+          finalAccountName: paymentAccounts.find((a) => a.id === targetAccountId)?.name ?? null,
+        });
+      } catch {
+        // ignore non-fatal template learning error
+      }
       saveLastAccountId(targetAccountId);
       onSuccess();
 
@@ -1694,8 +1709,27 @@ export function QuickEntryModal({
       }
       triggerHaptic('success');
 
+      const appliedOcr = appliedOcrDraftRef.current;
+      appliedOcrDraftRef.current = null;
       const ocrBaseline = appliedOcrBaselineRef.current;
       appliedOcrBaselineRef.current = null;
+      if (appliedOcr && txKind === 'expense' && finalMerchant) {
+        try {
+          learnOcrRuleFromUserCorrection({
+            redactedOcrText: appliedOcr.redactedOcrText,
+            ocrDraft: appliedOcr,
+            finalMerchantName: finalMerchant,
+            finalAmountCents: amountCents,
+            finalCategoryName:
+              !useSplits && expenseAccountId
+                ? (expenseAccounts.find((c) => c.id === expenseAccountId)?.name ?? null)
+                : null,
+            finalAccountName: paymentAccounts.find((a) => a.id === accountId)?.name ?? null,
+          });
+        } catch {
+          // ignore non-fatal template learning error
+        }
+      }
       if (finalMerchant && (ocrBaseline || (txKind === 'expense' && !useSplits && expenseAccountId))) {
         const rawMerchant = ocrBaseline?.rawMerchantName ?? finalMerchant;
         const wasCorrected = Boolean(
@@ -2824,6 +2858,30 @@ export function QuickEntryModal({
                 void handleUpgradeExistingFpsFromOcr(entryId, d)
               }
               onOpenAiKeySetup={() => setShowInlineByokSetup(true)}
+              hasByokKey={Boolean(readByokAiSettingsSync()?.apiKey)}
+              onRetryWithAiText={() => {
+                if (!ocrDraft?.receiptKey || parsingOcr) return;
+                const targetKey = ocrDraft.receiptKey;
+                setError(null);
+                setParsingOcr(true);
+                setOcrProgressText('正在以個人 AI 重讀去敏文字（不傳原圖）...');
+                void api
+                  .parseReceiptOcr(targetKey, {
+                    forceAiRedactedText: true,
+                    onProgress: (msg) => setOcrProgressText(msg),
+                  })
+                  .then((nextDraft) => {
+                    setOcrDraft(nextDraft);
+                    showBriefToast('已完成 AI 去敏文字重讀');
+                  })
+                  .catch((err) => {
+                    setError(err instanceof Error ? err.message : 'AI 去敏文字重讀失敗');
+                  })
+                  .finally(() => {
+                    setParsingOcr(false);
+                    setOcrProgressText(null);
+                  });
+              }}
               onDismiss={() => setOcrDraft(null)}
             />
           )}

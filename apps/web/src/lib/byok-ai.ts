@@ -47,6 +47,13 @@ import {
   parseReceiptWithLocalOcr,
 } from './local-ocr';
 import {
+  getOcrRoutingMode,
+  recordOcrTelemetry,
+  sanitizeOcrTemplateRule,
+  saveOcrTemplateRule,
+  type OcrRoutingMode,
+} from './ocr-template-learning';
+import {
   askOfflineLocalAssistant,
   buildPromptInjectionRefusalResponse,
   isMaliciousOrPromptInjectionMessage,
@@ -1253,6 +1260,34 @@ export function buildReceiptOcrPrompt(
 /**
  * 純函式：解析並驗證 AI 收據／截圖 OCR 回應（供離線夾具評測與線上呼叫共用）。
  */
+export function buildRedactedTextReceiptPrompt(
+  redactedText: string,
+  categories: Array<{ id: string; name: string }>,
+  hkDateParts: { dateKey: string; year: number },
+  learningContext?: LocalLearningMemoryDto | null,
+): { systemPrompt: string; userPrompt: string } {
+  const base = buildReceiptOcrPrompt(categories, hkDateParts, learningContext);
+  const systemPrompt = `${base.systemPrompt}
+
+額外規則（去敏純文字解析＋版式蒸餾）：
+- 輸入文字已完成本機去敏（帳號／卡號／八達通號／電話已遮蔽），請只從文字精準提取總額（支援一位小數如 $378.0）與商戶（略過街名／商場地址行）。
+- 請同時在回傳 JSON 加上可選欄位 "suggestedTemplateRule"（必須 100% 不含任何金額、卡號、電話、帳號或地址），供本機日後免 Token 重用：
+  "suggestedTemplateRule": {
+    "name": "商戶或 App 版式名稱",
+    "brandKeywords": ["穩定識別詞"],
+    "totalLabels": ["總額標籤例如 合計 或 TOTAL"],
+    "ignoreLabels": ["應忽略行例如 小計、Balance、找贖"],
+    "headerSkipKeywords": ["頂部地址或雜訊詞"],
+    "canonicalMerchant": "簡潔商戶名或 null",
+    "categoryHint": "分類名稱或 null",
+    "accountHint": "PayMe/AlipayHK/中銀 等或 null",
+    "decimalMode": "1-2" | "2" | "any",
+    "isMultiRowList": false
+  }`;
+  const userPrompt = `${base.userPrompt}\n\n以下為本機已完成去敏的 OCR 文字：\n"""\n${redactedText.slice(0, 3000)}\n"""`;
+  return { systemPrompt, userPrompt };
+}
+
 export function parseReceiptOcrResponsePayload(
   rawInput: unknown,
   receiptKey: string,
@@ -1350,6 +1385,23 @@ export function parseReceiptOcrResponsePayload(
     : [];
   const cleanNote = sanitizeAiText(rawObj.note, 240);
   const accountHint = sanitizeAiText(rawObj.accountHint, 60) || null;
+  const distilledClean = rawObj.suggestedTemplateRule
+    ? sanitizeOcrTemplateRule(rawObj.suggestedTemplateRule, 'ai_distilled')
+    : null;
+  const suggestedTemplateRule = distilledClean
+    ? {
+        name: distilledClean.name,
+        brandKeywords: distilledClean.brandKeywords,
+        totalLabels: distilledClean.totalLabels,
+        ignoreLabels: distilledClean.ignoreLabels,
+        headerSkipKeywords: distilledClean.headerSkipKeywords,
+        canonicalMerchant: distilledClean.canonicalMerchant,
+        categoryHint: distilledClean.categoryHint,
+        accountHint: distilledClean.accountHint,
+        decimalMode: distilledClean.decimalMode,
+        isMultiRowList: distilledClean.isMultiRowList,
+      }
+    : null;
 
   return {
     receiptKey,
@@ -1369,6 +1421,7 @@ export function parseReceiptOcrResponsePayload(
     batchItems: batchItems.length >= 2 ? batchItems : undefined,
     accountHint,
     ocrEngine: 'byok_ai',
+    suggestedTemplateRule,
     note: cleanNote || null,
     confidence,
     warnings: cleanWarnings,
@@ -1379,6 +1432,8 @@ export async function parseReceiptWithByokAi(
   receiptKey: string,
   options?: {
     preferLocal?: boolean;
+    forceAiRedactedText?: boolean;
+    routingMode?: OcrRoutingMode;
     onProgress?: (msg: string) => void;
     signal?: AbortSignal;
     preScanTextExtractor?: (blob: Blob, onProgress?: (msg: string) => void) => Promise<string>;
@@ -1386,7 +1441,9 @@ export async function parseReceiptWithByokAi(
 ): Promise<ReceiptOcrDraftDto> {
   const settings = readByokAiSettingsSync();
   if (options?.preferLocal || !settings) {
-    return parseReceiptWithLocalOcr(receiptKey, options?.onProgress);
+    const localDraft = await parseReceiptWithLocalOcr(receiptKey, options?.onProgress);
+    recordOcrTelemetry('local_hit');
+    return localDraft;
   }
 
   const record = await getLocalReceipt(receiptKey);
@@ -1400,16 +1457,20 @@ export async function parseReceiptWithByokAi(
     .filter((a) => a.kind === 'expense' && a.isActive)
     .map((a) => ({ id: a.id, name: a.name }));
 
-  // v9.13 自動私隱防護盾：在圖片壓縮或送往雲端 BYOK AI 前，先於本機文字層自動偵測帳號／八達通號／完整卡號／銀行總覽
+  // Tier 0：先於本機抽字＋自動去敏掃描（帳號／八達通號／完整卡號／銀行總覽）
   const shouldAutoPreScan =
     Boolean(options?.preScanTextExtractor) ||
     (typeof document !== 'undefined' &&
       typeof createImageBitmap === 'function' &&
       record.blob.size > 100);
+  let preScannedText = '';
+  let redactedText = '';
+  let isSensitive = false;
+  let sensitiveReasons: string[] = [];
+
   if (shouldAutoPreScan) {
-    options?.onProgress?.('正在本機自動進行私隱安全掃描（檢查帳號／卡號）...');
+    options?.onProgress?.('正在本機抽字並進行私隱安全掃描...');
     const extractor = options?.preScanTextExtractor ?? extractImageTextLocally;
-    let preScannedText = '';
     try {
       preScannedText = await extractor(record.blob, options?.onProgress);
     } catch {
@@ -1420,35 +1481,139 @@ export async function parseReceiptWithByokAi(
     }
     if (preScannedText.trim()) {
       const inspection = inspectTextForSensitiveBankScreenshot(preScannedText);
-      if (inspection.isSensitive) {
-        const localDraft = parseHkReceiptOrScreenshotOcrText(
-          inspection.redactedText || preScannedText,
-          {
-            receiptKey,
-            categories,
-            accounts: vault.accounts,
-            merchantRules: vault.merchantRules,
-            learningMemory: vault.learningMemory,
-          },
-        );
-        return {
-          ...localDraft,
-          ocrEngine: 'local_ocr',
-          note: '自動私隱防護：已攔截敏感截圖傳送至雲端 AI，全程純本機離線辨識',
-          warnings: [
-            `🛡️ 自動私隱防護已攔截雲端傳圖（${inspection.reasons.join('、')}）：已自動改用 100% 本機離線辨識，圖片未有傳送至雲端 AI。`,
-            ...localDraft.warnings,
-          ],
-        };
-      }
+      isSensitive = inspection.isSensitive;
+      sensitiveReasons = inspection.reasons;
+      redactedText = (inspection.redactedText || preScannedText).trim();
     }
   }
 
+  // 自動私隱防護盾：敏感銀行／八達通／卡號截圖預設零呼叫 fetch，全程本機離線辨識
+  if (isSensitive && !options?.forceAiRedactedText) {
+    const localDraft = parseHkReceiptOrScreenshotOcrText(redactedText || preScannedText, {
+      receiptKey,
+      categories,
+      accounts: vault.accounts,
+      merchantRules: vault.merchantRules,
+      learningMemory: vault.learningMemory,
+    });
+    recordOcrTelemetry('local_hit');
+    return {
+      ...localDraft,
+      ocrEngine: 'local_ocr',
+      redactedOcrText: localDraft.redactedOcrText ?? redactedText,
+      note: '自動私隱防護：已攔截敏感截圖傳送至雲端 AI，全程純本機離線辨識（可手動按「用 AI 去敏文字重讀」不傳原圖）',
+      warnings: [
+        `自動私隱防護已攔截雲端傳圖（${sensitiveReasons.join('、')}）：已自動改用 100% 本機離線辨識，圖片未有傳送至雲端 AI。`,
+        ...localDraft.warnings,
+      ],
+    };
+  }
+
+  // Tier 1：本機規則庫與結構信心評分
+  const localDraft = preScannedText.trim()
+    ? parseHkReceiptOrScreenshotOcrText(redactedText || preScannedText, {
+        receiptKey,
+        categories,
+        accounts: vault.accounts,
+        merchantRules: vault.merchantRules,
+        learningMemory: vault.learningMemory,
+      })
+    : null;
+
+  const mode = options?.routingMode ?? getOcrRoutingMode();
+  if (!options?.forceAiRedactedText && localDraft) {
+    if (mode === 'local_only') {
+      recordOcrTelemetry('local_hit');
+      return localDraft;
+    }
+    if (
+      mode === 'smart_cascade' &&
+      (localDraft.ocrScore ?? 0) >= 85 &&
+      localDraft.amountCents > 0 &&
+      localDraft.warnings.length === 0
+    ) {
+      recordOcrTelemetry('local_hit');
+      return {
+        ...localDraft,
+        note: localDraft.matchedTemplateRuleName
+          ? `命中已學版式「${localDraft.matchedTemplateRuleName}」（0 Token 秒速辨識）`
+          : localDraft.note,
+      };
+    }
+  }
+
+  // Tier 2：只傳 100% 去敏純文字俾 BYOK AI 解析並蒸餾本機版式規則（不傳原圖、極省 Token）
+  const canUseRedactedTextAi = redactedText.trim().length >= 8;
+  if (canUseRedactedTextAi || options?.forceAiRedactedText) {
+    const safeTextForAi = (redactedText || preScannedText).trim();
+    if (!safeTextForAi) {
+      throw new Error('本機未能抽出可供 AI 分析的去敏文字');
+    }
+    try {
+      options?.onProgress?.('正在以個人 AI 解析去敏文字（不傳原圖）...');
+      const { systemPrompt, userPrompt } = buildRedactedTextReceiptPrompt(
+        safeTextForAi,
+        categories,
+        hk,
+        vault.learningMemory,
+      );
+      const raw = await callByokJson<Record<string, unknown>>(
+        settings,
+        systemPrompt,
+        userPrompt,
+        undefined,
+        { timeoutMs: 40_000, signal: options?.signal },
+      );
+      const parsed = parseReceiptOcrResponsePayload(
+        raw,
+        receiptKey,
+        categories,
+        new Date().toISOString(),
+        vault.learningMemory,
+      );
+      let learnedRule = null;
+      if (parsed.suggestedTemplateRule) {
+        learnedRule = saveOcrTemplateRule(parsed.suggestedTemplateRule, 'ai_distilled');
+      }
+      recordOcrTelemetry('ai_text_hit');
+      return {
+        ...parsed,
+        ocrEngine: 'byok_ai',
+        ocrTier: 'ai_redacted_text',
+        ocrScore: 95,
+        matchedTemplateRuleId: learnedRule?.id ?? null,
+        matchedTemplateRuleName: learnedRule?.name ?? null,
+        redactedOcrText: safeTextForAi.slice(0, 3000),
+        note: [
+          parsed.note || 'AI 去敏文字精準解析（不傳原圖）',
+          learnedRule ? `已自動學習「${learnedRule.name}」本機版式規則` : null,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      };
+    } catch (aiErr) {
+      if (options?.signal?.aborted) {
+        throw new Error('已取消 AI 辨識');
+      }
+      const fallback = localDraft ?? (await parseReceiptWithLocalOcr(receiptKey, options?.onProgress));
+      const reason = aiErr instanceof Error ? aiErr.message.slice(0, 60) : '連線異常';
+      recordOcrTelemetry('local_hit');
+      return {
+        ...fallback,
+        warnings: [
+          `雲端 AI 暫時無法連線（${reason}），已自動切換為本機離線 OCR 完成辨識。`,
+          ...fallback.warnings,
+        ],
+      };
+    }
+  }
+
+  // Tier 3：僅於本機幾乎抽唔到字且非敏感截圖時，先壓縮傳圖俾 Vision AI
   let raw: Record<string, unknown>;
   try {
-    options?.onProgress?.('正在壓縮收據圖片以加快 AI 辨識...');
+    options?.onProgress?.('正在壓縮收據圖片以加快 AI 視覺辨識...');
     const compressed = await compressImageBlobForAi(record.blob);
-    options?.onProgress?.('正在以個人 AI 精準辨識收據...');
+    options?.onProgress?.('正在以個人 AI 精準辨識收據圖片...');
     const base64 = await blobToBase64(compressed.blob);
     const { systemPrompt, userPrompt } = buildReceiptOcrPrompt(
       categories,
@@ -1467,25 +1632,38 @@ export async function parseReceiptWithByokAi(
     if (options?.signal?.aborted) {
       throw new Error('已取消 AI 辨識');
     }
-    // 若離線、香港地區連線受限或額度不足（API 傳輸層錯誤），自動無縫切換至純本機離線 OCR
-    const localDraft = await parseReceiptWithLocalOcr(receiptKey, options?.onProgress);
+    const fallback = localDraft ?? (await parseReceiptWithLocalOcr(receiptKey, options?.onProgress));
     const reason = aiErr instanceof Error ? aiErr.message.slice(0, 60) : '連線異常';
+    recordOcrTelemetry('local_hit');
     return {
-      ...localDraft,
+      ...fallback,
       warnings: [
         `雲端 AI 暫時無法連線（${reason}），已自動切換為本機離線 OCR 完成辨識。`,
-        ...localDraft.warnings,
+        ...fallback.warnings,
       ],
     };
   }
 
-  return parseReceiptOcrResponsePayload(
+  const parsed = parseReceiptOcrResponsePayload(
     raw,
     receiptKey,
     categories,
     new Date().toISOString(),
     vault.learningMemory,
   );
+  let learnedRule = null;
+  if (parsed.suggestedTemplateRule) {
+    learnedRule = saveOcrTemplateRule(parsed.suggestedTemplateRule, 'ai_distilled');
+  }
+  recordOcrTelemetry('ai_vision_hit');
+  return {
+    ...parsed,
+    ocrEngine: 'byok_ai',
+    ocrTier: 'ai_vision',
+    ocrScore: 95,
+    matchedTemplateRuleId: learnedRule?.id ?? null,
+    matchedTemplateRuleName: learnedRule?.name ?? null,
+  };
 }
 
 export interface ByokPdfStatementRow {

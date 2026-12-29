@@ -1,0 +1,377 @@
+import { useRef, useState } from 'react';
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Download,
+  ExternalLink,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import type { OcrTemplateRuleDto, OcrTemplateRuleSource } from '@ledgerflow/shared';
+import {
+  buildCommunityRuleSubmissionPreview,
+  buildGitHubCommunityRuleIssueUrl,
+  deleteOcrTemplateRule,
+  exportOcrRulePackJson,
+  fetchAndMergeCommunityOcrRules,
+  getOcrLearningStats,
+  getOcrRoutingMode,
+  importOcrRulePackJson,
+  listOcrTemplateRules,
+  listUserLearnedOcrRules,
+  setOcrRoutingMode,
+  type OcrRoutingMode,
+} from '../../lib/ocr-template-learning';
+
+const ROUTING_OPTIONS: Array<{ value: OcrRoutingMode; label: string; desc: string }> = [
+  { value: 'smart_cascade', label: '智慧分級（推薦）', desc: '高信心本機秒出 0 Token，低信心才交 AI 去敏文字兜底' },
+  { value: 'ai_text_first', label: 'AI 去敏文字優先', desc: '只要有 Key，每次均先本機去敏再交 AI 精準解析並學習' },
+  { value: 'local_only', label: '全離線優先', desc: '全程本機與已學規則庫辨識，可於預覽手動觸發 AI 重讀' },
+];
+
+const SOURCE_BADGE: Record<OcrTemplateRuleSource, { label: string; cls: string }> = {
+  user_corrected: {
+    label: '修正學習',
+    cls: 'bg-[#34C759]/14 text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]',
+  },
+  ai_distilled: {
+    label: 'AI 蒸餾',
+    cls: 'bg-[#5856D6]/14 text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]',
+  },
+  community: {
+    label: '社群',
+    cls: 'bg-[#007AFF]/14 text-[#007AFF] dark:bg-[#0A84FF]/22 dark:text-[#64D2FF]',
+  },
+  builtin: {
+    label: '內置',
+    cls: 'bg-[#767680]/14 text-[#6E6E73] dark:bg-[#767680]/28 dark:text-[#AEAEB2]',
+  },
+};
+
+export function SettingsOcrLearningPanel() {
+  const [routingMode, setRoutingModeState] = useState<OcrRoutingMode>(() => getOcrRoutingMode());
+  const [stats, setStats] = useState(() => getOcrLearningStats());
+  const [rules, setRules] = useState<OcrTemplateRuleDto[]>(() => listOcrTemplateRules());
+  const [expandedRules, setExpandedRules] = useState(false);
+  const [showSharePreview, setShowSharePreview] = useState(false);
+  const [upgrading, setUpgrading] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  function refreshState() {
+    setStats(getOcrLearningStats());
+    setRules(listOcrTemplateRules());
+  }
+
+  function handleSelectMode(next: OcrRoutingMode) {
+    setOcrRoutingMode(next);
+    setRoutingModeState(next);
+    setStatusMsg({ kind: 'ok', text: '已更新 OCR 路由策略' });
+  }
+
+  async function handleUpgradeCommunity() {
+    if (upgrading) return;
+    setUpgrading(true);
+    setStatusMsg(null);
+    try {
+      const res = await fetchAndMergeCommunityOcrRules();
+      refreshState();
+      setStatusMsg({
+        kind: 'ok',
+        text: `已更新至社群規則庫 ${res.packVersion}（新增 ${res.added} 條、更新 ${res.updated} 條）`,
+      });
+    } catch (err) {
+      setStatusMsg({
+        kind: 'err',
+        text: err instanceof Error ? `升級失敗：${err.message}` : '暫時無法連線社群規則庫',
+      });
+    } finally {
+      setUpgrading(false);
+    }
+  }
+
+  function handleExportJson() {
+    const json = exportOcrRulePackJson(rules.filter((r) => r.source !== 'builtin'));
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ledgerflow-ocr-rules-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setStatusMsg({ kind: 'ok', text: '已匯出匿名 OCR 規則包 (.json)' });
+  }
+
+  async function handleImportJsonFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const res = importOcrRulePackJson(text);
+      refreshState();
+      setStatusMsg({
+        kind: 'ok',
+        text: `已匯入規則包（新增 ${res.added} 條、更新 ${res.updated} 條、略過 ${res.skipped} 條）`,
+      });
+    } catch (err) {
+      setStatusMsg({
+        kind: 'err',
+        text: err instanceof Error ? err.message : '匯入規則包失敗',
+      });
+    }
+  }
+
+  async function handleCopySubmissionJson(json: string) {
+    try {
+      await navigator.clipboard.writeText(json);
+      setStatusMsg({ kind: 'ok', text: '已複製匿名規則 JSON' });
+    } catch {
+      setStatusMsg({ kind: 'err', text: '未能存取剪貼簿，請手動選取複製' });
+    }
+  }
+
+  function handleDeleteRule(id: string) {
+    deleteOcrTemplateRule(id);
+    refreshState();
+  }
+
+  const userLearned = listUserLearnedOcrRules();
+  const sharePreview = showSharePreview
+    ? buildCommunityRuleSubmissionPreview(userLearned.length > 0 ? userLearned : rules.filter((r) => r.source !== 'builtin'))
+    : null;
+  const activeModeDesc = ROUTING_OPTIONS.find((o) => o.value === routingMode)?.desc ?? '';
+
+  return (
+    <section className="ios-card space-y-3 p-4">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#5856D6]/14 text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]">
+            <Sparkles className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <h3 className="text-[14px] font-bold text-[#1D1D1F] dark:text-white">
+              OCR 智慧分級與社群規則學習中心
+            </h3>
+            <p className="text-[11px] text-[#8E8E93]">
+              本機去敏規則庫 · 零伺服器升級與分享{stats.communityPackVersion ? ` · ${stats.communityPackVersion}` : ''}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* 路由策略切換 */}
+      <div className="space-y-1.5">
+        <div className="grid grid-cols-3 gap-1 rounded-xl bg-[#F2F2F7] p-1 dark:bg-[#1C1C1E]">
+          {ROUTING_OPTIONS.map((opt) => {
+            const active = routingMode === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => handleSelectMode(opt.value)}
+                className={`rounded-lg px-2 py-1.5 text-[10.5px] font-semibold transition-colors ${
+                  active
+                    ? 'bg-white text-[#1D1D1F] shadow-xs dark:bg-[#3A3A3C] dark:text-white'
+                    : 'text-[#6E6E73] dark:text-[#98989D]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+        <p className="text-[10.5px] text-[#8E8E93]">{activeModeDesc}</p>
+      </div>
+
+      {/* 即時統計 */}
+      <div className="grid grid-cols-3 gap-2">
+        <div className="rounded-xl bg-[#F2F2F7] px-2.5 py-2 text-center dark:bg-[#1C1C1E]">
+          <p className="text-[15px] font-bold tabular-nums text-[#248A3D] dark:text-[#30D158]">
+            {stats.localHits}
+          </p>
+          <p className="text-[10px] text-[#8E8E93]">本機免 Token 命中</p>
+        </div>
+        <div className="rounded-xl bg-[#F2F2F7] px-2.5 py-2 text-center dark:bg-[#1C1C1E]">
+          <p className="text-[15px] font-bold tabular-nums text-[#5856D6] dark:text-[#A5A4FF]">
+            {stats.aiTextHits + stats.aiVisionHits}
+          </p>
+          <p className="text-[10px] text-[#8E8E93]">AI 去敏解析</p>
+        </div>
+        <div className="rounded-xl bg-[#F2F2F7] px-2.5 py-2 text-center dark:bg-[#1C1C1E]">
+          <p className="text-[15px] font-bold tabular-nums text-[#007AFF] dark:text-[#64D2FF]">
+            {rules.length}
+          </p>
+          <p className="text-[10px] text-[#8E8E93]">已學版式規則</p>
+        </div>
+      </div>
+
+      {/* 一鍵社群升級與共享 */}
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          disabled={upgrading}
+          onClick={() => void handleUpgradeCommunity()}
+          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#007AFF] px-3 py-2 text-[11.5px] font-semibold text-white transition-opacity active:opacity-85 disabled:opacity-50 dark:bg-[#0A84FF]"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${upgrading ? 'animate-spin' : ''}`} />
+          {upgrading ? '更新中...' : '檢查並升級社群規則庫'}
+        </button>
+        <button
+          type="button"
+          onClick={() => setShowSharePreview((v) => !v)}
+          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#5856D6]/14 px-3 py-2 text-[11.5px] font-semibold text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]"
+        >
+          <Upload className="h-3.5 w-3.5" />
+          上傳匿名規則俾社群
+        </button>
+      </div>
+
+      <div className="flex gap-2">
+        <input
+          ref={fileRef}
+          type="file"
+          accept="application/json,.json"
+          className="hidden"
+          onChange={(e) => void handleImportJsonFile(e)}
+        />
+        <button
+          type="button"
+          onClick={() => fileRef.current?.click()}
+          className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-[#767680]/12 py-1.5 text-[11px] font-semibold text-[#1D1D1F] dark:bg-[#767680]/28 dark:text-white"
+        >
+          <Upload className="h-3 w-3" />
+          匯入規則包 (.json)
+        </button>
+        <button
+          type="button"
+          onClick={handleExportJson}
+          className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-[#767680]/12 py-1.5 text-[11px] font-semibold text-[#1D1D1F] dark:bg-[#767680]/28 dark:text-white"
+        >
+          <Download className="h-3 w-3" />
+          匯出規則包 (.json)
+        </button>
+      </div>
+
+      {statusMsg && (
+        <div
+          className={`flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-[11px] font-medium ${
+            statusMsg.kind === 'ok'
+              ? 'bg-[#34C759]/12 text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]'
+              : 'bg-[#FF3B30]/12 text-[#D70015] dark:bg-[#FF453A]/18 dark:text-[#FF453A]'
+          }`}
+        >
+          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+          <span>{statusMsg.text}</span>
+        </div>
+      )}
+
+      {/* 上傳匿名規則預覽 */}
+      {sharePreview && (
+        <div className="space-y-2 rounded-xl border border-[#5856D6]/25 bg-[#F2F2F7]/80 p-3 dark:border-[#5E5CE6]/35 dark:bg-[#1C1C1E]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#34C759]/14 px-2 py-0.5 text-[10px] font-bold text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]">
+              <ShieldCheck className="h-3 w-3" />
+              {sharePreview.safe
+                ? `PII 防火牆驗證：0 個人資料（${sharePreview.rules.length} 條）`
+                : `攔截 ${sharePreview.violations.length} 項敏感提示`}
+            </span>
+          </div>
+          {sharePreview.rules.length === 0 ? (
+            <p className="text-[11px] text-[#8E8E93]">
+              暫未有你新增或由 AI 蒸餾的規則；當你掃描新商戶或修正收據後，規則會自動出現在這裡供上傳分享。
+            </p>
+          ) : (
+            <>
+              <pre className="max-h-36 overflow-auto rounded-lg bg-white p-2 font-mono text-[10px] text-[#1D1D1F] select-text dark:bg-[#2C2C2E] dark:text-[#EBEBF5]">
+                {sharePreview.json}
+              </pre>
+              <div className="flex gap-2">
+                <a
+                  href={buildGitHubCommunityRuleIssueUrl(sharePreview.rules)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-[#1D1D1F] py-2 text-[11px] font-semibold text-white dark:bg-white dark:text-[#1D1D1F]"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  前往 GitHub 提交規則
+                </a>
+                <button
+                  type="button"
+                  onClick={() => void handleCopySubmissionJson(sharePreview.json)}
+                  className="inline-flex items-center justify-center gap-1 rounded-lg bg-white px-3 py-2 text-[11px] font-semibold text-[#1D1D1F] dark:bg-[#2C2C2E] dark:text-white"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  複製匿名 JSON
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* 已學版式規則清單 */}
+      <button
+        type="button"
+        onClick={() => setExpandedRules((v) => !v)}
+        className="flex w-full items-center justify-between rounded-xl bg-[#F2F2F7] px-3 py-2 text-[11.5px] font-semibold text-[#1D1D1F] dark:bg-[#1C1C1E] dark:text-white"
+      >
+        <span>檢視已學版式規則清單（共 {rules.length} 條）</span>
+        {expandedRules ? (
+          <ChevronUp className="h-4 w-4 text-[#8E8E93]" />
+        ) : (
+          <ChevronDown className="h-4 w-4 text-[#8E8E93]" />
+        )}
+      </button>
+
+      {expandedRules && (
+        <div className="max-h-60 space-y-1.5 overflow-y-auto pr-0.5">
+          {rules.map((rule) => {
+            const badge = SOURCE_BADGE[rule.source];
+            return (
+              <div
+                key={rule.id}
+                className="flex items-start justify-between gap-2 rounded-xl bg-[#F2F2F7]/70 px-2.5 py-2 dark:bg-[#1C1C1E]"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="truncate text-[12px] font-semibold text-[#1D1D1F] dark:text-white">
+                      {rule.name}
+                    </span>
+                    <span className={`rounded px-1.5 py-0.5 text-[9.5px] font-bold ${badge.cls}`}>
+                      {badge.label}
+                    </span>
+                    {rule.hitCount > 0 && (
+                      <span className="text-[9.5px] tabular-nums text-[#8E8E93]">
+                        命中 {rule.hitCount} 次
+                      </span>
+                    )}
+                  </div>
+                  <p className="truncate text-[10px] text-[#8E8E93]">
+                    識別：{rule.brandKeywords.join('、')}
+                    {rule.totalLabels.length > 0 ? ` · 總額：${rule.totalLabels.join('/')}` : ''}
+                  </p>
+                </div>
+                {rule.source !== 'builtin' && (
+                  <button
+                    type="button"
+                    aria-label={`刪除規則 ${rule.name}`}
+                    onClick={() => handleDeleteRule(rule.id)}
+                    className="shrink-0 rounded-lg p-1 text-[#FF3B30] hover:bg-[#FF3B30]/10 dark:text-[#FF453A]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}

@@ -6,7 +6,7 @@ import {
   type LocalLearningMemoryDto,
 } from '@ledgerflow/shared';
 import { lookupLearningSuggestion } from './learning-memory';
-import { toEpochMs } from './local-engine/vault-store';
+import { getActiveLedgerId, toEpochMs } from './local-engine/vault-store';
 
 export interface SamePaymentDuplicateGroup {
   id: string;
@@ -22,6 +22,225 @@ const DEFAULT_SAME_ACCOUNT_WINDOW_MS = 12 * 60 * 60 * 1000;
 const DEFAULT_SAME_MERCHANT_WINDOW_MS = 72 * 60 * 60 * 1000; // T+3 銀行過帳時差視窗
 const DRAFT_SAME_MERCHANT_WINDOW_MS = 48 * 60 * 60 * 1000;
 const RECENT_CREATED_DUP_WINDOW_MS = 2 * 60 * 60 * 1000;
+const REFUND_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+const INFLOW_BEFORE_MS = 3 * 24 * 60 * 60 * 1000;
+const INFLOW_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
+
+const DISMISSED_DUP_GROUPS_PREFIX = 'ledgerflow-dismissed-dup-groups-v1:';
+const MAX_DISMISSED_DUP_KEYS = 300;
+const memoryDismissedByLedger = new Map<string, string[]>();
+const dismissListeners = new Set<() => void>();
+
+/**
+ * 通用銀行／轉帳佔位標籤（非特定商戶名）：
+ * 不得觸發跨日（T+3 / 48–72h）同商戶重複規則，以免連續兩日 HK$500 轉帳誤報重複。
+ */
+const GENERIC_NON_MERCHANT_LABELS = new Set<string>([
+  '轉賬交易',
+  '轉帳交易',
+  '轉賬',
+  '轉帳',
+  '銀行轉帳',
+  '銀行轉賬',
+  '轉數快',
+  '轉數快轉賬',
+  '轉數快轉帳',
+  'fps',
+  'fps 轉數快',
+  'fps 轉賬',
+  'fps 轉帳',
+  'fps transfer',
+  'fps payment',
+  'transfer',
+  'bank transfer',
+  'payment',
+  '現金',
+  '現金提款',
+  '自動櫃員機提款',
+  'atm',
+  'atm withdrawal',
+  '一般消費',
+  '日常消費',
+  '月結單消費',
+  '快速記帳',
+  '待分類',
+  '未命名',
+  '支票',
+  '自動轉賬',
+  '自動轉帳',
+  'autopay',
+  'direct debit',
+]);
+
+export function isGenericNonMerchantLabel(canonicalName: string): boolean {
+  const norm = normalizeMerchantName(canonicalName);
+  if (!norm) return true;
+  return GENERIC_NON_MERCHANT_LABELS.has(norm);
+}
+
+function resolveDismissLedgerId(ledgerId?: string): string {
+  return ledgerId && ledgerId.trim() ? ledgerId.trim() : getActiveLedgerId();
+}
+
+function readDismissedList(ledgerId?: string): string[] {
+  const id = resolveDismissLedgerId(ledgerId);
+  if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
+    try {
+      const raw = window.localStorage.getItem(`${DISMISSED_DUP_GROUPS_PREFIX}${id}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          const clean = parsed.filter((x): x is string => typeof x === 'string' && x.length > 0);
+          memoryDismissedByLedger.set(id, clean);
+          return clean;
+        }
+      }
+    } catch {
+      // ignore storage read error and fallback to memory
+    }
+  }
+  return memoryDismissedByLedger.get(id) ?? [];
+}
+
+function writeDismissedList(keys: string[], ledgerId?: string): void {
+  const id = resolveDismissLedgerId(ledgerId);
+  const capped = keys.slice(-MAX_DISMISSED_DUP_KEYS);
+  memoryDismissedByLedger.set(id, capped);
+  if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
+    try {
+      window.localStorage.setItem(`${DISMISSED_DUP_GROUPS_PREFIX}${id}`, JSON.stringify(capped));
+    } catch {
+      // ignore storage quota error
+    }
+  }
+}
+
+function notifyDismissedChanged(): void {
+  for (const cb of dismissListeners) {
+    try {
+      cb();
+    } catch {
+      // keep notifying other listeners
+    }
+  }
+}
+
+export function getDuplicateGroupFingerprint(entryIds: string[]): string {
+  return Array.from(new Set(entryIds.filter(Boolean))).sort().join('|');
+}
+
+export function getDismissedDuplicateGroupFingerprints(ledgerId?: string): Set<string> {
+  return new Set(readDismissedList(ledgerId));
+}
+
+export function isDuplicateGroupDismissed(entryIds: string[], ledgerId?: string): boolean {
+  const fp = getDuplicateGroupFingerprint(entryIds);
+  if (!fp) return false;
+  return getDismissedDuplicateGroupFingerprints(ledgerId).has(fp);
+}
+
+export function dismissDuplicateGroup(entryIds: string[], ledgerId?: string): string {
+  const fp = getDuplicateGroupFingerprint(entryIds);
+  if (!fp) return '';
+  const list = readDismissedList(ledgerId);
+  if (!list.includes(fp)) {
+    writeDismissedList([...list, fp], ledgerId);
+  }
+  notifyDismissedChanged();
+  return fp;
+}
+
+export function dismissDuplicateGroups(
+  groups: Array<Pick<SamePaymentDuplicateGroup, 'entries'>>,
+  ledgerId?: string,
+): number {
+  const list = readDismissedList(ledgerId);
+  const existing = new Set(list);
+  let added = 0;
+  for (const group of groups) {
+    const fp = getDuplicateGroupFingerprint(group.entries.map((e) => e.id));
+    if (!fp || existing.has(fp)) continue;
+    existing.add(fp);
+    list.push(fp);
+    added += 1;
+  }
+  if (added > 0) {
+    writeDismissedList(list, ledgerId);
+    notifyDismissedChanged();
+  }
+  return added;
+}
+
+export function clearDismissedDuplicateGroups(ledgerId?: string): void {
+  const id = resolveDismissLedgerId(ledgerId);
+  memoryDismissedByLedger.delete(id);
+  if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
+    try {
+      window.localStorage.removeItem(`${DISMISSED_DUP_GROUPS_PREFIX}${id}`);
+    } catch {
+      // ignore storage error
+    }
+  }
+  notifyDismissedChanged();
+}
+
+export function onDismissedDuplicateGroupsChanged(cb: () => void): () => void {
+  dismissListeners.add(cb);
+  return () => {
+    dismissListeners.delete(cb);
+  };
+}
+
+function countOffsettingInflowsForCluster(
+  entries: JournalEntryDto[],
+  cluster: JournalEntryDto[],
+  amountCents: number,
+  oldestMs: number,
+  newestMs: number,
+): number {
+  const clusterIds = new Set(cluster.map((c) => c.id));
+  const clusterAccountIds = new Set<string>();
+  for (const c of cluster) {
+    const accId = getPrimaryPaymentAccountId(c);
+    if (accId) clusterAccountIds.add(accId);
+  }
+
+  let count = 0;
+  for (const e of entries) {
+    if (clusterIds.has(e.id) || e.amountCents !== amountCents) continue;
+    const ms = toEpochMs(e.occurredAt);
+    if (e.txKind === 'refund') {
+      if (ms >= oldestMs - REFUND_WINDOW_MS && ms <= newestMs + REFUND_WINDOW_MS) {
+        count += 1;
+      }
+      continue;
+    }
+    if (e.txKind === 'income') {
+      if (ms >= oldestMs - INFLOW_BEFORE_MS && ms <= newestMs + INFLOW_AFTER_MS) {
+        const incAcc = getPrimaryPaymentAccountId(e) ?? '';
+        if (clusterAccountIds.size === 0 || clusterAccountIds.has(incAcc)) {
+          count += 1;
+        }
+      }
+      continue;
+    }
+    if (e.txKind === 'transfer') {
+      if (ms >= oldestMs - INFLOW_BEFORE_MS && ms <= newestMs + INFLOW_AFTER_MS) {
+        const isOffsettingInflow = e.lines.some(
+          (l) =>
+            clusterAccountIds.has(l.accountId) &&
+            Math.abs(l.deltaCents) === amountCents &&
+            ((l.accountKind === 'asset' && l.deltaCents > 0) ||
+              (l.accountKind === 'liability' && l.deltaCents < 0)),
+        );
+        if (isOffsettingInflow) {
+          count += 1;
+        }
+      }
+    }
+  }
+  return count;
+}
 
 const HK_MERCHANT_ALIAS_GROUPS: Array<{ canonical: string; pattern: RegExp }> = [
   { canonical: 'mcdonalds', pattern: /mcdonald|麥當勞/i },
@@ -148,6 +367,8 @@ export function findSamePaymentDuplicateGroups(
     lookbackDays?: number;
     now?: Date;
     learningMemory?: LocalLearningMemoryDto | null;
+    includeDismissed?: boolean;
+    ledgerId?: string;
   },
 ): SamePaymentDuplicateGroup[] {
   const sameAccWindowMs =
@@ -155,6 +376,9 @@ export function findSamePaymentDuplicateGroups(
   const sameMerchWindowMs =
     (options?.sameMerchantWindowHours ?? 72) * 60 * 60 * 1000 || DEFAULT_SAME_MERCHANT_WINDOW_MS;
   const learningMemory = options?.learningMemory ?? null;
+  const dismissedSet = options?.includeDismissed
+    ? null
+    : getDismissedDuplicateGroupFingerprints(options?.ledgerId);
   const lookbackStartMs =
     options?.lookbackDays !== undefined
       ? (options.now ?? new Date()).getTime() - options.lookbackDays * 24 * 60 * 60 * 1000
@@ -216,8 +440,12 @@ export function findSamePaymentDuplicateGroups(
                 getHkDateKey(cur.occurredAt).slice(5) === getHkDateKey(cand.occurredAt).slice(5)));
 
           const sameMerchantMatch =
-            Boolean(curCanon && candCanon && curCanon === candCanon) &&
-            diffMs <= sameMerchWindowMs;
+            Boolean(
+              curCanon &&
+                candCanon &&
+                curCanon === candCanon &&
+                !isGenericNonMerchantLabel(curCanon),
+            ) && diffMs <= sameMerchWindowMs;
 
           if (sameAccountMatch || sameMerchantMatch) {
             visited[j] = true;
@@ -231,6 +459,24 @@ export function findSamePaymentDuplicateGroups(
         cluster.sort((a, b) => toEpochMs(b.occurredAt) - toEpochMs(a.occurredAt));
         const newestMs = toEpochMs(cluster[0]!.occurredAt);
         const oldestMs = toEpochMs(cluster[cluster.length - 1]!.occurredAt);
+
+        // 若有同金額退款／退回入帳／同帳戶回流轉帳抵銷（退錢再俾），自動排除重複警報
+        const offsettingInflows = countOffsettingInflowsForCluster(
+          entries,
+          cluster,
+          amountCents,
+          oldestMs,
+          newestMs,
+        );
+        if (cluster.length - offsettingInflows <= 1) {
+          continue;
+        }
+
+        // 若用戶已將完全相同的這組記錄標記為「並非重複・全部保留」，不再重複提醒
+        const fingerprint = getDuplicateGroupFingerprint(cluster.map((c) => c.id));
+        if (dismissedSet && dismissedSet.has(fingerprint)) {
+          continue;
+        }
 
         let best = cluster[0]!;
         let bestScore = scoreEntryToKeep(best);
@@ -308,6 +554,7 @@ export function findPotentialDuplicateForDraft(
       getHkDateKey(e.occurredAt).slice(5) === draftMonthDay;
     const crossDaySameMerchant =
       Boolean(draftCanon) &&
+      !isGenericNonMerchantLabel(draftCanon) &&
       diffMs <= DRAFT_SAME_MERCHANT_WINDOW_MS &&
       canonicalizeMerchantForDedup(e.merchantName, draft.learningMemory) === draftCanon;
 

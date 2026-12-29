@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Check, CopyCheck, Paperclip, X } from 'lucide-react';
+import { Check, CheckCheck, CopyCheck, Paperclip, X } from 'lucide-react';
 import { formatHkDateTime, type JournalEntryDto } from '@ledgerflow/shared';
 import { api } from '../../lib/api';
 import { displayHkd, usePrivacyMode } from '../../lib/privacy';
 import { triggerHaptic } from '../../lib/native';
-import type { SamePaymentDuplicateGroup } from '../../lib/duplicate-entries';
+import {
+  dismissDuplicateGroup,
+  dismissDuplicateGroups,
+  type SamePaymentDuplicateGroup,
+} from '../../lib/duplicate-entries';
 import { ModalSheet } from '../ModalSheet';
 
 interface DuplicateMergeModalProps {
@@ -12,6 +16,7 @@ interface DuplicateMergeModalProps {
   groups: SamePaymentDuplicateGroup[];
   onClose: () => void;
   onMerged: (removedCount: number) => void;
+  onDismissed?: (dismissedGroupCount: number) => void;
 }
 
 function getPaymentAccountName(entry: JournalEntryDto): string {
@@ -30,6 +35,7 @@ export function DuplicateMergeModal({
   groups,
   onClose,
   onMerged,
+  onDismissed,
 }: DuplicateMergeModalProps) {
   const [hideAmounts] = usePrivacyMode();
   const [keepByGroupId, setKeepByGroupId] = useState<Record<string, string>>({});
@@ -117,6 +123,26 @@ export function DuplicateMergeModal({
     }
   }
 
+  function dismissSingleGroup(group: SamePaymentDuplicateGroup) {
+    if (mergingId) return;
+    setError(null);
+    dismissDuplicateGroup(group.entries.map((e) => e.id));
+    triggerHaptic('light');
+    onDismissed?.(1);
+    if (groups.length <= 1) {
+      onClose();
+    }
+  }
+
+  function dismissAllGroups() {
+    if (mergingId || groups.length === 0) return;
+    setError(null);
+    const count = dismissDuplicateGroups(groups);
+    triggerHaptic('light');
+    onDismissed?.(count || groups.length);
+    onClose();
+  }
+
   const totalRemovable = groups.reduce((s, g) => s + Math.max(0, g.entries.length - 1), 0);
 
   return (
@@ -134,7 +160,7 @@ export function DuplicateMergeModal({
               合併疑似同一筆付款
             </h2>
             <p className="mt-0.5 text-[12px] text-[#6E6E73] dark:text-[#AEAEB2]">
-              選擇每組要保留的 1 筆記錄（例如保留餐廳詳名），其餘重複項將安全移至「最近刪除」並自動保留收據。
+              選擇每組要保留的 1 筆記錄（例如保留餐廳詳名），其餘重複項將安全移至「最近刪除」；若屬退錢再俾或兩筆獨立付款，可點「並非重複・全部保留」。
             </p>
           </div>
           <button
@@ -237,23 +263,43 @@ export function DuplicateMergeModal({
                     ? '合併中...'
                     : `合併此組（只保留已選 1 筆，移走 ${extraCount} 筆）`}
                 </button>
+                <button
+                  type="button"
+                  disabled={mergingId !== null}
+                  onClick={() => dismissSingleGroup(group)}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-black/[0.08] bg-white py-2 text-[12px] font-semibold text-[#1D1D1F] transition active:scale-[0.98] disabled:opacity-50 dark:border-white/[0.12] dark:bg-[#1C1C1E] dark:text-white"
+                >
+                  <CheckCheck className="h-3.5 w-3.5 text-[#34C759] dark:text-[#30D158]" />
+                  並非重複・全部保留（例如退錢再俾）
+                </button>
               </div>
             );
           })}
         </div>
 
         {groups.length > 1 && (
-          <button
-            type="button"
-            disabled={mergingId !== null}
-            onClick={() => void mergeAllGroups()}
-            className="flex w-full items-center justify-center gap-1.5 rounded-[14px] bg-[#1D1D1F] py-3 text-[13px] font-bold text-white transition active:scale-[0.98] disabled:opacity-50 dark:bg-white dark:text-[#1D1D1F]"
-          >
-            <CopyCheck className="h-4 w-4" />
-            {mergingId === '__ALL__'
-              ? '正在全部合併...'
-              : `一鍵合併全部 ${groups.length} 組（共移走 ${totalRemovable} 筆重複）`}
-          </button>
+          <div className="space-y-2">
+            <button
+              type="button"
+              disabled={mergingId !== null}
+              onClick={() => void mergeAllGroups()}
+              className="flex w-full items-center justify-center gap-1.5 rounded-[14px] bg-[#1D1D1F] py-3 text-[13px] font-bold text-white transition active:scale-[0.98] disabled:opacity-50 dark:bg-white dark:text-[#1D1D1F]"
+            >
+              <CopyCheck className="h-4 w-4" />
+              {mergingId === '__ALL__'
+                ? '正在全部合併...'
+                : `一鍵合併全部 ${groups.length} 組（共移走 ${totalRemovable} 筆重複）`}
+            </button>
+            <button
+              type="button"
+              disabled={mergingId !== null}
+              onClick={dismissAllGroups}
+              className="flex w-full items-center justify-center gap-1.5 rounded-[14px] border border-black/[0.08] bg-white py-2.5 text-[12px] font-semibold text-[#1D1D1F] transition active:scale-[0.98] disabled:opacity-50 dark:border-white/[0.12] dark:bg-[#1C1C1E] dark:text-white"
+            >
+              <CheckCheck className="h-4 w-4 text-[#34C759] dark:text-[#30D158]" />
+              全部並非重複・不再提示（全部保留）
+            </button>
+          </div>
         )}
       </div>
     </ModalSheet>

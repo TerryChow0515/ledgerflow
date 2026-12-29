@@ -46,7 +46,10 @@ const PaydaySplitModal = lazy(() =>
   })),
 );
 import { computeUpcomingBillGuard, type UpcomingBillGuardReport } from '../lib/cashflow-guard';
-import { findSamePaymentDuplicateGroups } from '../lib/duplicate-entries';
+import {
+  findSamePaymentDuplicateGroups,
+  onDismissedDuplicateGroupsChanged,
+} from '../lib/duplicate-entries';
 import { useFeatureModules } from '../lib/feature-modules';
 import { computeInstallmentsPortfolioSummary } from '../lib/installment-plans';
 import { localListInstallmentPlans } from '../lib/local-engine/vault-core';
@@ -163,10 +166,13 @@ export function DashboardPage({
     hideAmounts,
   );
 
-  const duplicateGroups = useMemo(
-    () => findSamePaymentDuplicateGroups(recentEntries, { lookbackDays: 60 }),
-    [recentEntries],
-  );
+  const [dupDismissNonce, setDupDismissNonce] = useState(0);
+  useEffect(() => onDismissedDuplicateGroupsChanged(() => setDupDismissNonce((n) => n + 1)), []);
+
+  const duplicateGroups = useMemo(() => {
+    void dupDismissNonce;
+    return findSamePaymentDuplicateGroups(recentEntries, { lookbackDays: 60 });
+  }, [recentEntries, dupDismissNonce]);
 
   useEffect(() => {
     let active = true;
@@ -1451,7 +1457,7 @@ export function DashboardPage({
               onClick={() => setDuplicateMergeOpen(true)}
               className="shrink-0 rounded-full bg-[#FF9500] px-3 py-1.5 text-[11px] font-bold text-white transition active:scale-[0.97] dark:bg-[#FF9F0A] dark:text-[#1D1D1F]"
             >
-              一鍵合併
+              查看／處理
             </button>
           </div>
         )}
@@ -1589,6 +1595,9 @@ export function DashboardPage({
             onClose={() => setDuplicateMergeOpen(false)}
             onMerged={() => {
               onAaReceivablesChanged?.();
+            }}
+            onDismissed={() => {
+              setDupDismissNonce((n) => n + 1);
             }}
           />
         )}

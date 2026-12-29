@@ -20,7 +20,10 @@ import { LedgerHeatmap } from '../components/ledger/LedgerHeatmap';
 import { ReceiptGalleryView } from '../components/ledger/ReceiptGalleryView';
 import { api, type FetchLedgerParams, type RefreshScope } from '../lib/api';
 import { computeMerchantInsight } from '../lib/cashflow-guard';
-import { findSamePaymentDuplicateGroups } from '../lib/duplicate-entries';
+import {
+  findSamePaymentDuplicateGroups,
+  onDismissedDuplicateGroupsChanged,
+} from '../lib/duplicate-entries';
 import { useFeatureModules } from '../lib/feature-modules';
 import { localRestoreTrashedEntry } from '../lib/local-engine/vault-core';
 import { displayHkd } from '../lib/privacy';
@@ -147,10 +150,12 @@ export function LedgerPage({
   // Batch management state
   const [batchMode, setBatchMode] = useState(false);
   const [duplicateMergeOpen, setDuplicateMergeOpen] = useState(false);
-  const duplicateGroups = useMemo(
-    () => findSamePaymentDuplicateGroups(ledger?.entries ?? [], { lookbackDays: 60 }),
-    [ledger?.entries],
-  );
+  const [dupDismissNonce, setDupDismissNonce] = useState(0);
+  useEffect(() => onDismissedDuplicateGroupsChanged(() => setDupDismissNonce((n) => n + 1)), []);
+  const duplicateGroups = useMemo(() => {
+    void dupDismissNonce;
+    return findSamePaymentDuplicateGroups(ledger?.entries ?? [], { lookbackDays: 60 });
+  }, [ledger?.entries, dupDismissNonce]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [batchDialog, setBatchDialog] = useState<BatchActionDialog>(null);
   const [batchCategoryId, setBatchCategoryId] = useState('');
@@ -1107,7 +1112,7 @@ export function LedgerPage({
             onClick={() => setDuplicateMergeOpen(true)}
             className="shrink-0 rounded-full bg-[#FF9500] px-3 py-1.5 text-[11px] font-bold text-white transition active:scale-[0.97] dark:bg-[#FF9F0A] dark:text-[#1D1D1F]"
           >
-            一鍵合併
+            查看／處理
           </button>
         </div>
       )}
@@ -1154,6 +1159,10 @@ export function LedgerPage({
         onMerged={(removedCount) => {
           onChanged('transactions');
           showToast(`已合併重複付款，移走 ${removedCount} 筆（可於最近刪除還原）`);
+        }}
+        onDismissed={(count) => {
+          setDupDismissNonce((n) => n + 1);
+          showToast(`已將 ${count} 組標記為「並非重複」，全部記錄已保留`);
         }}
       />
 

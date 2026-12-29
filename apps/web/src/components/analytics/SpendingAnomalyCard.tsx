@@ -7,6 +7,7 @@ import {
   detectSpendingAnomalies,
   type SpendingAnomalyReport,
 } from '../../lib/spending-anomalies';
+import { onDismissedDuplicateGroupsChanged } from '../../lib/duplicate-entries';
 
 interface SpendingAnomalyCardProps {
   cycleOffset: number;
@@ -22,6 +23,9 @@ export function SpendingAnomalyCard({
   onSelectMerchant,
 }: SpendingAnomalyCardProps) {
   const [report, setReport] = useState<SpendingAnomalyReport | null>(null);
+  const [dismissNonce, setDismissNonce] = useState(0);
+
+  useEffect(() => onDismissedDuplicateGroupsChanged(() => setDismissNonce((n) => n + 1)), []);
 
   useEffect(() => {
     let active = true;
@@ -32,7 +36,7 @@ export function SpendingAnomalyCard({
     return () => {
       active = false;
     };
-  }, [cycleOffset, refreshNonce]);
+  }, [cycleOffset, refreshNonce, dismissNonce]);
 
   // v4.4 極簡原則：0 異常時完全不佔用版面，只有真係偵測到重複扣款或開支異常先浮現提醒
   if (!report || report.totalAlerts === 0) return null;

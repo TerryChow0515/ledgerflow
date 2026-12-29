@@ -1055,6 +1055,19 @@ export function detectHkAppHomeScreenFingerprint(
     }
   }
 
+  // 2.5 AlipayHK（首頁或「交易紀錄」列表截圖特徵）
+  if (!/港幣錢包/.test(s) && !/支付與服務|我的餘額/.test(s)) {
+    if (/a\.?\s*point|a\+\s*rewards|螞蟻銀行|ant\s*bank|alipay\s*hk\s*餘額/i.test(s)) {
+      return getHkInstitutionByKey('alipayhk') ?? null;
+    }
+    if (/(?:來自.{1,30}的?收款|給.{1,30}的?過數)/.test(s)) {
+      return getHkInstitutionByKey('alipayhk') ?? null;
+    }
+    if (/(?:申請匯出|收支總覽)/.test(s) && /(?:過數|淘寶|餘額|匯款|交易紀錄)/.test(s)) {
+      return getHkInstitutionByKey('alipayhk') ?? null;
+    }
+  }
+
   // 3. 八達通 Octopus
   if (/好賞嘟|八達通銀包|公共交通費用補貼|自動增值服務/.test(s)) {
     return getHkInstitutionByKey('octopus') ?? null;

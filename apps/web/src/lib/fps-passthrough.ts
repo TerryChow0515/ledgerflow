@@ -63,12 +63,12 @@ export function findFpsPassThroughMatches(
   const usedExistingRealIds = new Set<string>();
 
   for (const row of incomingRows) {
-    if (row.txKind !== 'expense' || row.amountCents <= 0) continue;
+    if ((row.txKind !== 'expense' && row.txKind !== 'transfer') || row.amountCents <= 0) continue;
     const rowMs = toEpochMs(row.occurredAt);
     const incomingIsGenericFps = detectGenericFpsTransfer(row.merchantName);
 
     if (!incomingIsGenericFps) {
-      // 方向 A：匯入的是真實商戶（如「棋哥燒鵝」），尋找帳本內同金額、36h 內尚未配對的籠統 FPS 分錄
+      // 方向 A：匯入的是真實商戶（如「棋哥燒鵝」），尋找帳本內同金額、時間窗內尚未配對的籠統 FPS／轉賬交易分錄
       let bestMatch: JournalEntryDto | null = null;
       let bestDiff = Number.POSITIVE_INFINITY;
       for (const cand of existingGenericFps) {
@@ -84,7 +84,7 @@ export function findFpsPassThroughMatches(
         usedExistingFpsIds.add(bestMatch.id);
         upgradeTargetsByIncomingId.set(row.id, bestMatch);
       }
-    } else {
+    } else if (row.txKind === 'expense') {
       // 方向 B：匯入的是銀行月結單上的籠統 FPS，尋找帳本內是否已有同金額、36h 內的真實商戶記錄
       let bestReal: JournalEntryDto | null = null;
       let bestDiff = Number.POSITIVE_INFINITY;

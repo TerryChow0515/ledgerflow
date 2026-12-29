@@ -199,7 +199,7 @@ export function UncategorizedPuzzleModal({
                   amountCents: b.amountCents,
                   occurredAt: b.occurredAt,
                   hasExplicitDate: true,
-                  txKind: b.txKind,
+                  txKind: b.txKind === 'transfer' ? 'expense' : b.txKind,
                   suggestedCategoryId:
                     b.suggestedExpenseAccountName === '待分類'
                       ? defaultCatId
@@ -241,7 +241,7 @@ export function UncategorizedPuzzleModal({
                 amountCents: b.amountCents,
                 occurredAt: b.occurredAt,
                 hasExplicitDate: true,
-                txKind: b.txKind,
+                txKind: b.txKind === 'transfer' ? 'expense' : b.txKind,
                 suggestedCategoryId:
                   b.suggestedExpenseAccountName === '待分類'
                     ? defaultCatId
@@ -307,7 +307,7 @@ export function UncategorizedPuzzleModal({
           amountCents: b.amountCents,
           occurredAt: b.occurredAt,
           hasExplicitDate: true,
-          txKind: b.txKind,
+          txKind: b.txKind === 'transfer' ? 'expense' : b.txKind,
           suggestedCategoryId:
             b.suggestedExpenseAccountName === '待分類'
               ? defaultCatId

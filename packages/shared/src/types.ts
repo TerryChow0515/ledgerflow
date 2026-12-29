@@ -426,9 +426,12 @@ export interface ReceiptOcrBatchItemDto {
   merchantName: string;
   occurredAt: string;
   amountCents: number;
-  txKind: 'expense' | 'income' | 'refund';
+  txKind: 'expense' | 'income' | 'refund' | 'transfer';
   suggestedExpenseAccountId: string;
   suggestedExpenseAccountName: string;
+  counterAccountId?: string | null;
+  overrideAccountId?: string | null;
+  isP2pTransfer?: boolean;
   isPaymentNotice?: boolean;
   receiptKey?: string | null;
   sourceLabel?: string | null;

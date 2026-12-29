@@ -5,12 +5,15 @@ import {
   doesAccountMatchInstitutionKey,
   getHkDateKey,
   getHkDateParts,
+  inferInstitutionKeyFromText,
   isNonLiquidAssetSubType,
   normalizeMerchantName,
   parseHkdStringToCents,
   type AccountDto,
 } from '@ledgerflow/shared';
+import { findFpsPassThroughMatches } from './fps-passthrough';
 import { lookupLearningSuggestion } from './learning-memory';
+import { parseHkReceiptOrScreenshotOcrText } from './local-ocr';
 import { SYSTEM_UNCAT_NAME, type LedgerVaultData } from './local-engine/vault-store';
 import {
   guessCategoryForStatementMerchant,
@@ -39,6 +42,10 @@ export interface ParsedHkSmsTransaction {
   revenueAccountId: string | null;
   isDuplicate: boolean;
   selected: boolean;
+  matchedFpsUpgradeEntryId?: string | null;
+  matchedFpsAccountName?: string | null;
+  matchedFpsMerchantName?: string | null;
+  possibleBankAutopay?: boolean;
 }
 
 export type SingleSmsParseResult =
@@ -542,8 +549,87 @@ export function parseHkBankSmsMessage(
   };
 }
 
+const EWALLET_INSTITUTION_KEYS = new Set([
+  'alipayhk',
+  'payme',
+  'wechat_pay_hk',
+  'tap_and_go',
+  'boc_pay',
+]);
+
+function isEwalletAccount(acc: AccountDto | undefined | null): boolean {
+  if (!acc || acc.kind !== 'asset') return false;
+  for (const key of EWALLET_INSTITUTION_KEYS) {
+    if (doesAccountMatchInstitutionKey(acc, key, { allowParentFallback: false })) return true;
+  }
+  return /alipay|支付寶|payme|wechat|微信|tap\s*(?:&|and)\s*go|拍住賞|boc\s*pay/i.test(acc.name);
+}
+
+function isMultiLineWalletHistoryPaste(trimmed: string): boolean {
+  if (/(?:來自.{1,30}的?收款|給.{1,30}的?過數)/.test(trimmed)) return true;
+  if (/交易[紀記]錄/.test(trimmed) && /(?:申請匯出|收支總覽)/.test(trimmed)) return true;
+  const amountLines = trimmed
+    .split(/\r?\n/)
+    .filter((l) => /^\s*[+-]?\s*(?:HKD|HK\$)\s*\d/i.test(l)).length;
+  const shortDateTimeLines = trimmed
+    .split(/\r?\n/)
+    .filter((l) => /\b\d{1,2}\/\d{1,2}\s+[01]?\d:[0-5]\d\b/.test(l)).length;
+  return amountLines >= 2 && shortDateTimeLines >= 2;
+}
+
+function annotateBankAutoDebitMatches(
+  rows: ParsedHkSmsTransaction[],
+  vault: LedgerVaultData,
+): ParsedHkSmsTransaction[] {
+  if (rows.length === 0) return rows;
+  const matches = findFpsPassThroughMatches(
+    vault.entries,
+    rows.map((r) => ({
+      id: r.id,
+      occurredAt: r.occurredAt,
+      merchantName: r.merchantName,
+      amountCents: r.amountCents,
+      txKind: r.txKind,
+      expenseAccountId: r.expenseAccountId,
+    })),
+    { windowHours: 48 },
+  ).upgradeTargetsByIncomingId;
+
+  return rows.map((row) => {
+    const matched = matches.get(row.id) ?? null;
+    if (matched) {
+      const bankAccName =
+        matched.lines.find((l) => l.accountKind === 'asset' || l.accountKind === 'liability')
+          ?.accountName ?? '銀行';
+      return {
+        ...row,
+        isDuplicate: false,
+        selected: true,
+        matchedFpsUpgradeEntryId: matched.id,
+        matchedFpsAccountName: bankAccName,
+        matchedFpsMerchantName: matched.merchantName,
+        possibleBankAutopay: false,
+      };
+    }
+    const targetAcc = row.suggestedAccountId
+      ? vault.accounts.find((a) => a.id === row.suggestedAccountId)
+      : null;
+    const possibleBankAutopay =
+      row.txKind !== 'income' &&
+      isEwalletAccount(targetAcc) &&
+      targetAcc !== null &&
+      targetAcc !== undefined &&
+      targetAcc.balanceCents >= 0 &&
+      row.amountCents > targetAcc.balanceCents;
+    return {
+      ...row,
+      possibleBankAutopay: possibleBankAutopay || undefined,
+    };
+  });
+}
+
 /**
- * 批次解析多條貼上的銀行 SMS／付款通知（自動以空行或獨立交易行分割）。
+ * 批次解析多條貼上的銀行 SMS／付款通知，亦支援直接貼上 AlipayHK 多筆交易紀錄文字（自動以銀行月結單交叉標記自動轉帳）。
  */
 export function parseHkBankSmsBatch(
   rawMultiText: string,
@@ -553,6 +639,90 @@ export function parseHkBankSmsBatch(
   const trimmed = rawMultiText.trim();
   if (!trimmed) {
     return { rows: [], skippedOtpCount: 0, skippedNonTxCount: 0 };
+  }
+
+  // 若偵測為 AlipayHK／電子錢包「交易紀錄」多筆列表貼上（原況文字或複製），轉交多行卡片式解析器
+  if (isMultiLineWalletHistoryPaste(trimmed)) {
+    const activeExpenses = vault.accounts.filter((a) => a.kind === 'expense' && a.isActive);
+    const activeAssets = vault.accounts.filter(
+      (a) => a.isActive && a.kind === 'asset' && !isNonLiquidAssetSubType(a.subType),
+    );
+    const uncat = activeExpenses.find((a) => a.name === SYSTEM_UNCAT_NAME) ?? activeExpenses[0] ?? null;
+
+    const ocrDraft = parseHkReceiptOrScreenshotOcrText(trimmed, {
+      receiptKey: 'paste-batch',
+      categories: activeExpenses.map((a) => ({ id: a.id, name: a.name })),
+      accounts: vault.accounts,
+      merchantRules: vault.merchantRules,
+      learningMemory: vault.learningMemory,
+      now: options?.now,
+    });
+
+    if (ocrDraft.batchItems && ocrDraft.batchItems.length >= 2) {
+      const hintKey = inferInstitutionKeyFromText(ocrDraft.accountHint ?? 'AlipayHK') ?? 'alipayhk';
+      const walletAcc =
+        activeAssets.find((a) =>
+          doesAccountMatchInstitutionKey(a, hintKey, { allowParentFallback: false }),
+        ) ??
+        activeAssets.find((a) => /alipay|支付寶/i.test(a.name)) ??
+        activeAssets.find((a) => a.subType === 'bank') ??
+        activeAssets[0] ??
+        null;
+      const bankAcc =
+        activeAssets.find((a) => a.id !== walletAcc?.id && a.subType === 'bank') ??
+        activeAssets.find((a) => a.id !== walletAcc?.id) ??
+        null;
+
+      const mapped: ParsedHkSmsTransaction[] = ocrDraft.batchItems
+        .filter((item) => !item.isPaymentNotice)
+        .map((item) => {
+          const isIncome = item.txKind === 'income';
+          const isTransfer = item.txKind === 'transfer';
+          const resolvedExpId =
+            item.txKind === 'expense' || item.txKind === 'refund'
+              ? (item.suggestedExpenseAccountId || uncat?.id || null)
+              : null;
+          const resolvedExpName =
+            item.txKind === 'expense' || item.txKind === 'refund'
+              ? (item.suggestedExpenseAccountName || uncat?.name || SYSTEM_UNCAT_NAME)
+              : null;
+          const isDuplicate = isDuplicateOfVault(
+            vault,
+            item.merchantName,
+            item.amountCents,
+            item.occurredAt,
+            walletAcc?.id ?? null,
+          );
+          return {
+            id: nextSmsId(),
+            rawRedactedPreview: redactPiiText(`${item.merchantName} · ${item.occurredAt.slice(0, 10)}`).text,
+            txKind: item.txKind,
+            merchantName: item.merchantName,
+            amountCents: item.amountCents,
+            originalCurrency: 'HKD',
+            originalAmountCents: item.amountCents,
+            fxRate: 1,
+            occurredAt: item.occurredAt,
+            bankHint: ocrDraft.accountHint ?? 'AlipayHK',
+            suggestedAccountId: walletAcc?.id ?? null,
+            suggestedAccountName: walletAcc?.name ?? null,
+            suggestedCounterAccountId: isTransfer ? (bankAcc?.id ?? null) : null,
+            expenseAccountId: resolvedExpId,
+            expenseAccountName: resolvedExpName,
+            revenueAccountId: isIncome
+              ? (resolveRevenueAccountForIncome(item.merchantName, vault.accounts)?.id ?? null)
+              : null,
+            isDuplicate,
+            selected: !isDuplicate,
+          };
+        });
+
+      return {
+        rows: annotateBankAutoDebitMatches(mapped, vault),
+        skippedOtpCount: 0,
+        skippedNonTxCount: 0,
+      };
+    }
   }
 
   let chunks = trimmed
@@ -586,7 +756,7 @@ export function parseHkBankSmsBatch(
   }
 
   return {
-    rows,
+    rows: annotateBankAutoDebitMatches(rows, vault),
     skippedOtpCount,
     skippedNonTxCount,
   };

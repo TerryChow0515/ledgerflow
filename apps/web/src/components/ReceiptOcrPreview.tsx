@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowLeftRight, CheckCircle2, ShieldCheck, Sparkles, X, Zap } from 'lucide-react';
 import {
+  doesAccountMatchInstitutionKey,
   formatForeignAmount,
   formatHkDateTime,
   getHkDateKey,
+  inferInstitutionKeyFromText,
   normalizeMerchantName,
   type AccountDto,
   type JournalEntryDto,
@@ -69,13 +71,21 @@ export function resolveDefaultOcrAccountId(params: {
   const { draft, paymentAccounts, defaultAccountId } = params;
   if (paymentAccounts.length === 0) return '';
 
-  // 1) 收據文字明確提到銀行／錢包／八達通品牌時，優先配對該帳戶
-  const hint = draft.accountHint?.trim().toLowerCase();
+  // 1) 收據文字明確提到銀行／錢包／八達通品牌時，優先以香港機構 key 對齊（支援用戶改名如「支付寶」→ AlipayHK）
+  const hint = draft.accountHint?.trim();
   if (hint) {
-    const tokens = hint.split(/[\s/()（）-]+/).filter((t) => t.length >= 2);
+    const instKey = inferInstitutionKeyFromText(hint);
+    if (instKey) {
+      const keyHit = paymentAccounts.find((acc) =>
+        doesAccountMatchInstitutionKey(acc, instKey, { allowParentFallback: false }),
+      );
+      if (keyHit) return keyHit.id;
+    }
+    const lowerHint = hint.toLowerCase();
+    const tokens = lowerHint.split(/[\s/()（）-]+/).filter((t) => t.length >= 2);
     const hit = paymentAccounts.find((acc) => {
       const lower = acc.name.toLowerCase();
-      return lower.includes(hint) || tokens.some((tok) => lower.includes(tok));
+      return lower.includes(lowerHint) || tokens.some((tok) => lower.includes(tok));
     });
     if (hit) return hit.id;
   }
@@ -117,10 +127,35 @@ export function ReceiptOcrPreview({
   onDismiss,
 }: ReceiptOcrPreviewProps) {
   const [hideAmounts] = usePrivacyMode();
+  const batchFpsMatches = useMemo(() => {
+    const items = draft.batchItems ?? [];
+    if (items.length < 2) return new Map<string, JournalEntryDto>();
+    return findFpsPassThroughMatches(
+      existingEntries,
+      items.map((item, idx) => ({
+        id: String(idx),
+        occurredAt: item.occurredAt,
+        merchantName: item.merchantName,
+        amountCents: item.amountCents,
+        txKind: item.txKind,
+        expenseAccountId: item.suggestedExpenseAccountId,
+        receiptKey: item.receiptKey ?? null,
+      })),
+      { windowHours: 48 },
+    ).upgradeTargetsByIncomingId;
+  }, [draft.batchItems, existingEntries]);
+
+  const matchedBankEntryIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const entry of batchFpsMatches.values()) ids.add(entry.id);
+    return ids;
+  }, [batchFpsMatches]);
+
   const existingFingerprints = useMemo(() => {
     const exact = new Set<string>();
     const dateAmount = new Set<string>();
     for (const e of existingEntries) {
+      if (matchedBankEntryIds.has(e.id)) continue;
       const dk = getHkDateKey(e.occurredAt);
       exact.add(`${dk}|${e.amountCents}|${normalizeMerchantName(e.merchantName)}`);
       if (e.txKind === 'expense') {
@@ -128,33 +163,56 @@ export function ReceiptOcrPreview({
       }
     }
     return { exact, dateAmount };
-  }, [existingEntries]);
+  }, [existingEntries, matchedBankEntryIds]);
+
+  const primaryBankAccountId = useMemo(
+    () => paymentAccounts.find((a) => a.kind === 'asset' && a.subType === 'bank')?.id ?? null,
+    [paymentAccounts],
+  );
 
   const buildInitialBatchRows = useMemo(
     () =>
-      (draft.batchItems ?? []).map((item) => {
+      (draft.batchItems ?? []).map((item, idx) => {
+        const matchedBankEntry = batchFpsMatches.get(String(idx)) ?? null;
         const dk = getHkDateKey(item.occurredAt);
         const fp = `${dk}|${item.amountCents}|${normalizeMerchantName(item.merchantName)}`;
         const isDuplicate =
-          existingFingerprints.exact.has(fp) ||
-          (item.txKind === 'expense' &&
-            existingFingerprints.dateAmount.has(`${dk}|${item.amountCents}`));
+          !matchedBankEntry &&
+          (existingFingerprints.exact.has(fp) ||
+            (item.txKind === 'expense' &&
+              existingFingerprints.dateAmount.has(`${dk}|${item.amountCents}`)));
+        const bankPayAccName =
+          matchedBankEntry?.lines.find((l) => l.accountKind === 'asset' || l.accountKind === 'liability')
+            ?.accountName ?? null;
         return {
           ...item,
+          counterAccountId:
+            item.counterAccountId ??
+            (item.txKind === 'transfer' ? primaryBankAccountId : null),
+          matchedBankEntryId: matchedBankEntry?.id ?? null,
+          matchedBankAccountName: bankPayAccName,
           isDuplicate,
-          selected: !item.isPaymentNotice && !isDuplicate,
+          selected: matchedBankEntry ? true : !item.isPaymentNotice && !isDuplicate,
         };
       }),
-    [draft.batchItems, existingFingerprints],
+    [draft.batchItems, batchFpsMatches, existingFingerprints, primaryBankAccountId],
   );
 
   const matchedHintAccountId = useMemo(() => {
-    const hint = draft.accountHint?.trim().toLowerCase();
+    const hint = draft.accountHint?.trim();
     if (!hint) return '';
-    const tokens = hint.split(/[\s/()（）-]+/).filter((t) => t.length >= 2);
+    const instKey = inferInstitutionKeyFromText(hint);
+    if (instKey) {
+      const keyHit = paymentAccounts.find((acc) =>
+        doesAccountMatchInstitutionKey(acc, instKey, { allowParentFallback: false }),
+      );
+      if (keyHit) return keyHit.id;
+    }
+    const lowerHint = hint.toLowerCase();
+    const tokens = lowerHint.split(/[\s/()（）-]+/).filter((t) => t.length >= 2);
     const hit = paymentAccounts.find((acc) => {
       const lower = acc.name.toLowerCase();
-      return lower.includes(hint) || tokens.some((tok) => lower.includes(tok));
+      return lower.includes(lowerHint) || tokens.some((tok) => lower.includes(tok));
     });
     return hit?.id ?? '';
   }, [draft.accountHint, paymentAccounts]);
@@ -162,6 +220,34 @@ export function ReceiptOcrPreview({
   const [selectedAccountId, setSelectedAccountId] = useState<string>(() =>
     resolveDefaultOcrAccountId({ draft, paymentAccounts, defaultAccountId }),
   );
+
+  const selectedAccount = useMemo(
+    () => paymentAccounts.find((a) => a.id === selectedAccountId) ?? null,
+    [paymentAccounts, selectedAccountId],
+  );
+
+  const isSelectedAccountWallet = useMemo(() => {
+    if (!selectedAccount || selectedAccount.kind !== 'asset') return false;
+    const walletKeys = ['alipayhk', 'payme', 'wechat_pay_hk', 'tap_and_go', 'boc_pay'];
+    if (
+      walletKeys.some((k) =>
+        doesAccountMatchInstitutionKey(selectedAccount, k, { allowParentFallback: false }),
+      )
+    ) {
+      return true;
+    }
+    return /alipay|支付寶|payme|wechat|微信|tap\s*(?:&|and)\s*go|拍住賞|boc\s*pay/i.test(
+      selectedAccount.name,
+    );
+  }, [selectedAccount]);
+
+  const isAlipayBatch = useMemo(() => {
+    if (draft.accountHint === 'AlipayHK') return true;
+    return Boolean(
+      selectedAccount &&
+        doesAccountMatchInstitutionKey(selectedAccount, 'alipayhk', { allowParentFallback: false }),
+    );
+  }, [draft.accountHint, selectedAccount]);
 
   const isBatch = Boolean(draft.batchItems && draft.batchItems.length >= 2);
   const isPastDraft = useMemo(() => {
@@ -172,7 +258,14 @@ export function ReceiptOcrPreview({
     isBatch || isPastDraft,
   );
   const [batchRows, setBatchRows] = useState<
-    Array<ReceiptOcrBatchItemDto & { isDuplicate: boolean; selected: boolean }>
+    Array<
+      ReceiptOcrBatchItemDto & {
+        isDuplicate: boolean;
+        selected: boolean;
+        matchedBankEntryId: string | null;
+        matchedBankAccountName: string | null;
+      }
+    >
   >(buildInitialBatchRows);
 
   useEffect(() => {
@@ -264,95 +357,244 @@ export function ReceiptOcrPreview({
         </div>
       )}
 
+      {isBatch && isAlipayBatch && (
+        <div className="flex items-start gap-2 rounded-xl border border-[#007AFF]/20 bg-[#007AFF]/8 px-2.5 py-2 text-[10.5px] leading-relaxed text-[#0055B3] dark:border-[#0A84FF]/30 dark:bg-[#0A84FF]/14 dark:text-[#64D2FF]">
+          <ArrowLeftRight className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>
+            {batchFpsMatches.size > 0
+              ? `已自動配對 ${batchFpsMatches.size} 筆銀行「轉賬交易／FPS」紀錄（將就地升級免重計）。`
+              : '未見同額銀行扣款？'}
+            提示：於 AlipayHK 頂部按「餘額」分頁可只睇餘額扣款；右上角「申請匯出」可取得含付款方式嘅官方紀錄。
+          </span>
+        </div>
+      )}
+
       {isBatch ? (
-        <div className="max-h-52 space-y-1.5 overflow-y-auto pr-0.5">
-          {batchRows.map((row, idx) => (
-            <div
-              key={`${row.merchantName}-${row.amountCents}-${idx}`}
-              className={`space-y-1 rounded-xl border px-2.5 py-2 transition ${
-                row.selected
-                  ? 'border-black/[0.08] bg-[#F2F2F7]/75 dark:border-white/[0.1] dark:bg-[#1C1C1E]'
-                  : 'border-transparent bg-[#F2F2F7]/40 opacity-55 dark:bg-[#1C1C1E]/40'
-              }`}
-            >
-              <div className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={row.selected}
-                  onChange={(e) =>
-                    setBatchRows((prev) =>
-                      prev.map((r, i) => (i === idx ? { ...r, selected: e.target.checked } : r)),
-                    )
-                  }
-                  className="h-4 w-4 shrink-0 rounded accent-[#007AFF]"
-                />
-                <span className="shrink-0 font-mono text-[10px] text-[#8E8E93]">
-                  {getHkDateKey(row.occurredAt).slice(5)}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-[12px] font-semibold text-[#1D1D1F] dark:text-white">
-                  {row.merchantName}
-                </span>
-                <span
-                  className={`shrink-0 text-[12px] font-bold tabular-nums ${
-                    row.txKind === 'expense'
-                      ? 'text-[#1D1D1F] dark:text-white'
-                      : 'text-[#34C759] dark:text-[#30D158]'
-                  }`}
-                >
-                  {row.txKind === 'expense' ? '-' : '+'}
-                  {displayHkd(row.amountCents, hideAmounts)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2 pl-6">
-                <div className="flex items-center gap-1">
-                  {row.isDuplicate && (
-                    <span className="rounded-md bg-[#FF9500]/16 px-1.5 py-0.5 text-[10px] font-bold text-[#C93400] dark:text-[#FF9F0A]">
-                      已入帳（自動略過）
-                    </span>
+        <div className="max-h-60 space-y-1.5 overflow-y-auto pr-0.5">
+          {batchRows.map((row, idx) => {
+            const uncatAcc = expenseAccounts.find((c) => c.name === '待分類');
+            const exceedsWalletBalance =
+              !row.matchedBankEntryId &&
+              isSelectedAccountWallet &&
+              selectedAccount !== null &&
+              selectedAccount.balanceCents >= 0 &&
+              row.txKind !== 'income' &&
+              row.amountCents > selectedAccount.balanceCents;
+            const amountSign =
+              row.txKind === 'income' || row.txKind === 'refund' ? '+' : '-';
+            return (
+              <div
+                key={`${row.merchantName}-${row.amountCents}-${idx}`}
+                className={`space-y-1.5 rounded-xl border px-2.5 py-2 transition ${
+                  row.selected
+                    ? 'border-black/[0.08] bg-[#F2F2F7]/75 dark:border-white/[0.1] dark:bg-[#1C1C1E]'
+                    : 'border-transparent bg-[#F2F2F7]/40 opacity-55 dark:bg-[#1C1C1E]/40'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={row.selected}
+                    onChange={(e) =>
+                      setBatchRows((prev) =>
+                        prev.map((r, i) => (i === idx ? { ...r, selected: e.target.checked } : r)),
+                      )
+                    }
+                    className="h-4 w-4 shrink-0 rounded accent-[#007AFF]"
+                  />
+                  <span className="shrink-0 font-mono text-[10px] text-[#8E8E93]">
+                    {getHkDateKey(row.occurredAt).slice(5)}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-[12px] font-semibold text-[#1D1D1F] dark:text-white">
+                    {row.merchantName}
+                  </span>
+                  <span
+                    className={`shrink-0 text-[12px] font-bold tabular-nums ${
+                      row.txKind === 'income' || row.txKind === 'refund'
+                        ? 'text-[#34C759] dark:text-[#30D158]'
+                        : row.txKind === 'transfer'
+                          ? 'text-[#5856D6] dark:text-[#A5A4FF]'
+                          : 'text-[#1D1D1F] dark:text-white'
+                    }`}
+                  >
+                    {amountSign}
+                    {displayHkd(row.amountCents, hideAmounts)}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-1.5 pl-6">
+                  <div className="flex flex-wrap items-center gap-1">
+                    {row.matchedBankEntryId && (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-[#007AFF]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#007AFF] dark:bg-[#0A84FF]/22 dark:text-[#64D2FF]">
+                        <ArrowLeftRight className="h-2.5 w-2.5" />
+                        銀行自動轉帳 · 已配對「{row.matchedBankAccountName || '銀行'}」（將升級原紀錄免重計）
+                      </span>
+                    )}
+                    {exceedsWalletBalance && (
+                      <span className="rounded-md bg-[#FF9500]/16 px-1.5 py-0.5 text-[10px] font-bold text-[#C93400] dark:text-[#FF9F0A]">
+                        高於餘額 · 疑為銀行自動轉帳
+                      </span>
+                    )}
+                    {row.txKind === 'income' && (
+                      <span className="rounded-md bg-[#34C759]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#248A3D] dark:text-[#30D158]">
+                        收款／收入
+                      </span>
+                    )}
+                    {row.txKind === 'transfer' && (
+                      <span className="rounded-md bg-[#5856D6]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#5856D6] dark:text-[#A5A4FF]">
+                        過數／轉帳
+                      </span>
+                    )}
+                    {row.isDuplicate && (
+                      <span className="rounded-md bg-[#FF9500]/16 px-1.5 py-0.5 text-[10px] font-bold text-[#C93400] dark:text-[#FF9F0A]">
+                        已入帳（自動略過）
+                      </span>
+                    )}
+                    {row.isPaymentNotice && (
+                      <span className="rounded-md bg-[#5856D6]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#5856D6] dark:text-[#A5A4FF]">
+                        還卡數項（已略過）
+                      </span>
+                    )}
+                    {row.txKind === 'refund' && !row.isPaymentNotice && (
+                      <span className="rounded-md bg-[#FF9500]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#C93400] dark:text-[#FF9F0A]">
+                        退款/CR
+                      </span>
+                    )}
+                  </div>
+
+                  {row.txKind === 'transfer' && (
+                    <div className="flex items-center gap-1">
+                      <select
+                        value={row.counterAccountId ?? ''}
+                        onChange={(e) =>
+                          setBatchRows((prev) =>
+                            prev.map((r, i) =>
+                              i === idx ? { ...r, counterAccountId: e.target.value || null } : r,
+                            ),
+                          )
+                        }
+                        className="rounded-lg bg-white px-1.5 py-0.5 text-[10px] font-medium text-[#1D1D1F] dark:bg-[#2C2C2E] dark:text-white"
+                      >
+                        <option value="">揀對方帳戶</option>
+                        {paymentAccounts
+                          .filter((a) => a.id !== (row.overrideAccountId || selectedAccountId))
+                          .map((a) => (
+                            <option key={a.id} value={a.id}>
+                              → {a.name}
+                            </option>
+                          ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBatchRows((prev) =>
+                            prev.map((r, i) =>
+                              i === idx
+                                ? {
+                                    ...r,
+                                    txKind: 'expense',
+                                    suggestedExpenseAccountId:
+                                      r.suggestedExpenseAccountId || uncatAcc?.id || '',
+                                    suggestedExpenseAccountName:
+                                      r.suggestedExpenseAccountName || uncatAcc?.name || '待分類',
+                                  }
+                                : r,
+                            ),
+                          )
+                        }
+                        className="rounded-lg bg-[#767680]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[#6E6E73] dark:text-[#AEAEB2]"
+                      >
+                        改為支出
+                      </button>
+                    </div>
                   )}
-                  {row.isPaymentNotice && (
-                    <span className="rounded-md bg-[#5856D6]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#5856D6] dark:text-[#A5A4FF]">
-                      還卡數項（已略過）
-                    </span>
-                  )}
-                  {row.txKind === 'refund' && !row.isPaymentNotice && (
-                    <span className="rounded-md bg-[#FF9500]/14 px-1.5 py-0.5 text-[10px] font-bold text-[#C93400] dark:text-[#FF9F0A]">
-                      退款/CR
-                    </span>
+
+                  {expenseAccounts.length > 0 && (row.txKind === 'expense' || row.txKind === 'refund') && (
+                    <div className="flex flex-wrap items-center gap-1">
+                      {row.isP2pTransfer && row.txKind === 'expense' && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setBatchRows((prev) =>
+                              prev.map((r, i) =>
+                                i === idx
+                                  ? {
+                                      ...r,
+                                      txKind: 'transfer',
+                                      counterAccountId:
+                                        r.counterAccountId ??
+                                        paymentAccounts.find(
+                                          (a) =>
+                                            a.kind === 'asset' &&
+                                            a.subType === 'bank' &&
+                                            a.id !== (r.overrideAccountId || selectedAccountId),
+                                        )?.id ??
+                                        null,
+                                    }
+                                  : r,
+                              ),
+                            )
+                          }
+                          className="rounded-lg bg-[#5856D6]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]"
+                        >
+                          轉帳
+                        </button>
+                      )}
+                      {!row.matchedBankEntryId && paymentAccounts.length > 1 && (
+                        <select
+                          aria-label="付款來源覆寫"
+                          value={row.overrideAccountId ?? ''}
+                          onChange={(e) =>
+                            setBatchRows((prev) =>
+                              prev.map((r, i) =>
+                                i === idx ? { ...r, overrideAccountId: e.target.value || null } : r,
+                              ),
+                            )
+                          }
+                          className="rounded-lg bg-white px-1.5 py-0.5 text-[10px] font-medium text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]"
+                        >
+                          <option value="">跟隨上方帳戶</option>
+                          {paymentAccounts
+                            .filter((a) => a.id !== selectedAccountId)
+                            .map((a) => (
+                              <option key={a.id} value={a.id}>
+                                改由 {a.name}
+                              </option>
+                            ))}
+                        </select>
+                      )}
+                      <select
+                        value={row.suggestedExpenseAccountId}
+                        onChange={(e) => {
+                          const nextId = e.target.value;
+                          const nextName =
+                            expenseAccounts.find((c) => c.id === nextId)?.name ??
+                            row.suggestedExpenseAccountName;
+                          setBatchRows((prev) =>
+                            prev.map((r, i) =>
+                              i === idx
+                                ? {
+                                    ...r,
+                                    suggestedExpenseAccountId: nextId,
+                                    suggestedExpenseAccountName: nextName,
+                                  }
+                                : r,
+                            ),
+                          );
+                        }}
+                        className="rounded-lg bg-white px-2 py-0.5 text-[10px] font-medium text-[#1D1D1F] dark:bg-[#2C2C2E] dark:text-white"
+                      >
+                        {expenseAccounts.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   )}
                 </div>
-                {expenseAccounts.length > 0 && row.txKind !== 'income' && (
-                  <select
-                    value={row.suggestedExpenseAccountId}
-                    onChange={(e) => {
-                      const nextId = e.target.value;
-                      const nextName =
-                        expenseAccounts.find((c) => c.id === nextId)?.name ??
-                        row.suggestedExpenseAccountName;
-                      setBatchRows((prev) =>
-                        prev.map((r, i) =>
-                          i === idx
-                            ? {
-                                ...r,
-                                suggestedExpenseAccountId: nextId,
-                                suggestedExpenseAccountName: nextName,
-                              }
-                            : r,
-                        ),
-                      );
-                    }}
-                    className="rounded-lg bg-white px-2 py-0.5 text-[10px] font-medium text-[#1D1D1F] dark:bg-[#2C2C2E] dark:text-white"
-                  >
-                    {expenseAccounts.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       ) : (
         <div className="flex items-baseline justify-between gap-2 rounded-xl bg-[#F2F2F7] px-3 py-2 dark:bg-[#1C1C1E]">

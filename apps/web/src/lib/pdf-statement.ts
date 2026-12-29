@@ -145,6 +145,8 @@ const GENERIC_FPS_WALLET_PATTERNS: RegExp[] = [
   /(?:^|[\s\-/])fps(?:$|[\s\-/]|(?:\s*(?:transfer|payment|debit|credit|autopay|edda|tx|txn|out|in)))/i,
   /\bedda\b/i,
   /轉數快|快速支付|電子直接付款/,
+  /^轉[賬帳]交易$/,
+  /自動轉[帳賬]|direct\s*debit|\bdda\b/i,
   /\balipay(?:\s*hk)?\b|支付寶/i,
   /\bwechat\s*pay\b|微信支付/i,
   /\bpayme\b/i,
@@ -167,12 +169,12 @@ const ENGLISH_CATEGORY_HINTS: Array<{ keywords: RegExp; categoryTokens: string[]
   },
   {
     keywords:
-      /mtr|港鐵|kmb|九巴|citybus|城巴|\buber\b|taxi|的士|octopus|八達通|hketoll|易通行|autotoll|快易通|wilson\s*parking|威信|star\s*ferry|天星小輪|cathay\s*pacific|國泰|hk\s*express|airport\s*express|機場快線|tram|電車|shell|esso|caltex|sinopec|parking|停車場|隧道/i,
+      /mtr|港鐵|kmb|九巴|citybus|城巴|專營巴士|巴士|小巴|\buber\b|taxi|的士|octopus|八達通|hketoll|易通行|autotoll|快易通|wilson\s*parking|威信|star\s*ferry|天星小輪|cathay\s*pacific|國泰|hk\s*express|airport\s*express|機場快線|tram|電車|shell|esso|caltex|sinopec|parking|停車場|隧道/i,
     categoryTokens: ['交通', '出行'],
   },
   {
     keywords:
-      /clinic|診所|hospital|醫院|dental|牙醫|pharmacy|藥房|medical|醫療|dr\.\s|mannings|萬寧|matsumoto\s*kiyoshi|松本清/i,
+      /clinic|診所|hospital|醫院|animal\s*hos(?:pital)?|\bvet\b|獸醫|動物醫院|dental|牙醫|pharmacy|藥房|medical|醫療|dr\.\s|mannings|萬寧|matsumoto\s*kiyoshi|松本清/i,
     categoryTokens: ['醫療', '保健'],
   },
   {
@@ -182,7 +184,7 @@ const ENGLISH_CATEGORY_HINTS: Array<{ keywords: RegExp; categoryTokens: string[]
   },
   {
     keywords:
-      /netflix|spotify|disney\+|youtube\s*premium|google\s*one|icloud|apple\.com\/bill|itunes\.com\/bill|kkbox|adobe|microsoft\s*365|github|chatgpt|openai|claude|anthropic|cursor|dropbox|patreon/i,
+      /netflix|spotify|disney\+|youtube\s*premium|google\s*one|icloud|apple\s*services|app\s*store|apple\.com\/bill|itunes\.com\/bill|kkbox|adobe|microsoft\s*365|github|chatgpt|openai|claude|anthropic|cursor|dropbox|patreon/i,
     categoryTokens: ['固定', '訂閱', '帳單', '娛樂'],
   },
   {

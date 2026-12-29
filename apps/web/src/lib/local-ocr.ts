@@ -105,15 +105,15 @@ const LOCAL_HK_CATEGORY_HINTS: Array<{ re: RegExp; tokens: string[]; receiptType
     receiptType: 'supermarket',
   },
   {
-    re: /\bmtr\b|港鐵|kmb|九巴|citybus|城巴|\buber\b|taxi|的士|octopus|八達通|hketoll|易通行|autotoll|快易通|wilson\s*parking|威信|ferry|cathay|國泰|hk\s*express|airport|shell|esso|caltex|parking|停車場|隧道/i,
+    re: /\bmtr\b|港鐵|kmb|九巴|citybus|城巴|專營巴士|巴士|小巴|\buber\b|taxi|的士|octopus|八達通|hketoll|易通行|autotoll|快易通|wilson\s*parking|威信|ferry|cathay|國泰|hk\s*express|airport|shell|esso|caltex|parking|停車場|隧道/i,
     tokens: ['交通', '出行'],
   },
   {
-    re: /clp|中電|hk\s*electric|hong\s*kong\s*electric|港燈|towngas|煤氣|wsd|water\s*supplies|水務|ird|稅務|rvd|差餉|hkbn|香港寬頻|pccw|hkt|netvigator|csl|1010|sun\s*mobile|smartone|3hk|cmhk|china\s*mobile|birdie|自由鳥|sosim|club\s*sim|now\s*tv|mytv|netflix|spotify|disney|youtube|google\s*one|apple\.com\/bill|itunes\.com\/bill|icloud|adobe|microsoft|github|chatgpt|openai|claude|anthropic/i,
+    re: /clp|中電|hk\s*electric|hong\s*kong\s*electric|港燈|towngas|煤氣|wsd|water\s*supplies|水務|ird|稅務|rvd|差餉|hkbn|香港寬頻|pccw|hkt|netvigator|csl|1010|sun\s*mobile|smartone|3hk|cmhk|china\s*mobile|birdie|自由鳥|sosim|club\s*sim|now\s*tv|mytv|netflix|spotify|disney|youtube|google\s*one|apple\s*services|app\s*store|apple\.com\/bill|itunes\.com\/bill|icloud|adobe|microsoft|github|chatgpt|openai|claude|anthropic/i,
     tokens: ['固定', '訂閱', '水電', '娛樂'],
   },
   {
-    re: /clinic|診所|hospital|醫院|dental|牙醫|pharmacy|藥房|medical|醫療|bupa|bowtie/i,
+    re: /clinic|診所|hospital|醫院|animal\s*hos(?:pital)?|\bvet\b|獸醫|動物醫院|dental|牙醫|pharmacy|藥房|medical|醫療|bupa|bowtie/i,
     tokens: ['醫療', '保健'],
   },
 ];
@@ -169,6 +169,24 @@ function parseDateFromTextLine(text: string, defaultYear: number): string | null
   const mdCn = /(\d{1,2})\s*月\s*(\d{1,2})\s*日/.exec(text);
   if (mdCn) {
     return buildValidHkIso(defaultYear, Number(mdCn[1]), Number(mdCn[2]), timePart);
+  }
+
+  // 5. HK short DD/MM HH:MM (e.g. AlipayHK 交易紀錄「30/11 10:38」)
+  const dmTime = /\b(\d{1,2})\/(\d{1,2})\s+([01]?\d|2[0-3]):([0-5]\d)\b/.exec(text);
+  if (dmTime) {
+    let day = Number(dmTime[1]);
+    let month = Number(dmTime[2]);
+    if (month > 12 && day <= 12) {
+      const tmp = day;
+      day = month;
+      month = tmp;
+    }
+    return buildValidHkIso(
+      defaultYear,
+      month,
+      day,
+      `${pad2(Number(dmTime[3]))}:${dmTime[4]}:00`,
+    );
   }
 
   return null;
@@ -263,29 +281,69 @@ function parseMultiLineBankAppCards(
 ): ReceiptOcrBatchItemDto[] {
   const items: ReceiptOcrBatchItemDto[] = [];
   const amountRe =
-    /(?:港元|HKD|HK\$|\$)\s*([+-]?\s*\d{1,3}(?:,\d{3})*\.\d{2}|[+-]?\s*\d+\.\d{2})\s*(CR)?/i;
+    /([+-])?\s*(?:港元|HKD|HK\$|\$)\s*([+-]?\s*\d{1,3}(?:,\d{3})*\.\d{2}|[+-]?\s*\d+\.\d{2})\s*(CR)?/i;
+  const uncatCat = categories.find((c) => c.name === SYSTEM_UNCAT_NAME) ?? {
+    id: '',
+    name: SYSTEM_UNCAT_NAME,
+  };
 
+  let activeYear = defaultYear;
   let pendingMerchant: string | null = null;
   let postingDateIso: string | null = null;
   let txDateIso: string | null = null;
   let pendingAmountCents: number | null = null;
-  let pendingIsCredit = false;
+  let pendingHasCr = false;
+  let pendingHasPlus = false;
 
   const flushCard = () => {
     if (pendingMerchant && pendingAmountCents && pendingAmountCents > 0) {
       const cleanName = cleanBankMerchantPrefix(pendingMerchant).trim();
       if (cleanName) {
         const isPaymentNotice = PAYMENT_NOTICE_RE.test(cleanName);
-        const txKind: 'expense' | 'income' | 'refund' =
-          isPaymentNotice || pendingIsCredit ? 'refund' : 'expense';
-        const cat = resolveCategoryForMerchant(cleanName, categories, merchantRules, learningMemory);
+        const isRefundWord = /退款|退回|\brefund\b|回贈/i.test(cleanName);
+        const isP2pIn = /^來自.{1,40}的?收款|^收款|轉入|薪金|出糧/i.test(cleanName);
+        const isP2pOut = /^給.{1,40}的?過數|^過數給|^轉[帳賬]給|^向.{1,40}過數/i.test(cleanName);
+        const isMaskedSelfTransfer =
+          isP2pOut && (/\*{2,}/.test(cleanName) || /本人|自己|同名/.test(cleanName));
+
+        let txKind: ReceiptOcrBatchItemDto['txKind'] = 'expense';
+        let suggestedExpenseAccountId = '';
+        let suggestedExpenseAccountName = '';
+        let merchantDisplay = cleanName;
+        let isP2pTransfer = false;
+
+        if (isP2pIn || (pendingHasPlus && !isRefundWord && !pendingHasCr && !isPaymentNotice)) {
+          txKind = 'income';
+        } else if (isPaymentNotice || pendingHasCr || isRefundWord) {
+          txKind = 'refund';
+          const cat = resolveCategoryForMerchant(cleanName, categories, merchantRules, learningMemory);
+          suggestedExpenseAccountId = cat.categoryId;
+          suggestedExpenseAccountName = cat.categoryName;
+          merchantDisplay = cat.canonicalMerchant || cleanName;
+        } else if (isMaskedSelfTransfer) {
+          txKind = 'transfer';
+          isP2pTransfer = true;
+        } else if (isP2pOut) {
+          txKind = 'expense';
+          isP2pTransfer = true;
+          suggestedExpenseAccountId = uncatCat.id;
+          suggestedExpenseAccountName = uncatCat.name;
+        } else {
+          txKind = 'expense';
+          const cat = resolveCategoryForMerchant(cleanName, categories, merchantRules, learningMemory);
+          suggestedExpenseAccountId = cat.categoryId;
+          suggestedExpenseAccountName = cat.categoryName;
+          merchantDisplay = cat.canonicalMerchant || cleanName;
+        }
+
         items.push({
-          merchantName: (cat.canonicalMerchant || cleanName).slice(0, 120),
+          merchantName: merchantDisplay.slice(0, 120),
           occurredAt: txDateIso ?? postingDateIso ?? new Date().toISOString(),
           amountCents: pendingAmountCents,
           txKind,
-          suggestedExpenseAccountId: cat.categoryId,
-          suggestedExpenseAccountName: cat.categoryName,
+          suggestedExpenseAccountId,
+          suggestedExpenseAccountName,
+          isP2pTransfer: isP2pTransfer || undefined,
           isPaymentNotice,
           receiptKey: receiptKey ?? null,
           note: '本機離線截圖讀單',
@@ -296,7 +354,8 @@ function parseMultiLineBankAppCards(
     postingDateIso = null;
     txDateIso = null;
     pendingAmountCents = null;
-    pendingIsCredit = false;
+    pendingHasCr = false;
+    pendingHasPlus = false;
   };
 
   for (const rawLine of lines) {
@@ -309,10 +368,34 @@ function parseMultiLineBankAppCards(
       continue;
     }
 
+    // 月份年份標題（如「11/2026」、「2026年11月」）更新 activeYear 並跳過
+    const ymHeader = /^(\d{1,2})\/(20\d{2})\s*[vˇ⌄]?$/i.exec(line);
+    if (ymHeader) {
+      flushCard();
+      activeYear = Number(ymHeader[2]);
+      continue;
+    }
+    const zhYmHeader = /^(20\d{2})\s*年\s*(\d{1,2})\s*月$/.exec(line);
+    if (zhYmHeader) {
+      flushCard();
+      activeYear = Number(zhYmHeader[1]);
+      continue;
+    }
+
+    // 略過 AlipayHK／錢包列表頂部統計及 UI 按鈕文字
+    if (
+      (/支出/.test(line) && /收入/.test(line)) ||
+      /^(?:支出|收入)\s*(?:HKD|HK\$|\$)/i.test(line) ||
+      /^(?:申請匯出|收支總覽|篩選)[>\sˇ⌄v]*$/i.test(line) ||
+      /^(?:(?:全部|過數|餘額|淘寶|匯款|篩選)[\sˇ⌄v]*)+$/.test(line)
+    ) {
+      continue;
+    }
+
     const amtMatch = amountRe.exec(line);
     const hasTxDateLabel = /交易日期|transaction\s*date/i.test(line);
     const hasPostDateLabel = /記[賬帳]日期|posting\s*date/i.test(line);
-    const parsedDate = parseDateFromTextLine(line, defaultYear);
+    const parsedDate = parseDateFromTextLine(line, activeYear);
 
     const isMerchantHeading =
       /^##/.test(line) ||
@@ -343,8 +426,10 @@ function parseMultiLineBankAppCards(
     }
 
     if (amtMatch) {
-      const rawNum = amtMatch[1]!.replace(/[\s,]/g, '');
-      const hasCr = Boolean(amtMatch[2]) || rawNum.startsWith('+');
+      const leadSign = amtMatch[1] ?? '';
+      const rawNum = amtMatch[2]!.replace(/[\s,]/g, '');
+      const hasCr = Boolean(amtMatch[3]);
+      const hasPlus = leadSign === '+' || rawNum.startsWith('+');
       try {
         const cents = parseHkdStringToCents(rawNum.replace(/^[+-]/, ''));
         if (cents > 0 && cents <= 100_000_000) {
@@ -356,7 +441,8 @@ function parseMultiLineBankAppCards(
             }
           }
           pendingAmountCents = cents;
-          pendingIsCredit = hasCr;
+          pendingHasCr = hasCr;
+          pendingHasPlus = hasPlus;
         }
       } catch {
         // ignore invalid number

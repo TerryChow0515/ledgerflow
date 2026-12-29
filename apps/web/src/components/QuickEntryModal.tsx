@@ -1177,7 +1177,8 @@ export function QuickEntryModal({
     setError(null);
     setSubmitting(true);
     try {
-      const defaultExp = visibleExpenseAccounts[0]?.id ?? expenseAccounts[0]?.id ?? null;
+      const uncatAcc = expenseAccounts.find((a) => a.name === '待分類');
+      const defaultExp = uncatAcc?.id ?? visibleExpenseAccounts[0]?.id ?? expenseAccounts[0]?.id ?? null;
       const existingEntries = vaultSnapshot?.entries ?? (await loadVault()).entries;
       const fpsMatches = findFpsPassThroughMatches(
         existingEntries,
@@ -1190,6 +1191,7 @@ export function QuickEntryModal({
           expenseAccountId: item.suggestedExpenseAccountId || defaultExp,
           receiptKey: item.receiptKey ?? null,
         })),
+        { windowHours: 48 },
       );
 
       const toUpgrade: Array<{
@@ -1199,20 +1201,26 @@ export function QuickEntryModal({
         receiptKey?: string | null;
         noteSuffix?: string | null;
       }> = [];
-      const toInsert: ReceiptOcrBatchItemDto[] = [];
+      const toInsertByAccount = new Map<string, ReceiptOcrBatchItemDto[]>();
 
       items.forEach((item, idx) => {
         const matchedFps = fpsMatches.upgradeTargetsByIncomingId.get(String(idx));
-        if (matchedFps && item.txKind === 'expense') {
+        if (matchedFps && (item.txKind === 'expense' || item.txKind === 'transfer')) {
           toUpgrade.push({
             targetEntryId: matchedFps.id,
             merchantName: item.merchantName.trim() || '收據消費',
-            expenseAccountId: item.suggestedExpenseAccountId || defaultExp,
+            expenseAccountId:
+              item.txKind === 'expense'
+                ? (item.suggestedExpenseAccountId || defaultExp)
+                : defaultExp,
             receiptKey: item.receiptKey ?? null,
             noteSuffix: '批次收據穿透配對',
           });
         } else {
-          toInsert.push(item);
+          const effAccId = item.overrideAccountId || targetAccountId;
+          const bucket = toInsertByAccount.get(effAccId) ?? [];
+          bucket.push(item);
+          toInsertByAccount.set(effAccId, bucket);
         }
       });
 
@@ -1220,33 +1228,50 @@ export function QuickEntryModal({
         await api.applyFpsPassThroughUpgrades(toUpgrade);
       }
 
-      if (toInsert.length > 0) {
+      const fallbackBankForTransfer = (excludeId: string) =>
+        assetAccounts.find((a) => a.id !== excludeId && a.subType === 'bank')?.id ??
+        assetAccounts.find((a) => a.id !== excludeId)?.id ??
+        null;
+
+      for (const [accId, groupItems] of toInsertByAccount.entries()) {
         await api.commitCsvImport(
           {
-            accountId: targetAccountId,
-            rows: toInsert.map((item) => ({
-              occurredAt: item.occurredAt || new Date().toISOString(),
-              merchantName: item.merchantName.trim() || '銀行截圖消費',
-              txKind: item.txKind,
-              amountCents: item.amountCents,
-              expenseAccountId:
-                item.txKind === 'expense' || item.txKind === 'refund'
-                  ? (item.suggestedExpenseAccountId || defaultExp)
-                  : null,
-              receiptKey: item.receiptKey ?? null,
-              excludeFromBudget: false,
-              note: item.note ?? '批次讀單匯入',
-            })),
+            accountId: accId,
+            rows: groupItems.map((item) => {
+              const isTransfer = item.txKind === 'transfer';
+              const resolvedCounter = isTransfer
+                ? (item.counterAccountId && item.counterAccountId !== accId
+                    ? item.counterAccountId
+                    : fallbackBankForTransfer(accId))
+                : null;
+              const finalTxKind: 'expense' | 'income' | 'refund' | 'transfer' =
+                isTransfer && !resolvedCounter ? 'expense' : item.txKind;
+              return {
+                occurredAt: item.occurredAt || new Date().toISOString(),
+                merchantName: item.merchantName.trim() || '銀行截圖消費',
+                txKind: finalTxKind,
+                amountCents: item.amountCents,
+                counterAccountId: finalTxKind === 'transfer' ? resolvedCounter : null,
+                expenseAccountId:
+                  finalTxKind === 'expense' || finalTxKind === 'refund'
+                    ? (item.suggestedExpenseAccountId || defaultExp)
+                    : null,
+                receiptKey: item.receiptKey ?? null,
+                excludeFromBudget: false,
+                note: item.note ?? '批次讀單匯入',
+              };
+            }),
           },
           { preserveCurrentBalance: preserveBalance },
         );
       }
       for (const item of items) {
         try {
+          const effAccId = item.overrideAccountId || targetAccountId;
           await api.recordLearningFeedback({
             rawMerchantName: item.merchantName.trim() || '銀行截圖消費',
             txKind: item.txKind,
-            accountId: targetAccountId,
+            accountId: effAccId,
             expenseAccountId:
               item.txKind === 'expense' || item.txKind === 'refund'
                 ? (item.suggestedExpenseAccountId || defaultExp)
@@ -2784,7 +2809,7 @@ export function QuickEntryModal({
             <ReceiptOcrPreview
               draft={ocrDraft}
               paymentAccounts={paymentAccounts}
-              expenseAccounts={visibleExpenseAccounts}
+              expenseAccounts={expenseAccounts}
               existingEntries={vaultSnapshot?.entries ?? []}
               defaultAccountId={accountId}
               posting={submitting}

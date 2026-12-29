@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  ArrowLeftRight,
   Check,
   ClipboardPaste,
   Loader2,
@@ -13,6 +14,7 @@ import {
   isNonLiquidAssetSubType,
   type AccountDto,
 } from '@ledgerflow/shared';
+import { localApplyFpsPassThroughUpgrades } from '../lib/fps-passthrough';
 import { formatFriendlyErrorMessage } from '../lib/error-i18n';
 import { displayHkd, usePrivacyMode } from '../lib/privacy';
 import {
@@ -140,7 +142,33 @@ export function SmsImportModal({
     setCommitting(true);
     try {
       let imported = 0;
+      const toUpgrade: Array<{
+        targetEntryId: string;
+        merchantName: string;
+        expenseAccountId?: string | null;
+        noteSuffix?: string | null;
+      }> = [];
+      const toInsert: ParsedHkSmsTransaction[] = [];
+
       for (const row of selectedRows) {
+        if (row.matchedFpsUpgradeEntryId && (row.txKind === 'expense' || row.txKind === 'transfer')) {
+          toUpgrade.push({
+            targetEntryId: row.matchedFpsUpgradeEntryId,
+            merchantName: row.merchantName.trim() || 'SMS 通知交易',
+            expenseAccountId: row.txKind === 'expense' ? (row.expenseAccountId ?? null) : null,
+            noteSuffix: 'SMS／錢包紀錄穿透配對',
+          });
+        } else {
+          toInsert.push(row);
+        }
+      }
+
+      if (toUpgrade.length > 0) {
+        const upRes = await localApplyFpsPassThroughUpgrades(toUpgrade);
+        imported += upRes.upgradedCount;
+      }
+
+      for (const row of toInsert) {
         let targetAccountId = row.suggestedAccountId ?? '';
         if (row.txKind === 'income') {
           if (!activeAssets.some((a) => a.id === targetAccountId)) {
@@ -317,6 +345,17 @@ export function SmsImportModal({
                       <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${badge.cls}`}>
                         {badge.label}
                       </span>
+                      {row.matchedFpsUpgradeEntryId && (
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded bg-[#007AFF]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[#007AFF] dark:bg-[#0A84FF]/22 dark:text-[#64D2FF]">
+                          <ArrowLeftRight className="h-2.5 w-2.5" />
+                          銀行自動轉帳 · 已配對「{row.matchedFpsAccountName || '銀行'}」（將升級原紀錄免重計）
+                        </span>
+                      )}
+                      {row.possibleBankAutopay && (
+                        <span className="shrink-0 rounded bg-[#FF9500]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[#C93400] dark:bg-[#FF9F0A]/22 dark:text-[#FF9F0A]">
+                          高於餘額 · 疑為銀行自動轉帳
+                        </span>
+                      )}
                       {row.isDuplicate && (
                         <span className="shrink-0 rounded bg-[#FF9500]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[#C93400] dark:bg-[#FF9F0A]/22 dark:text-[#FF9F0A]">
                           疑似重複

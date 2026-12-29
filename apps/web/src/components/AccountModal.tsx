@@ -574,7 +574,7 @@ export function AccountModal({ open, account, onClose, onSuccess }: AccountModal
               <div className="space-y-2.5 rounded-2xl bg-[#007AFF]/8 p-3 dark:bg-[#0A84FF]/14">
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-xs font-semibold text-[#007AFF] dark:text-[#64D2FF]">
-                    {curInfo.flag} {curCode} 原幣持倉與匯兌損益（選填）
+                    {curCode} 原幣持倉與匯兌損益（選填）
                   </p>
                   <button
                     type="button"

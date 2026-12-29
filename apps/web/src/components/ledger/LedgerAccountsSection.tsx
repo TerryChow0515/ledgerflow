@@ -499,7 +499,6 @@ export function LedgerAccountsSection({
                     {fxVal && (
                       <div className="mt-1 flex flex-wrap items-center gap-1">
                         <span className="rounded-md bg-[#007AFF]/12 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#64D2FF]">
-                          {getCurrencyInfo(fxVal.currency).flag}{' '}
                           {hideAmounts
                             ? `${getCurrencyInfo(fxVal.currency).symbol}••••`
                             : formatForeignAmount(fxVal.foreignBalanceCents, fxVal.currency)}

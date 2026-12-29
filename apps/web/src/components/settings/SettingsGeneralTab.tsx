@@ -10,6 +10,7 @@ import {
   Info,
   Lock,
   Mail,
+  Pencil,
   Sparkles,
   Trash2,
   X,
@@ -105,6 +106,12 @@ export function SettingsGeneralTab({
   const [tplAmount, setTplAmount] = useState('');
   const [tplCatId, setTplCatId] = useState('');
   const [tplAccId, setTplAccId] = useState('');
+  const [editingTplId, setEditingTplId] = useState<string | null>(null);
+  const [editTplIcon, setEditTplIcon] = useState('zap');
+  const [editTplTitle, setEditTplTitle] = useState('');
+  const [editTplAmount, setEditTplAmount] = useState('');
+  const [editTplCatId, setEditTplCatId] = useState('');
+  const [editTplAccId, setEditTplAccId] = useState('');
 
   const sinkingFundsSectionRef = useRef<HTMLDivElement | null>(null);
 
@@ -655,14 +662,49 @@ export function SettingsGeneralTab({
       {/* 常用快捷範本管理（1 秒入帳） */}
       {showBudget && (
       <section className="ios-card space-y-3 p-4">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Zap className="h-4 w-4 text-[#FF9500] dark:text-[#FF9F0A]" />
             <h3 className="text-[15px] font-semibold text-[#1D1D1F] dark:text-white">
               常用快捷範本（{templates.length}）
             </h3>
           </div>
-          <span className="text-[11px] text-[#8E8E93]">顯示於 + 記帳頂部</span>
+          {(() => {
+            const seen = new Set<string>();
+            const dupIds: string[] = [];
+            for (const t of templates) {
+              const k = `${t.txKind}::${t.title.trim().toLowerCase()}`;
+              if (seen.has(k)) dupIds.push(t.id);
+              else seen.add(k);
+            }
+            if (dupIds.length === 0) {
+              return <span className="text-[11px] text-[#8E8E93]">顯示於 + 記帳頂部</span>;
+            }
+            return (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={async () => {
+                  setError(null);
+                  setSaving(true);
+                  try {
+                    for (const id of dupIds) {
+                      await api.deleteTemplate(id);
+                    }
+                    onTemplatesChanged?.();
+                    showToast(`已清理 ${dupIds.length} 個重複範本`);
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : '清理重複範本失敗');
+                  } finally {
+                    setSaving(false);
+                  }
+                }}
+                className="rounded-full bg-[#FF9500]/14 px-2.5 py-1 text-[11px] font-semibold text-[#C93400] transition active:opacity-75 dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]"
+              >
+                清理重複範本 ({dupIds.length})
+              </button>
+            );
+          })()}
         </div>
 
         <form
@@ -759,38 +801,163 @@ export function SettingsGeneralTab({
 
         <div className="divide-y divide-black/[0.06] dark:divide-white/[0.08]">
           {templates.map((tpl) => (
-            <div key={tpl.id} className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0">
-              <div className="min-w-0 flex-1">
-                <p className="flex items-center gap-1.5 truncate text-[13px] font-semibold text-[#1D1D1F] dark:text-white">
-                  <EntityIcon icon={tpl.icon} size={14} className="lf-accent-text" />
-                  <span className="truncate">{tpl.title}</span>
-                  {tpl.amountCents ? (
-                    <span className="ml-1 text-[12px] font-medium tabular-nums text-[#007AFF] dark:text-[#0A84FF]">
-                      {displayHkd(tpl.amountCents, hideAmounts)}
+            <div key={tpl.id} className="py-2 first:pt-0 last:pb-0">
+              {editingTplId === tpl.id ? (
+                <div className="space-y-2 rounded-2xl bg-[#F2F2F7] p-2.5 dark:bg-[#2C2C2E]">
+                  <div className="flex items-center gap-1.5">
+                    <span className="lf-icon-squircle flex h-9 w-9 shrink-0 items-center justify-center rounded-xl">
+                      <EntityIcon icon={editTplIcon} size={15} />
                     </span>
-                  ) : null}
-                </p>
-                <p className="truncate text-[11px] text-[#8E8E93]">
-                  {tpl.expenseAccountName ?? tpl.counterAccountName ?? tpl.txKind}
-                  {tpl.accountName ? ` · ${tpl.accountName}` : ''}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    await api.deleteTemplate(tpl.id);
-                    onTemplatesChanged?.();
-                    showToast(`已刪除範本「${tpl.title}」`);
-                  } catch (err) {
-                    setError(err instanceof Error ? err.message : '刪除範本失敗');
-                  }
-                }}
-                aria-label={`刪除範本 ${tpl.title}`}
-                className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg p-2 text-[#8E8E93] hover:bg-[#FF3B30]/10 hover:text-[#FF3B30]"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
+                    <input
+                      type="text"
+                      value={editTplTitle}
+                      onChange={(e) => setEditTplTitle(e.target.value)}
+                      placeholder="範本名稱"
+                      className="min-w-0 flex-1 rounded-xl bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1D1D1F] dark:bg-[#1C1C1E] dark:text-white"
+                    />
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={editTplAmount}
+                      onChange={(e) => setEditTplAmount(e.target.value)}
+                      placeholder="金額(選填)"
+                      className="w-20 rounded-xl bg-white px-2 py-1.5 text-right text-xs tabular-nums text-[#1D1D1F] dark:bg-[#1C1C1E] dark:text-white"
+                    />
+                  </div>
+                  <VectorIconPicker
+                    value={editTplIcon}
+                    options={TEMPLATE_ICON_OPTIONS}
+                    onChange={(next) => setEditTplIcon(next)}
+                    columns={4}
+                    compact
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {tpl.txKind !== 'transfer' && (
+                      <select
+                        value={editTplCatId}
+                        onChange={(e) => setEditTplCatId(e.target.value)}
+                        className="min-w-0 flex-1 rounded-xl bg-white px-2 py-1.5 text-xs text-[#1D1D1F] dark:bg-[#1C1C1E] dark:text-white"
+                      >
+                        <option value="">不指定分類</option>
+                        {visibleExpenseAccounts.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <select
+                      value={editTplAccId}
+                      onChange={(e) => setEditTplAccId(e.target.value)}
+                      className="min-w-0 flex-1 rounded-xl bg-white px-2 py-1.5 text-xs text-[#1D1D1F] dark:bg-[#1C1C1E] dark:text-white"
+                    >
+                      <option value="">不指定帳戶</option>
+                      {settings.paymentAccounts.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setEditingTplId(null)}
+                      className="rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-[#6E6E73] dark:bg-[#1C1C1E] dark:text-[#AEAEB2]"
+                    >
+                      取消
+                    </button>
+                    <button
+                      type="button"
+                      disabled={saving || !editTplTitle.trim()}
+                      onClick={async () => {
+                        setError(null);
+                        try {
+                          const amountCents = editTplAmount.trim()
+                            ? parseHkdStringToCents(editTplAmount)
+                            : null;
+                          if (amountCents !== null && amountCents <= 0) {
+                            throw new Error('預設金額須大於 HK$0.00（或留空）');
+                          }
+                          setSaving(true);
+                          await api.updateTemplate(tpl.id, {
+                            title: editTplTitle.trim(),
+                            icon: editTplIcon.trim() || 'zap',
+                            merchantName: editTplTitle.trim(),
+                            amountCents,
+                            accountId: editTplAccId || null,
+                            expenseAccountId:
+                              tpl.txKind === 'transfer' ? null : editTplCatId || null,
+                          });
+                          setEditingTplId(null);
+                          onTemplatesChanged?.();
+                          showToast(`已更新範本「${editTplTitle.trim()}」`);
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : '更新範本失敗');
+                        } finally {
+                          setSaving(false);
+                        }
+                      }}
+                      className="lf-accent-bg rounded-xl px-3 py-1.5 text-xs font-semibold disabled:opacity-50"
+                    >
+                      儲存
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="flex items-center gap-1.5 truncate text-[13px] font-semibold text-[#1D1D1F] dark:text-white">
+                      <EntityIcon icon={tpl.icon} size={14} className="lf-accent-text" />
+                      <span className="truncate">{tpl.title}</span>
+                      {tpl.amountCents ? (
+                        <span className="ml-1 text-[12px] font-medium tabular-nums text-[#007AFF] dark:text-[#0A84FF]">
+                          {displayHkd(tpl.amountCents, hideAmounts)}
+                        </span>
+                      ) : null}
+                    </p>
+                    <p className="truncate text-[11px] text-[#8E8E93]">
+                      {tpl.expenseAccountName ?? tpl.counterAccountName ?? tpl.txKind}
+                      {tpl.accountName ? ` · ${tpl.accountName}` : ''}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingTplId(tpl.id);
+                        setEditTplIcon(tpl.icon || 'zap');
+                        setEditTplTitle(tpl.title);
+                        setEditTplAmount(
+                          tpl.amountCents ? centsToDecimalString(tpl.amountCents) : '',
+                        );
+                        setEditTplCatId(tpl.expenseAccountId ?? '');
+                        setEditTplAccId(tpl.accountId ?? '');
+                      }}
+                      aria-label={`編輯範本 ${tpl.title}`}
+                      className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg p-2 text-[#6E6E73] hover:bg-black/[0.05] dark:text-[#AEAEB2] dark:hover:bg-white/[0.08]"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await api.deleteTemplate(tpl.id);
+                          onTemplatesChanged?.();
+                          showToast(`已刪除範本「${tpl.title}」`);
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : '刪除範本失敗');
+                        }
+                      }}
+                      aria-label={`刪除範本 ${tpl.title}`}
+                      className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg p-2 text-[#8E8E93] hover:bg-[#FF3B30]/10 hover:text-[#FF3B30]"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           ))}
         </div>

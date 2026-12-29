@@ -46,8 +46,8 @@ export function FxSummarySection({
             return (
               <div key={item.currency} className="flex items-center justify-between gap-3 px-4 py-3">
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-[#F2F2F7] text-[18px] dark:bg-[#2C2C2E]">
-                    {info.flag}
+                  <div className="lf-icon-squircle flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] text-[11px] font-bold">
+                    {info.code}
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">

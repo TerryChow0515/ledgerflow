@@ -857,7 +857,7 @@ export function SettingsCloudSyncSection({
 
           {aiProvider === 'gemini' && (
             <div className="rounded-xl border border-[#FF9500]/35 bg-[#FF9500]/12 px-3 py-2 text-[11px] font-semibold leading-relaxed text-[#C93400] dark:border-[#FF9F0A]/35 dark:bg-[#FF9F0A]/18 dark:text-[#FF9F0A]">
-              🇭🇰 香港網絡提示：Google Gemini 官方 API 限制香港 IP 直連（未開 VPN 會連線失敗）；香港用戶推薦點選左方「OpenRouter」免 VPN 直連。
+              香港網絡提示：Google Gemini 官方 API 限制香港 IP 直連（未開 VPN 會連線失敗）；香港用戶推薦點選左方「OpenRouter」免 VPN 直連。
             </div>
           )}
 

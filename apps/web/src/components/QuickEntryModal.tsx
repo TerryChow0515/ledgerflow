@@ -3,11 +3,14 @@ import {
   BookmarkPlus,
   Calendar,
   Camera,
+  ChevronDown,
+  ChevronUp,
   Delete,
   ExternalLink,
   FileText,
   Mic,
   MicOff,
+  Pencil,
   Plus,
   Repeat,
   ShieldCheck,
@@ -37,7 +40,7 @@ import {
   type ReceiptOcrDraftDto,
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
-import { EntityIcon } from './EntityIcon';
+import { EntityIcon, TEMPLATE_ICON_OPTIONS, VectorIconPicker } from './EntityIcon';
 import {
   formatBpsAsPercent,
   recommendBestCardForExpense,
@@ -270,6 +273,13 @@ export function QuickEntryModal({
   } | null>(null);
   const [vaultSnapshot, setVaultSnapshot] = useState<LedgerVaultData | null>(null);
   const [savingTemplate, setSavingTemplate] = useState(false);
+  const [manageTemplatesMode, setManageTemplatesMode] = useState(false);
+  const [tplEditorOpen, setTplEditorOpen] = useState(false);
+  const [editingTplId, setEditingTplId] = useState<string | null>(null);
+  const [tplDraftTitle, setTplDraftTitle] = useState('');
+  const [tplDraftAmount, setTplDraftAmount] = useState('');
+  const [tplDraftIcon, setTplDraftIcon] = useState('zap');
+  const [showMoreOptions, setShowMoreOptions] = useState(false);
   const [listening, setListening] = useState(false);
   const { toast, showToast: showBriefToast, clearToast } = useToast(2200);
   const [error, setError] = useState<string | null>(null);
@@ -286,6 +296,16 @@ export function QuickEntryModal({
     () => expenseAccounts.filter((a) => a.name !== '待分類'),
     [expenseAccounts],
   );
+  const duplicateTemplateIds = useMemo(() => {
+    const seen = new Set<string>();
+    const dups: string[] = [];
+    for (const tpl of templates) {
+      const key = `${tpl.txKind}::${tpl.title.trim().toLowerCase()}`;
+      if (seen.has(key)) dups.push(tpl.id);
+      else seen.add(key);
+    }
+    return dups;
+  }, [templates]);
 
   const iconByAccountId = useMemo(() => {
     const map = new Map<string, string>();
@@ -328,6 +348,10 @@ export function QuickEntryModal({
     setError(null);
     setPendingGuardConfirm(null);
     setRevealAppliedAmount(false);
+    setManageTemplatesMode(false);
+    setTplEditorOpen(false);
+    setEditingTplId(null);
+    setShowMoreOptions(false);
     clearToast();
     setOcrDraft(null);
     setParsingOcr(false);
@@ -426,6 +450,10 @@ export function QuickEntryModal({
     setError(null);
     setPendingGuardConfirm(null);
     setRevealAppliedAmount(false);
+    setManageTemplatesMode(false);
+    setTplEditorOpen(false);
+    setEditingTplId(null);
+    setShowMoreOptions(false);
     clearToast();
     setOcrDraft(null);
     setPreserveCurrentBalance(false);
@@ -694,36 +722,139 @@ export function QuickEntryModal({
     showBriefToast(`已套用範本「${tpl.title}」`);
   }
 
-  async function handleSaveCurrentAsTemplate() {
+  function openCreateTemplateEditor() {
     setError(null);
     const cat = visibleExpenseAccounts.find((c) => c.id === expenseAccountId);
-    const title = (merchantName.trim() || cat?.name || '常用記帳').slice(0, 20);
-    const icon =
+    const defaultTitle = (merchantName.trim() || cat?.name || '常用記帳').slice(0, 20);
+    const defaultIcon =
       txKind === 'transfer'
         ? 'card'
         : txKind === 'income'
           ? 'salary'
           : (cat && (iconByAccountId.get(cat.id) || cat.icon)) || 'zap';
+    setEditingTplId(null);
+    setTplDraftTitle(defaultTitle);
+    setTplDraftAmount(
+      !isForeign && enteredCents && enteredCents > 0 ? centsToInputStr(enteredCents) : '',
+    );
+    setTplDraftIcon(defaultIcon);
+    setTplEditorOpen(true);
+  }
+
+  function openEditTemplateEditor(tpl: QuickTemplateDto) {
+    setError(null);
+    setEditingTplId(tpl.id);
+    setTplDraftTitle(tpl.title);
+    setTplDraftAmount(tpl.amountCents && tpl.amountCents > 0 ? centsToInputStr(tpl.amountCents) : '');
+    setTplDraftIcon(tpl.icon || 'zap');
+    setTplEditorOpen(true);
+  }
+
+  async function handleCommitTemplateEditor() {
+    setError(null);
+    const title = tplDraftTitle.trim().slice(0, 24);
+    if (!title) {
+      setError('請輸入範本名稱');
+      return;
+    }
+    let amountCents: number | null = null;
+    if (tplDraftAmount.trim()) {
+      try {
+        amountCents = parseHkdStringToCents(tplDraftAmount.trim());
+        if (amountCents <= 0) throw new Error('預設金額須大於 HK$0.00（或留空）');
+      } catch (err) {
+        setError(err instanceof Error ? err.message : '預設金額格式無效');
+        return;
+      }
+    }
+    const icon = tplDraftIcon.trim() || 'zap';
 
     setSavingTemplate(true);
     try {
-      await api.createTemplate({
-        title,
-        icon,
-        txKind,
-        merchantName: merchantName.trim() || title,
-        amountCents: !isForeign && enteredCents && enteredCents > 0 ? enteredCents : null,
-        accountId: accountId || null,
-        counterAccountId: txKind === 'transfer' ? counterAccountId || null : null,
-        expenseAccountId:
-          txKind === 'expense' || txKind === 'refund' ? expenseAccountId || null : null,
-        note: note.trim() ? note.trim() : null,
-        excludeFromBudget: !includeInBudget,
-      });
+      if (editingTplId) {
+        await api.updateTemplate(editingTplId, {
+          title,
+          icon,
+          merchantName: title,
+          amountCents,
+        });
+        showBriefToast(`已更新範本「${title}」`);
+      } else {
+        const existingSame = templates.find(
+          (t) => t.txKind === txKind && t.title.trim().toLowerCase() === title.toLowerCase(),
+        );
+        if (existingSame) {
+          await api.updateTemplate(existingSame.id, {
+            title,
+            icon,
+            merchantName: title,
+            amountCents,
+            accountId: accountId || null,
+            counterAccountId: txKind === 'transfer' ? counterAccountId || null : null,
+            expenseAccountId:
+              txKind === 'expense' || txKind === 'refund' ? expenseAccountId || null : null,
+            note: note.trim() ? note.trim() : null,
+            excludeFromBudget: !includeInBudget,
+          });
+          showBriefToast(`已更新同名範本「${title}」`);
+        } else {
+          await api.createTemplate({
+            title,
+            icon,
+            txKind,
+            merchantName: title,
+            amountCents,
+            accountId: accountId || null,
+            counterAccountId: txKind === 'transfer' ? counterAccountId || null : null,
+            expenseAccountId:
+              txKind === 'expense' || txKind === 'refund' ? expenseAccountId || null : null,
+            note: note.trim() ? note.trim() : null,
+            excludeFromBudget: !includeInBudget,
+          });
+          showBriefToast(`已儲存常用範本「${title}」`);
+        }
+      }
+      setTplEditorOpen(false);
+      setEditingTplId(null);
       onTemplatesChanged?.();
-      showBriefToast(`已存為常用範本「${icon} ${title}」`);
     } catch (err) {
       setError(err instanceof Error ? err.message : '儲存範本失敗');
+    } finally {
+      setSavingTemplate(false);
+    }
+  }
+
+  async function handleDeleteTemplateById(tpl: QuickTemplateDto) {
+    setError(null);
+    setSavingTemplate(true);
+    try {
+      await api.deleteTemplate(tpl.id);
+      if (editingTplId === tpl.id) {
+        setTplEditorOpen(false);
+        setEditingTplId(null);
+      }
+      onTemplatesChanged?.();
+      showBriefToast(`已刪除範本「${tpl.title}」`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '刪除範本失敗');
+    } finally {
+      setSavingTemplate(false);
+    }
+  }
+
+  async function handleDeduplicateTemplates() {
+    if (duplicateTemplateIds.length === 0) return;
+    setError(null);
+    setSavingTemplate(true);
+    try {
+      for (const id of duplicateTemplateIds) {
+        await api.deleteTemplate(id);
+      }
+      onTemplatesChanged?.();
+      showBriefToast(`已清理 ${duplicateTemplateIds.length} 個重複範本`);
+      setManageTemplatesMode(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '清理重複範本失敗');
     } finally {
       setSavingTemplate(false);
     }
@@ -1637,19 +1768,19 @@ export function QuickEntryModal({
       open={open}
       onClose={onClose}
       ariaLabel="快速記帳"
-      panelClassName="flex max-h-[95dvh] flex-col overflow-hidden"
+      panelClassName="flex max-h-[94dvh] w-full flex-col overflow-hidden"
     >
       {/* 頂部標題與 iOS Segmented Control 4 模式切換 */}
-      <div className="shrink-0 px-4 pb-2 pt-2 sm:pt-4">
-        <div className="mb-2.5 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <h2 className="text-[17px] font-bold tracking-tight text-[#1D1D1F] dark:text-white">
+      <div className="w-full min-w-0 shrink-0 border-b border-black/[0.06] px-4 pb-2.5 pt-1.5 dark:border-white/[0.08] sm:pt-4">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <h2 className="truncate text-[17px] font-bold tracking-tight text-[#1D1D1F] dark:text-white">
               快速記帳
             </h2>
             <button
               type="button"
               onClick={() => setContinuousMode((v) => !v)}
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
+              className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
                 continuousMode
                   ? 'bg-[#007AFF]/14 text-[#007AFF] dark:bg-[#0A84FF]/22 dark:text-[#0A84FF]'
                   : 'bg-[#767680]/12 text-[#8E8E93] dark:bg-[#767680]/28'
@@ -1663,36 +1794,61 @@ export function QuickEntryModal({
           <button
             type="button"
             onClick={onClose}
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-[#767680]/14 text-[#6E6E73] transition active:scale-95 dark:bg-[#767680]/28 dark:text-[#AEAEB2]"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#767680]/14 text-[#6E6E73] transition active:scale-95 dark:bg-[#767680]/28 dark:text-[#AEAEB2]"
             aria-label="關閉"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-          <div className="ios-segmented grid grid-cols-4">
-            {TABS.map((tab) => {
-              const active = txKind === tab.kind;
-              return (
-                <button
-                  key={tab.kind}
-                  type="button"
-                  onClick={() => handleSwitchTxKind(tab.kind)}
-                  className={`py-1.5 text-[12px] font-semibold transition ${
-                    active
-                      ? 'ios-segmented-item-active'
-                      : 'text-[#6E6E73] dark:text-[#98989D]'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
+        <div className="ios-segmented grid grid-cols-4">
+          {TABS.map((tab) => {
+            const active = txKind === tab.kind;
+            return (
+              <button
+                key={tab.kind}
+                type="button"
+                onClick={() => handleSwitchTxKind(tab.kind)}
+                className={`py-1.5 text-[12px] font-semibold transition ${
+                  active
+                    ? 'ios-segmented-item-active'
+                    : 'text-[#6E6E73] dark:text-[#98989D]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
 
-          {/* 1 秒入帳常用範本列 */}
-          <div className="no-scrollbar mt-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
-            {templates.map((tpl) => (
+        {/* 1 秒入帳常用範本列（支援編輯、刪除與一鍵清理重複） */}
+        <div className="no-scrollbar mt-2 flex w-full min-w-0 items-center gap-1.5 overflow-x-auto pb-0.5">
+          {templates.map((tpl) =>
+            manageTemplatesMode ? (
+              <div
+                key={tpl.id}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white py-1 pl-2.5 pr-1 text-[11px] font-semibold text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.04)] ring-1 ring-black/[0.08] dark:bg-[#2C2C2E] dark:text-white dark:ring-white/[0.12]"
+              >
+                <button
+                  type="button"
+                  onClick={() => openEditTemplateEditor(tpl)}
+                  className="inline-flex items-center gap-1 active:opacity-70"
+                >
+                  <EntityIcon icon={tpl.icon || 'zap'} size={13} className="lf-accent-text" />
+                  <span>{tpl.title}</span>
+                  <Pencil className="h-2.5 w-2.5 text-[#8E8E93]" />
+                </button>
+                <button
+                  type="button"
+                  disabled={savingTemplate}
+                  onClick={() => void handleDeleteTemplateById(tpl)}
+                  aria-label={`刪除範本 ${tpl.title}`}
+                  className="flex h-4.5 w-4.5 items-center justify-center rounded-full bg-[#FF3B30]/14 text-[#FF3B30] dark:bg-[#FF453A]/20 dark:text-[#FF453A]"
+                >
+                  <X className="h-2.5 w-2.5" />
+                </button>
+              </div>
+            ) : (
               <button
                 key={tpl.id}
                 type="button"
@@ -1710,125 +1866,303 @@ export function QuickEntryModal({
                   </span>
                 ) : null}
               </button>
-            ))}
+            ),
+          )}
+
+          {duplicateTemplateIds.length > 0 && (
             <button
               type="button"
               disabled={savingTemplate}
-              onClick={() => void handleSaveCurrentAsTemplate()}
-              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#007AFF]/10 px-2.5 py-1 text-[11px] font-semibold text-[#007AFF] transition active:opacity-70 dark:bg-[#0A84FF]/18 dark:text-[#0A84FF]"
+              onClick={() => void handleDeduplicateTemplates()}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#FF9500]/16 px-2.5 py-1 text-[11px] font-semibold text-[#C93400] transition active:opacity-75 disabled:opacity-50 dark:bg-[#FF9F0A]/22 dark:text-[#FF9F0A]"
             >
-              <BookmarkPlus className="h-3 w-3" />
-              存為範本
+              清理重複 ({duplicateTemplateIds.length})
             </button>
-          </div>
+          )}
+
+          {templates.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setManageTemplatesMode((v) => !v)}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition active:opacity-75 ${
+                manageTemplatesMode
+                  ? 'lf-accent-bg'
+                  : 'bg-[#767680]/12 text-[#6E6E73] dark:bg-[#767680]/28 dark:text-[#AEAEB2]'
+              }`}
+            >
+              <Pencil className="h-3 w-3" />
+              {manageTemplatesMode ? '完成管理' : '管理'}
+            </button>
+          )}
+
+          <button
+            type="button"
+            disabled={savingTemplate}
+            onClick={openCreateTemplateEditor}
+            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#007AFF]/10 px-2.5 py-1 text-[11px] font-semibold text-[#007AFF] transition active:opacity-70 dark:bg-[#0A84FF]/18 dark:text-[#64D2FF]"
+          >
+            <BookmarkPlus className="h-3 w-3" />
+            存為範本
+          </button>
         </div>
 
-        {/* 中段可捲動區域：金額+幣種 + 分類/拆帳 + 帳戶/商戶 + 工具列 */}
-        <div className="flex-1 space-y-2.5 overflow-y-auto px-4 pb-3 pt-0.5">
-          {/* 金額與外幣切換卡片（v7.1 Apple Wallet 風格大數字顯示） */}
-          <div className="ios-card lf-card-rise px-4 py-3">
-            <div className="flex items-center justify-between gap-2">
-              <select
-                aria-label="選擇幣種"
-                value={currency}
-                onChange={(e) => void handleCurrencyChange(e.target.value)}
-                className="rounded-xl bg-[#F2F2F7] px-2.5 py-1.5 text-[12px] font-bold text-[#1D1D1F] outline-none transition active:scale-95 dark:bg-[#3A3A3C] dark:text-white"
+        {/* 內嵌範本新增／編輯卡（防止重覆建立同名範本） */}
+        {tplEditorOpen && (
+          <div className="mt-2 space-y-2 rounded-2xl border border-black/[0.06] bg-white p-3 shadow-xs dark:border-white/[0.1] dark:bg-[#2C2C2E]">
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] font-bold text-[#1D1D1F] dark:text-white">
+                {editingTplId ? '編輯常用範本' : '存為常用範本'}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setTplEditorOpen(false);
+                  setEditingTplId(null);
+                }}
+                aria-label="關閉範本編輯"
+                className="flex h-6 w-6 items-center justify-center rounded-full bg-[#767680]/12 text-[#6E6E73] dark:text-[#AEAEB2]"
               >
-                {SUPPORTED_CURRENCIES.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.flag} {c.code}
-                  </option>
-                ))}
-              </select>
-
-              <div className="text-right">
-                <p
-                  className={`min-h-[2.25rem] text-[31px] font-bold leading-tight tracking-[-0.03em] tabular-nums transition-colors ${
-                    !expr && !(splitMode && splitSumCents > 0)
-                      ? 'text-[#8E8E93]/70'
-                      : txKind === 'income' || txKind === 'refund'
-                        ? 'text-[#34C759] dark:text-[#30D158]'
-                        : txKind === 'transfer'
-                          ? 'text-[#007AFF] dark:text-[#0A84FF]'
-                          : 'text-[#1D1D1F] dark:text-white'
-                  }`}
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="lf-icon-squircle flex h-9 w-9 shrink-0 items-center justify-center rounded-xl">
+                <EntityIcon icon={tplDraftIcon} size={15} />
+              </span>
+              <input
+                type="text"
+                value={tplDraftTitle}
+                onChange={(e) => setTplDraftTitle(e.target.value)}
+                maxLength={24}
+                placeholder="範本名稱（例：午餐 / 港鐵）"
+                className="min-w-0 flex-1 rounded-xl bg-[#F2F2F7] px-2.5 py-1.5 text-xs font-semibold text-[#1D1D1F] outline-none dark:bg-[#1C1C1E] dark:text-white"
+              />
+              <input
+                type="text"
+                inputMode="decimal"
+                value={tplDraftAmount}
+                onChange={(e) => setTplDraftAmount(e.target.value)}
+                placeholder="金額(選填)"
+                className="w-24 shrink-0 rounded-xl bg-[#F2F2F7] px-2 py-1.5 text-right text-xs font-semibold tabular-nums text-[#1D1D1F] outline-none dark:bg-[#1C1C1E] dark:text-white"
+              />
+            </div>
+            <VectorIconPicker
+              value={tplDraftIcon}
+              options={TEMPLATE_ICON_OPTIONS}
+              onChange={(next) => setTplDraftIcon(next)}
+              columns={4}
+              compact
+            />
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              {editingTplId ? (
+                <button
+                  type="button"
+                  disabled={savingTemplate}
+                  onClick={() => {
+                    const target = templates.find((t) => t.id === editingTplId);
+                    if (target) void handleDeleteTemplateById(target);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-xl bg-[#FF3B30]/12 px-2.5 py-1.5 text-[11px] font-semibold text-[#FF3B30] disabled:opacity-50"
                 >
-                  {hideAmounts && !revealAppliedAmount && (expr || (splitMode && splitSumCents > 0))
-                    ? 'HK$••••'
-                    : (
-                      <>
-                        {isForeign ? `${curInfo.symbol}` : ''}
-                        {expr
-                          ? formatCalculatorExpressionWithCommas(expr)
-                          : splitMode && splitSumCents > 0
-                            ? formatCalculatorExpressionWithCommas(centsToInputStr(splitSumCents))
-                            : '0.00'}
-                      </>
-                    )}
-                </p>
-                {hideAmounts && !revealAppliedAmount && (expr || (splitMode && splitSumCents > 0)) && (
-                  <button
-                    type="button"
-                    onClick={() => setRevealAppliedAmount(true)}
-                    className="mt-0.5 rounded-full bg-[#767680]/12 px-2 py-0.5 text-[10px] font-semibold text-[#6E6E73] dark:bg-[#767680]/28 dark:text-[#AEAEB2]"
-                  >
-                    顯示金額
-                  </button>
-                )}
-                {showEvalPreview && enteredCents !== null && !(hideAmounts && !revealAppliedAmount) && (
-                  <p className="text-[12px] font-semibold tabular-nums text-[#007AFF] dark:text-[#0A84FF]">
-                    = {displayHkd(enteredCents, hideAmounts)}
-                  </p>
-                )}
-                {hasExcessDecimalPrecision(expr, evalValue) && enteredCents !== null && (
-                  <p className="mt-0.5 text-[10px] font-semibold tabular-nums text-[#C93400] dark:text-[#FF9F0A]">
-                    已自動四捨五入至兩位小數（
-                    {hideAmounts && !revealAppliedAmount
-                      ? 'HK$••••'
-                      : isForeign
-                        ? `${curInfo.symbol}${(enteredCents / 100).toLocaleString('en-US', {
-                            minimumFractionDigits: 2,
-                            maximumFractionDigits: 2,
-                          })}`
-                        : displayHkd(enteredCents, hideAmounts)}
-                    ）
-                  </p>
-                )}
-                {!expr && !splitMode && !isForeign && suggestedLastAmountCents && suggestedLastAmountCents > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('light');
-                      setExpr(centsToInputStr(suggestedLastAmountCents));
-                    }}
-                    className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#007AFF]/12 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-[#007AFF] transition active:scale-95 dark:bg-[#0A84FF]/20 dark:text-[#64D2FF]"
-                  >
-                    <Sparkles className="h-3 w-3" />
-                    帶入上次 {displayHkd(suggestedLastAmountCents, hideAmounts, { hideZeroCents: true })}
-                  </button>
-                )}
+                  <Trash2 className="h-3 w-3" />
+                  刪除
+                </button>
+              ) : (
+                <span className="text-[10px] text-[#8E8E93]">同名範本會自動覆蓋更新</span>
+              )}
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTplEditorOpen(false);
+                    setEditingTplId(null);
+                  }}
+                  className="rounded-xl bg-[#767680]/12 px-3 py-1.5 text-[11px] font-semibold text-[#6E6E73] dark:text-[#AEAEB2]"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  disabled={savingTemplate}
+                  onClick={() => void handleCommitTemplateEditor()}
+                  className="lf-accent-bg rounded-xl px-3 py-1.5 text-[11px] font-bold disabled:opacity-50"
+                >
+                  {savingTemplate ? '儲存中...' : editingTplId ? '更新範本' : '儲存範本'}
+                </button>
               </div>
             </div>
+          </div>
+        )}
+      </div>
 
-            {isForeign && (
-              <div className="mt-2 flex items-center justify-between gap-2 border-t border-black/[0.06] pt-2 text-[11px] dark:border-white/[0.08]">
-                <label className="inline-flex items-center gap-1.5 text-[#8E8E93]">
-                  <span>1 {currency} =</span>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    value={fxRateText}
-                    onChange={(e) => setFxRateText(e.target.value)}
-                    className="w-18 rounded-lg bg-[#F2F2F7] px-2 py-0.5 text-right font-semibold tabular-nums text-[#1D1D1F] outline-none dark:bg-[#3A3A3C] dark:text-white"
-                  />
-                  <span>HKD</span>
-                </label>
-                <span className="font-bold tabular-nums text-[#007AFF] dark:text-[#0A84FF]">
-                  {convertedHkdCents !== null ? `≈ ${displayHkd(convertedHkdCents, hideAmounts)}` : '輸入外幣金額'}
-                </span>
-              </div>
+      {/* 中段可捲動區域：統一金額＋帳戶商戶卡 + 4 欄向量分類 + 工具列 + 折疊進階 */}
+      <div className="w-full min-w-0 flex-1 space-y-2.5 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pb-3 pt-2.5">
+        {/* 統一金額與帳戶商戶主卡（移除 nested transform 動畫防 iOS 18 移位） */}
+        <div className="ios-card w-full min-w-0 space-y-2.5 overflow-hidden p-3.5">
+          <div className="flex w-full min-w-0 items-center justify-between gap-2">
+            <select
+              aria-label="選擇幣種"
+              value={currency}
+              onChange={(e) => void handleCurrencyChange(e.target.value)}
+              className="shrink-0 rounded-xl bg-[#F2F2F7] px-2.5 py-1.5 text-[12px] font-bold text-[#1D1D1F] outline-none transition active:scale-95 dark:bg-[#3A3A3C] dark:text-white"
+            >
+              {SUPPORTED_CURRENCIES.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.code}
+                </option>
+              ))}
+            </select>
+
+            <div className="min-w-0 flex-1 text-right">
+              <p
+                className={`min-h-[2.25rem] truncate text-[30px] font-bold leading-tight tracking-[-0.03em] tabular-nums transition-colors ${
+                  !expr && !(splitMode && splitSumCents > 0)
+                    ? 'text-[#8E8E93]/70'
+                    : txKind === 'income' || txKind === 'refund'
+                      ? 'text-[#34C759] dark:text-[#30D158]'
+                      : txKind === 'transfer'
+                        ? 'text-[#007AFF] dark:text-[#0A84FF]'
+                        : 'text-[#1D1D1F] dark:text-white'
+                }`}
+              >
+                {hideAmounts && !revealAppliedAmount && (expr || (splitMode && splitSumCents > 0))
+                  ? 'HK$••••'
+                  : (
+                    <>
+                      {isForeign ? `${curInfo.symbol}` : ''}
+                      {expr
+                        ? formatCalculatorExpressionWithCommas(expr)
+                        : splitMode && splitSumCents > 0
+                          ? formatCalculatorExpressionWithCommas(centsToInputStr(splitSumCents))
+                          : '0.00'}
+                    </>
+                  )}
+              </p>
+              {hideAmounts && !revealAppliedAmount && (expr || (splitMode && splitSumCents > 0)) && (
+                <button
+                  type="button"
+                  onClick={() => setRevealAppliedAmount(true)}
+                  className="mt-0.5 rounded-full bg-[#767680]/12 px-2 py-0.5 text-[10px] font-semibold text-[#6E6E73] dark:bg-[#767680]/28 dark:text-[#AEAEB2]"
+                >
+                  顯示金額
+                </button>
+              )}
+              {showEvalPreview && enteredCents !== null && !(hideAmounts && !revealAppliedAmount) && (
+                <p className="text-[12px] font-semibold tabular-nums text-[#007AFF] dark:text-[#0A84FF]">
+                  = {displayHkd(enteredCents, hideAmounts)}
+                </p>
+              )}
+              {hasExcessDecimalPrecision(expr, evalValue) && enteredCents !== null && (
+                <p className="mt-0.5 text-[10px] font-semibold tabular-nums text-[#C93400] dark:text-[#FF9F0A]">
+                  已自動四捨五入至兩位小數（
+                  {hideAmounts && !revealAppliedAmount
+                    ? 'HK$••••'
+                    : isForeign
+                      ? `${curInfo.symbol}${(enteredCents / 100).toLocaleString('en-US', {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}`
+                      : displayHkd(enteredCents, hideAmounts)}
+                  ）
+                </p>
+              )}
+              {!expr && !splitMode && !isForeign && suggestedLastAmountCents && suggestedLastAmountCents > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setExpr(centsToInputStr(suggestedLastAmountCents));
+                  }}
+                  className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#007AFF]/12 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-[#007AFF] transition active:scale-95 dark:bg-[#0A84FF]/20 dark:text-[#64D2FF]"
+                >
+                  <Sparkles className="h-3 w-3" />
+                  帶入上次 {displayHkd(suggestedLastAmountCents, hideAmounts, { hideZeroCents: true })}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {isForeign && (
+            <div className="flex w-full min-w-0 items-center justify-between gap-2 border-t border-black/[0.06] pt-2 text-[11px] dark:border-white/[0.08]">
+              <label className="inline-flex min-w-0 items-center gap-1.5 text-[#8E8E93]">
+                <span>1 {currency} =</span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={fxRateText}
+                  onChange={(e) => setFxRateText(e.target.value)}
+                  className="w-18 rounded-lg bg-[#F2F2F7] px-2 py-0.5 text-right font-semibold tabular-nums text-[#1D1D1F] outline-none dark:bg-[#3A3A3C] dark:text-white"
+                />
+                <span>HKD</span>
+              </label>
+              <span className="shrink-0 font-bold tabular-nums text-[#007AFF] dark:text-[#0A84FF]">
+                {convertedHkdCents !== null ? `≈ ${displayHkd(convertedHkdCents, hideAmounts)}` : '輸入外幣金額'}
+              </span>
+            </div>
+          )}
+
+          {/* 內嵌帳戶與商戶列（min-w-0 w-full 防撐開視窗） */}
+          <div className="grid w-full min-w-0 grid-cols-2 gap-2 border-t border-black/[0.06] pt-2.5 dark:border-white/[0.08]">
+            <select
+              value={accountId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                handleSelectAccount(nextId);
+                if (txKind === 'transfer' && counterAccountId === nextId) {
+                  const fallbackTo = paymentAccounts.find((a) => a.id !== nextId)?.id ?? '';
+                  setCounterAccountId(fallbackTo);
+                }
+              }}
+              className="min-w-0 w-full truncate rounded-xl bg-[#F2F2F7] px-2.5 py-2 text-xs font-medium text-[#1D1D1F] outline-none dark:bg-[#2C2C2E] dark:text-white"
+            >
+              {(txKind === 'income' ? assetAccounts : paymentAccounts).map((acc) => (
+                <option key={acc.id} value={acc.id}>
+                  {acc.name} {acc.kind === 'liability' ? '(卡)' : ''}
+                </option>
+              ))}
+            </select>
+
+            {txKind === 'transfer' ? (
+              <select
+                value={counterAccountId}
+                onChange={(e) => setCounterAccountId(e.target.value)}
+                className="min-w-0 w-full truncate rounded-xl bg-[#F2F2F7] px-2.5 py-2 text-xs font-medium text-[#1D1D1F] outline-none dark:bg-[#2C2C2E] dark:text-white"
+              >
+                {paymentAccounts
+                  .filter((a) => a.id !== accountId)
+                  .map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      → {acc.name}
+                    </option>
+                  ))}
+              </select>
+            ) : (
+              <input
+                type="text"
+                value={merchantName}
+                onChange={(e) => setMerchantName(e.target.value)}
+                placeholder={
+                  txKind === 'refund'
+                    ? '商戶 / 朋友夾錢'
+                    : txKind === 'income'
+                      ? '來源：出糧 / 獎金'
+                      : '商戶名稱（選填）'
+                }
+                className="min-w-0 w-full rounded-xl bg-[#F2F2F7] px-2.5 py-2 text-xs text-[#1D1D1F] outline-none dark:bg-[#2C2C2E] dark:text-white"
+              />
             )}
           </div>
+
+          {txKind === 'transfer' && (
+            <input
+              type="text"
+              value={merchantName}
+              onChange={(e) => setMerchantName(e.target.value)}
+              placeholder="轉帳說明（例：還 Mox 卡數 / 增值八達通）"
+              className="min-w-0 w-full rounded-xl bg-[#F2F2F7] px-3 py-2 text-xs text-[#1D1D1F] outline-none dark:bg-[#2C2C2E] dark:text-white"
+            />
+          )}
+        </div>
 
           {/* 收入分類快選（v8.6：支援薪金、獎金、股息、兼職、其他收入） */}
           {txKind === 'income' && revenueAccounts.length > 0 && (
@@ -1858,10 +2192,10 @@ export function QuickEntryModal({
             </div>
           )}
 
-          {/* 5 欄分類圖示網格 或 內嵌多分類拆帳編輯器（支出 / AA 退款） */}
+          {/* 4 欄分類圖示網格 或 內嵌多分類拆帳編輯器（支出 / AA 退款） */}
           {(txKind === 'expense' || txKind === 'refund') &&
             (!splitMode ? (
-              <div className="grid grid-cols-5 gap-1.5">
+              <div className="grid w-full min-w-0 grid-cols-4 gap-2">
                 {visibleExpenseAccounts.map((cat) => {
                   const active = expenseAccountId === cat.id;
                   const icon = resolveCategoryIcon(
@@ -1876,16 +2210,22 @@ export function QuickEntryModal({
                         manualCategoryOverrideRef.current = true;
                         setExpenseAccountId(cat.id);
                       }}
-                      className={`flex flex-col items-center justify-center rounded-[14px] px-1 py-2 text-center transition active:scale-95 ${
+                      className={`flex min-w-0 flex-col items-center justify-center rounded-[14px] px-1 py-2 text-center transition active:scale-95 ${
                         active
-                          ? 'bg-[#007AFF]/12 text-[#007AFF] ring-1.5 ring-[#007AFF] dark:bg-[#0A84FF]/22 dark:text-[#0A84FF] dark:ring-[#0A84FF]'
+                          ? 'bg-[#007AFF]/12 text-[#007AFF] ring-1.5 ring-[#007AFF] dark:bg-[#0A84FF]/22 dark:text-[#64D2FF] dark:ring-[#0A84FF]'
                           : 'bg-white text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:bg-[#2C2C2E] dark:text-[#EBEBF5]'
                       }`}
                     >
-                      <span className={`flex h-7 w-7 items-center justify-center rounded-[9px] ${active ? 'lf-accent-bg' : 'bg-[#F2F2F7] text-[#1D1D1F] dark:bg-[#3A3A3C] dark:text-white'}`}>
+                      <span
+                        className={`flex h-7 w-7 items-center justify-center rounded-[9px] ${
+                          active
+                            ? 'lf-accent-bg'
+                            : 'bg-[#F2F2F7] text-[#1D1D1F] dark:bg-[#3A3A3C] dark:text-white'
+                        }`}
+                      >
                         <EntityIcon icon={icon} size={15} />
                       </span>
-                      <span className="mt-1 w-full truncate text-[10px] font-semibold">
+                      <span className="mt-1 w-full truncate text-[10.5px] font-semibold">
                         {cat.name}
                       </span>
                     </button>
@@ -2100,69 +2440,7 @@ export function QuickEntryModal({
               );
             })()}
 
-          {/* 帳戶與商戶列 */}
-          <div className="grid grid-cols-2 gap-2">
-            <select
-              value={accountId}
-              onChange={(e) => {
-                const nextId = e.target.value;
-                handleSelectAccount(nextId);
-                if (txKind === 'transfer' && counterAccountId === nextId) {
-                  const fallbackTo = paymentAccounts.find((a) => a.id !== nextId)?.id ?? '';
-                  setCounterAccountId(fallbackTo);
-                }
-              }}
-              className="rounded-xl bg-white px-2.5 py-2 text-xs font-medium text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none dark:bg-[#2C2C2E] dark:text-white"
-            >
-              {(txKind === 'income' ? assetAccounts : paymentAccounts).map(
-                (acc) => (
-                  <option key={acc.id} value={acc.id}>
-                    {acc.name} {acc.kind === 'liability' ? '(卡)' : ''}
-                  </option>
-                ),
-              )}
-            </select>
-
-            {txKind === 'transfer' ? (
-              <select
-                value={counterAccountId}
-                onChange={(e) => setCounterAccountId(e.target.value)}
-                className="rounded-xl bg-white px-2.5 py-2 text-xs font-medium text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none dark:bg-[#2C2C2E] dark:text-white"
-              >
-                {paymentAccounts
-                  .filter((a) => a.id !== accountId)
-                  .map((acc) => (
-                    <option key={acc.id} value={acc.id}>
-                      → {acc.name}
-                    </option>
-                  ))}
-              </select>
-            ) : (
-              <input
-                type="text"
-                value={merchantName}
-                onChange={(e) => setMerchantName(e.target.value)}
-                placeholder={
-                  txKind === 'refund'
-                    ? '商戶 / 朋友夾錢'
-                    : txKind === 'income'
-                      ? '來源：出糧 / 獎金'
-                      : '商戶名稱（選填）'
-                }
-                className="rounded-xl bg-white px-2.5 py-2 text-xs text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none dark:bg-[#2C2C2E] dark:text-white"
-              />
-            )}
-          </div>
-
-          {txKind === 'transfer' && (
-            <input
-              type="text"
-              value={merchantName}
-              onChange={(e) => setMerchantName(e.target.value)}
-              placeholder="轉帳說明（例：還 Mox 卡數 / 增值八達通）"
-              className="w-full rounded-xl bg-white px-3 py-2 text-xs text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none dark:bg-[#2C2C2E] dark:text-white"
-            />
-          )}
+          {/* 帳戶與商戶列已整合至上方統一金額卡，避免重複顯示 */}
 
           {/* 快捷工具列：iOS Segmented 日期選擇 + 拆帳 + 備註 + 拍照收據 */}
           <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -2525,63 +2803,97 @@ export function QuickEntryModal({
             />
           )}
 
-          {/* v1.6: 標籤 / 專案輸入 */}
-          <TagInput
-            tags={tags}
-            onChange={setTags}
-            suggestions={availableTags}
-            disabled={submitting}
-          />
+          {/* 折疊進階選項（標籤 / AA 追數 / 保養期）保持主畫面清爽 */}
+          {(() => {
+            const activeExtraCount =
+              (tags.length > 0 ? 1 : 0) +
+              (txKind === 'expense' && aaOpen ? 1 : 0) +
+              (txKind === 'expense' && warrantyMonths !== null ? 1 : 0);
+            const expanded = showMoreOptions || activeExtraCount > 0;
+            return (
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setShowMoreOptions((v) => !v)}
+                  className="flex w-full items-center justify-between rounded-2xl bg-white px-3 py-2 text-[11.5px] font-semibold text-[#6E6E73] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>{txKind === 'expense' ? '更多選項（標籤・AA 夾錢・保養期）' : '更多選項（標籤／專案）'}</span>
+                    {activeExtraCount > 0 && (
+                      <span className="lf-accent-soft rounded-full px-1.5 py-0.5 text-[10px] font-bold">
+                        {activeExtraCount} 項已設
+                      </span>
+                    )}
+                  </span>
+                  {expanded ? (
+                    <ChevronUp className="h-3.5 w-3.5 shrink-0" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                  )}
+                </button>
 
-          {/* v1.6: AA 夾錢／墊支追數 & v3.1 保養期追蹤（僅支出交易顯示） */}
-          {txKind === 'expense' && (
-            <>
-              <QuickEntryAaSection
-                open={aaOpen}
-                onToggle={() =>
-                  setAaOpen((prev) => {
-                    const next = !prev;
-                    if (next && aaDraftRows.length === 0) {
-                      setAaDraftRows([createAaDraftRow()]);
-                    }
-                    return next;
-                  })
-                }
-                items={aaDraftRows}
-                maxTotalCents={convertedHkdCents}
-                onChangeItems={setAaDraftRows}
-              />
+                {expanded && (
+                  <div className="space-y-2">
+                    <TagInput
+                      tags={tags}
+                      onChange={setTags}
+                      suggestions={availableTags}
+                      disabled={submitting}
+                    />
 
-              <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#F2F2F7]/75 px-3 py-2 dark:bg-[#2C2C2E]/80">
-                <span className="text-[11px] font-semibold text-[#6E6E73] dark:text-[#98989D]">
-                  保養期提醒
-                </span>
-                <div className="flex items-center gap-1">
-                  {(
-                    [
-                      { label: '無', months: null },
-                      { label: '1 年', months: 12 },
-                      { label: '2 年', months: 24 },
-                      { label: '3 年', months: 36 },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.label}
-                      type="button"
-                      onClick={() => setWarrantyMonths(opt.months)}
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
-                        warrantyMonths === opt.months
-                          ? 'lf-accent-bg'
-                          : 'bg-white text-[#6E6E73] dark:bg-[#1C1C1E] dark:text-[#AEAEB2]'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
+                    {txKind === 'expense' && (
+                      <>
+                        <QuickEntryAaSection
+                          open={aaOpen}
+                          onToggle={() =>
+                            setAaOpen((prev) => {
+                              const next = !prev;
+                              if (next && aaDraftRows.length === 0) {
+                                setAaDraftRows([createAaDraftRow()]);
+                              }
+                              return next;
+                            })
+                          }
+                          items={aaDraftRows}
+                          maxTotalCents={convertedHkdCents}
+                          onChangeItems={setAaDraftRows}
+                        />
+
+                        <div className="flex items-center justify-between gap-2 rounded-2xl bg-white px-3 py-2 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:bg-[#2C2C2E]">
+                          <span className="text-[11px] font-semibold text-[#6E6E73] dark:text-[#98989D]">
+                            保養期提醒
+                          </span>
+                          <div className="flex items-center gap-1">
+                            {(
+                              [
+                                { label: '無', months: null },
+                                { label: '1 年', months: 12 },
+                                { label: '2 年', months: 24 },
+                                { label: '3 年', months: 36 },
+                              ] as const
+                            ).map((opt) => (
+                              <button
+                                key={opt.label}
+                                type="button"
+                                onClick={() => setWarrantyMonths(opt.months)}
+                                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
+                                  warrantyMonths === opt.months
+                                    ? 'lf-accent-bg'
+                                    : 'bg-[#F2F2F7] text-[#6E6E73] dark:bg-[#1C1C1E] dark:text-[#AEAEB2]'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
-            </>
-          )}
+            );
+          })()}
 
           {toast && (
             <div className="rounded-xl bg-[#34C759] px-3 py-1.5 text-center text-xs font-semibold text-white">
@@ -2651,7 +2963,7 @@ export function QuickEntryModal({
         </div>
 
         {/* iOS 鍵盤區：計入收支 iOS Switch + 粵語語音 + Apple Calculator 鍵盤 */}
-        <div className="shrink-0 border-t border-black/[0.06] bg-[#E5E5EA]/70 px-3 pb-3 pt-2.5 dark:border-white/[0.08] dark:bg-black/60 safe-bottom">
+        <div className="w-full min-w-0 shrink-0 border-t border-black/[0.06] bg-[#E5E5EA]/70 px-3 pb-3 pt-2.5 dark:border-white/[0.08] dark:bg-black/60 safe-bottom">
           <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
             {txKind === 'expense' || txKind === 'refund' ? (
               <label className="inline-flex cursor-pointer items-center gap-2 text-[12px] font-medium text-[#1D1D1F] dark:text-[#EBEBF5]">

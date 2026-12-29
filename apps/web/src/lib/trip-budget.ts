@@ -37,11 +37,11 @@ export const TRIP_PRESETS: Array<{
   currency: string;
   defaultBudgetHkd: string;
 }> = [
-  { icon: '🇯🇵', name: '日本旅行', tag: '日本旅行', currency: 'JPY', defaultBudgetHkd: '15000' },
-  { icon: '🇹🇼', name: '台灣旅行', tag: '台灣旅行', currency: 'TWD', defaultBudgetHkd: '8000' },
-  { icon: '🇰🇷', name: '韓國旅行', tag: '韓國旅行', currency: 'KRW', defaultBudgetHkd: '12000' },
-  { icon: '🇹🇭', name: '泰國旅行', tag: '泰國旅行', currency: 'THB', defaultBudgetHkd: '9000' },
-  { icon: '🇪🇺', name: '歐洲旅行', tag: '歐洲旅行', currency: 'EUR', defaultBudgetHkd: '25000' },
+  { icon: 'travel', name: '日本旅行', tag: '日本旅行', currency: 'JPY', defaultBudgetHkd: '15000' },
+  { icon: 'travel', name: '台灣旅行', tag: '台灣旅行', currency: 'TWD', defaultBudgetHkd: '8000' },
+  { icon: 'travel', name: '韓國旅行', tag: '韓國旅行', currency: 'KRW', defaultBudgetHkd: '12000' },
+  { icon: 'travel', name: '泰國旅行', tag: '泰國旅行', currency: 'THB', defaultBudgetHkd: '9000' },
+  { icon: 'travel', name: '歐洲旅行', tag: '歐洲旅行', currency: 'EUR', defaultBudgetHkd: '25000' },
 ];
 
 export function loadTripBudgets(): TripBudgetConfig[] {

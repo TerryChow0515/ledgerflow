@@ -3,7 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { resolveVectorIconKey, stripUiEmojis } from '../src/components/EntityIcon';
 
-const EMOJI_RE = /[\p{Extended_Pictographic}\u2600-\u27BF]/gu;
+const EMOJI_RE = /[\p{Extended_Pictographic}\u2600-\u27BF\u{1F1E6}-\u{1F1FF}]/gu;
 
 function listTsxFiles(dir: string): string[] {
   const out: string[] = [];

@@ -49,7 +49,7 @@ export function TripBudgetSection({
   const [adding, setAdding] = useState(false);
 
   const [name, setName] = useState('日本旅行');
-  const [icon, setIcon] = useState('🇯🇵');
+  const [icon, setIcon] = useState('travel');
   const [tag, setTag] = useState('日本旅行');
   const [currency, setCurrency] = useState('JPY');
   const [budgetStr, setBudgetStr] = useState('15000');

@@ -116,11 +116,9 @@ export function ModalSheet({
                 transform: `translateY(${dragOffsetY}px)`,
                 transition: isDragging ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
               }
-            : {
-                transition: isDragging ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
-              }
+            : undefined
         }
-        className={`w-full max-w-md bg-[#F2F2F7] shadow-2xl animate-sheet-up dark:bg-[#1C1C1E] ${
+        className={`w-full max-w-md overflow-x-hidden bg-[#F2F2F7] shadow-2xl animate-sheet-up dark:bg-[#1C1C1E] ${
           align === 'center' ? 'rounded-[28px]' : 'rounded-t-[28px] sm:rounded-[28px]'
         } ${panelClassName}`}
       >

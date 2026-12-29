@@ -34,6 +34,7 @@ import {
 import {
   applyScreenshotAccountSetupBatch,
   mergeAccountScreenshotDrafts,
+  parseAccountBalancesFromOcrText,
   scanAccountScreenshotsLocally,
   type AccountScreenshotDraft,
   type EditableAccountSubType,
@@ -96,6 +97,8 @@ export function ScreenshotAccountSetupPanel({
     listCustomScreenshotRules(),
   );
   const [showCustomRules, setShowCustomRules] = useState(false);
+  const [showTextPaste, setShowTextPaste] = useState(false);
+  const [pastedTextInput, setPastedTextInput] = useState('');
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -328,6 +331,48 @@ export function ScreenshotAccountSetupPanel({
     setCustomRules(listCustomScreenshotRules());
   }
 
+  function handleParsePastedText(rawOverride?: string) {
+    const raw = (rawOverride ?? pastedTextInput).trim();
+    if (!raw) {
+      setError('請先貼上銀行截圖複製嘅文字');
+      return;
+    }
+    setError(null);
+    setSuccessMsg(null);
+    const res = parseAccountBalancesFromOcrText(raw, {
+      sourceLabel: '貼上文字',
+      existingAccounts: activeAccounts,
+    });
+    setRedactedTexts((prev) => [...prev, res.redactedText]);
+    setTotalRedactions((prev) => prev + res.redactedText.redactions);
+    if (res.redactedText.redactions > 0) setShowRedacted(true);
+    setDrafts((prev) => {
+      const merged = mergeAccountScreenshotDrafts([...prev, ...res.drafts]);
+      syncInputsForDrafts(merged);
+      return merged;
+    });
+    // 立即清除未去敏原始貼上文字欄，避免帳號／號碼殘留於畫面
+    setPastedTextInput('');
+    setShowTextPaste(false);
+    if (res.drafts.length === 0) {
+      setError('未能從貼上文字辨識出明確帳戶或金額，可展開下方去敏文字或用個人 AI 去敏兜底解析。');
+    }
+  }
+
+  async function handleReadClipboardText() {
+    setError(null);
+    try {
+      const clipText = await navigator.clipboard.readText();
+      if (!clipText.trim()) {
+        setError('剪貼簿暫時沒有文字，請先於 iPhone 相簿用「原況文字」複製截圖內容');
+        return;
+      }
+      handleParsePastedText(clipText);
+    } catch {
+      setError('瀏覽器未允許直接讀取剪貼簿，請長按下方文字框手動貼上');
+    }
+  }
+
   const selectedCount = drafts.filter((d) => d.selected).length;
 
   async function handleConfirmApply() {
@@ -440,6 +485,19 @@ export function ScreenshotAccountSetupPanel({
         <button
           type="button"
           disabled={scanning || applying}
+          onClick={() => setShowTextPaste((v) => !v)}
+          className={`inline-flex items-center justify-center gap-1 rounded-xl px-3 py-2 text-[12px] font-semibold shadow-sm transition active:opacity-75 disabled:opacity-50 ${
+            showTextPaste
+              ? 'bg-[#007AFF]/14 text-[#007AFF] dark:bg-[#0A84FF]/22 dark:text-[#64D2FF]'
+              : 'bg-white text-[#1D1D1F] dark:bg-[#2C2C2E] dark:text-white'
+          }`}
+        >
+          <ClipboardPaste className="h-3.5 w-3.5" />
+          貼上文字
+        </button>
+        <button
+          type="button"
+          disabled={scanning || applying}
           onClick={handleAddManualDraft}
           className="inline-flex items-center justify-center gap-1 rounded-xl bg-white px-3 py-2 text-[12px] font-semibold text-[#1D1D1F] shadow-sm transition active:opacity-75 disabled:opacity-50 dark:bg-[#2C2C2E] dark:text-white"
         >
@@ -447,6 +505,36 @@ export function ScreenshotAccountSetupPanel({
           手動加一筆
         </button>
       </div>
+      {showTextPaste && (
+        <div className="mt-2.5 space-y-2 rounded-xl border border-[#007AFF]/20 bg-white p-3 dark:border-[#0A84FF]/30 dark:bg-[#2C2C2E]">
+          <p className="text-[11px] leading-relaxed text-[#6E6E73] dark:text-[#AEAEB2]">
+            iPhone 相簿開截圖 → 用右下角「原況文字」全選複製 → 貼入下面（0.1 秒極速、即時自動去敏並清空原文）。
+          </p>
+          <textarea
+            rows={4}
+            value={pastedTextInput}
+            onChange={(e) => setPastedTextInput(e.target.value)}
+            placeholder="長按貼上截圖複製嘅文字（例如可用餘額、總結餘、結欠）..."
+            className="w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7] p-2.5 text-[12px] text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#1C1C1E] dark:text-white"
+          />
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleParsePastedText()}
+              className="flex-1 rounded-xl bg-[#007AFF] py-2 text-[12px] font-semibold text-white transition active:opacity-85 dark:bg-[#0A84FF]"
+            >
+              立即去敏並辨識帳戶
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleReadClipboardText()}
+              className="shrink-0 rounded-xl bg-[#767680]/14 px-3 py-2 text-[11px] font-semibold text-[#1D1D1F] transition active:opacity-75 dark:bg-white/10 dark:text-white"
+            >
+              從剪貼簿貼上
+            </button>
+          </div>
+        </div>
+      )}
       <p className="mt-1.5 flex items-center gap-1 text-[10px] text-[#8E8E93]">
         <ClipboardPaste className="h-3 w-3 shrink-0" />
         電腦／平板按 Ctrl+V（Mac 按 ⌘V）即可直接貼上剪貼簿截圖

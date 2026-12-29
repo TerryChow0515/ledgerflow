@@ -1,5 +1,7 @@
 import UIKit
 import Capacitor
+import Vision
+import ImageIO
 
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -46,4 +48,107 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         return ApplicationDelegateProxy.shared.application(application, continue: userActivity, restorationHandler: restorationHandler)
     }
 
+}
+
+@objc(VisionOcrPlugin)
+public class VisionOcrPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "VisionOcrPlugin"
+    public let jsName = "VisionOcr"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "recognizeText", returnType: CAPPluginReturnPromise)
+    ]
+
+    @objc func recognizeText(_ call: CAPPluginCall) {
+        guard let base64 = call.getString("base64"),
+              let data = Data(base64Encoded: base64, options: .ignoreUnknownCharacters),
+              let image = UIImage(data: data),
+              let cgImage = image.cgImage else {
+            call.reject("Invalid image payload")
+            return
+        }
+
+        let orientation: CGImagePropertyOrientation
+        switch image.imageOrientation {
+        case .up: orientation = .up
+        case .down: orientation = .down
+        case .left: orientation = .left
+        case .right: orientation = .right
+        case .upMirrored: orientation = .upMirrored
+        case .downMirrored: orientation = .downMirrored
+        case .leftMirrored: orientation = .leftMirrored
+        case .rightMirrored: orientation = .rightMirrored
+        @unknown default: orientation = .up
+        }
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            let request = VNRecognizeTextRequest { req, err in
+                if let err = err {
+                    call.reject("Vision OCR failed: \(err.localizedDescription)")
+                    return
+                }
+                guard let observations = req.results as? [VNRecognizedTextObservation],
+                      !observations.isEmpty else {
+                    call.resolve(["text": ""])
+                    return
+                }
+
+                struct LineItem {
+                    let topY: CGFloat
+                    let leftX: CGFloat
+                    let text: String
+                }
+
+                let items: [LineItem] = observations.compactMap { obs in
+                    guard let candidate = obs.topCandidates(1).first else { return nil }
+                    let trimmed = candidate.string.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmed.isEmpty else { return nil }
+                    let box = obs.boundingBox
+                    return LineItem(topY: 1.0 - box.midY, leftX: box.minX, text: trimmed)
+                }.sorted { a, b in
+                    if abs(a.topY - b.topY) < 0.014 {
+                        return a.leftX < b.leftX
+                    }
+                    return a.topY < b.topY
+                }
+
+                var rows: [[LineItem]] = []
+                for item in items {
+                    if let lastRow = rows.last,
+                       let anchor = lastRow.first,
+                       abs(anchor.topY - item.topY) < 0.014 {
+                        rows[rows.count - 1].append(item)
+                    } else {
+                        rows.append([item])
+                    }
+                }
+
+                let joined = rows
+                    .map { row in
+                        row.sorted { $0.leftX < $1.leftX }
+                            .map { $0.text }
+                            .joined(separator: " ")
+                    }
+                    .joined(separator: "\n")
+                call.resolve(["text": joined])
+            }
+
+            request.recognitionLevel = .accurate
+            request.usesLanguageCorrection = true
+            request.recognitionLanguages = ["zh-Hant", "zh-Hans", "en-US"]
+
+            let handler = VNImageRequestHandler(cgImage: cgImage, orientation: orientation, options: [:])
+            do {
+                try handler.perform([request])
+            } catch {
+                call.reject("Vision handler failed: \(error.localizedDescription)")
+            }
+        }
+    }
+}
+
+public class LedgerFlowViewController: CAPBridgeViewController {
+    override open func capacitorDidLoad() {
+        super.capacitorDidLoad()
+        bridge?.registerPluginInstance(VisionOcrPlugin())
+    }
 }

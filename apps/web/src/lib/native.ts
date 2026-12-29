@@ -1,4 +1,4 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
@@ -353,4 +353,52 @@ export function subscribeNativeAppUrlOpen(onUrlOpen: (url: string) => void): () 
   return () => {
     void handlePromise.then((h) => h.remove()).catch(() => {});
   };
+}
+
+interface VisionOcrPluginInterface {
+  recognizeText(options: { base64: string }): Promise<{ text: string }>;
+}
+
+let cachedVisionOcrPlugin: VisionOcrPluginInterface | null = null;
+function getVisionOcrPlugin(): VisionOcrPluginInterface | null {
+  if (cachedVisionOcrPlugin) return cachedVisionOcrPlugin;
+  try {
+    if (typeof registerPlugin === 'function') {
+      cachedVisionOcrPlugin = registerPlugin<VisionOcrPluginInterface>('VisionOcr');
+    }
+  } catch {
+    return null;
+  }
+  return cachedVisionOcrPlugin;
+}
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, i + chunkSize);
+    parts.push(String.fromCharCode(...slice));
+  }
+  return btoa(parts.join(''));
+}
+
+/**
+ * 呼叫 iOS 原生 Apple Vision（VNRecognizeTextRequest）進行 100% 本機離線高精度繁中/英文 OCR。
+ * 非 iOS 原生環境或呼叫失敗時安全回傳 null，由呼叫端無縫退回 Tesseract WASM。
+ */
+export async function recognizeImageTextWithNativeVision(blob: Blob): Promise<string | null> {
+  if (!isNativeApp() || getNativePlatform() !== 'ios') return null;
+  const plugin = getVisionOcrPlugin();
+  if (!plugin) return null;
+  try {
+    const buffer = await blob.arrayBuffer();
+    const base64 = arrayBufferToBase64(buffer);
+    if (!base64) return null;
+    const res = await plugin.recognizeText({ base64 });
+    const text = res?.text?.trim();
+    return text || null;
+  } catch {
+    return null;
+  }
 }

@@ -14,6 +14,11 @@ import {
 } from '@ledgerflow/shared';
 import { lookupLearningSuggestion } from './learning-memory';
 import { getLocalReceipt, loadVault, SYSTEM_UNCAT_NAME } from './local-engine/vault-store';
+import {
+  getNativePlatform,
+  isNativeApp,
+  recognizeImageTextWithNativeVision,
+} from './native';
 import { parseHkBankStatementLines } from './pdf-statement';
 
 const HK_WALLET_ACCOUNT_HINTS: Array<{ re: RegExp; label: string }> = [
@@ -850,9 +855,82 @@ export function isDarkModeRgbaPixels(data: Uint8ClampedArray): boolean {
 }
 
 /**
- * 對小尺寸收據／深色模式截圖進行本機前處理（100% 相容 iOS Safari / Android WebView）：
- * - 深色模式截圖（如 WeChat Pay HK 夜間服務頁）：像素反轉為高對比白底黑字，大幅提升 Tesseract 辨識率
- * - 淺色小尺寸截圖：2x–3x 灰階對比放大（白底），保留 2px 小數點與清晰字母邊緣
+ * 分區自適應 OCR 像素正規化（100% 純像素運算，相容 iOS Safari / Android WebView / 桌面瀏覽器）：
+ * - 將截圖縱向切成橫帶，逐帶計算亮度中位數（medianLuma）。
+ * - 針對深色或彩色餘額卡（如中銀紅卡、AlipayHK 紫卡、WeChat 綠卡、Mox 藍卡，medianLuma < 150），
+ *   自動反轉為高對比白底黑字；淺色白底區域則保持白底並銳化灰階對比，保留 2px 小數點與中英細字。
+ */
+export function normalizeOcrCanvasRgbaInPlace(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+): { invertedBandCount: number; totalBandCount: number } {
+  if (width <= 0 || height <= 0 || data.length < width * height * 4) {
+    return { invertedBandCount: 0, totalBandCount: 0 };
+  }
+
+  const bandH = Math.max(16, Math.ceil(height / 16));
+  const hist = new Uint32Array(256);
+  let invertedBandCount = 0;
+  let totalBandCount = 0;
+
+  for (let yStart = 0; yStart < height; yStart += bandH) {
+    const yEnd = Math.min(height, yStart + bandH);
+    hist.fill(0);
+    let bandPixels = 0;
+
+    for (let y = yStart; y < yEnd; y += 1) {
+      const rowOffset = y * width * 4;
+      for (let x = 0; x < width; x += 1) {
+        const idx = rowOffset + x * 4;
+        const luma = Math.max(
+          0,
+          Math.min(255, Math.round(0.299 * data[idx]! + 0.587 * data[idx + 1]! + 0.114 * data[idx + 2]!)),
+        );
+        hist[luma] = hist[luma]! + 1;
+        bandPixels += 1;
+      }
+    }
+
+    if (bandPixels === 0) continue;
+    totalBandCount += 1;
+
+    const half = Math.floor(bandPixels / 2);
+    let cumulative = 0;
+    let medianLuma = 255;
+    for (let bin = 0; bin < 256; bin += 1) {
+      cumulative += hist[bin]!;
+      if (cumulative > half) {
+        medianLuma = bin;
+        break;
+      }
+    }
+
+    const shouldInvert = medianLuma < 150;
+    if (shouldInvert) invertedBandCount += 1;
+
+    for (let y = yStart; y < yEnd; y += 1) {
+      const rowOffset = y * width * 4;
+      for (let x = 0; x < width; x += 1) {
+        const idx = rowOffset + x * 4;
+        const gray = 0.299 * data[idx]! + 0.587 * data[idx + 1]! + 0.114 * data[idx + 2]!;
+        const val = shouldInvert
+          ? Math.max(0, Math.min(255, Math.round((255 - gray - 128) * 1.65 + 128)))
+          : Math.max(0, Math.min(255, Math.round((gray - 128) * 1.38 + 128)));
+        data[idx] = val;
+        data[idx + 1] = val;
+        data[idx + 2] = val;
+      }
+    }
+  }
+
+  return { invertedBandCount, totalBandCount };
+}
+
+/**
+ * 對截圖與收據進行本機分區前處理（100% 相容 iOS Safari / Android WebView，不依賴 ctx.filter）：
+ * - 自動偵測混合色銀行截圖（上彩色／深色餘額卡白字 ＋ 下白底黑字），逐帶反轉為清晰白底黑字
+ * - 小尺寸截圖自動放大至清晰辨識解析度，大尺寸截圖適度縮放兼顧速度與 2px 小數點細節
  */
 async function preprocessSmallReceiptForOcr(blob: Blob): Promise<Blob> {
   if (typeof document === 'undefined' || typeof createImageBitmap !== 'function') {
@@ -862,33 +940,14 @@ async function preprocessSmallReceiptForOcr(blob: Blob): Promise<Blob> {
     const bitmap = await createImageBitmap(blob);
     const { width, height } = bitmap;
 
-    // 先以 48×48 縮圖快速偵測是否為深色模式截圖
-    let isDark = false;
-    try {
-      const sampleCanvas = document.createElement('canvas');
-      sampleCanvas.width = 48;
-      sampleCanvas.height = 48;
-      const sampleCtx = sampleCanvas.getContext('2d');
-      if (sampleCtx) {
-        sampleCtx.drawImage(bitmap, 0, 0, 48, 48);
-        isDark = isDarkModeRgbaPixels(sampleCtx.getImageData(0, 0, 48, 48).data);
-      }
-    } catch {
-      isDark = false;
-    }
-
-    if (!isDark && width >= 1000 && height >= 1000) {
-      bitmap.close?.();
-      return blob;
-    }
-
     const minSide = Math.max(1, Math.min(width, height));
     const maxSide = Math.max(1, Math.max(width, height));
-    const scale = isDark
-      ? minSide < 900
-        ? Math.min(2, 900 / minSide)
-        : Math.min(1, 1800 / maxSide)
-      : Math.min(3, Math.max(1.5, Math.min(1000 / minSide, 2200 / maxSide)));
+    const scale =
+      minSide < 900
+        ? Math.min(2.5, Math.min(1000 / minSide, 2200 / maxSide))
+        : maxSide > 1800
+          ? 1800 / maxSide
+          : 1;
     const targetW = Math.max(1, Math.round(width * scale));
     const targetH = Math.max(1, Math.round(height * scale));
     const canvas = document.createElement('canvas');
@@ -901,25 +960,12 @@ async function preprocessSmallReceiptForOcr(blob: Blob): Promise<Blob> {
     }
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, targetW, targetH);
-    if (!isDark) {
-      ctx.filter = 'grayscale(1) contrast(1.28)';
-    }
     ctx.drawImage(bitmap, 0, 0, targetW, targetH);
     bitmap.close?.();
 
-    if (isDark) {
-      const imgData = ctx.getImageData(0, 0, targetW, targetH);
-      const px = imgData.data;
-      for (let i = 0; i < px.length; i += 4) {
-        const gray = 0.299 * px[i]! + 0.587 * px[i + 1]! + 0.114 * px[i + 2]!;
-        const inv = 255 - gray;
-        const boosted = Math.max(0, Math.min(255, Math.round((inv - 128) * 1.45 + 128)));
-        px[i] = boosted;
-        px[i + 1] = boosted;
-        px[i + 2] = boosted;
-      }
-      ctx.putImageData(imgData, 0, 0);
-    }
+    const imgData = ctx.getImageData(0, 0, targetW, targetH);
+    normalizeOcrCanvasRgbaInPlace(imgData.data, targetW, targetH);
+    ctx.putImageData(imgData, 0, 0);
 
     const out = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob((b) => resolve(b), 'image/png'),
@@ -931,12 +977,24 @@ async function preprocessSmallReceiptForOcr(blob: Blob): Promise<Blob> {
 }
 
 /**
- * 100% 本機圖片文字擷取：優先嘗試系統硬體加速 TextDetector，否則使用同源 WebAssembly Tesseract（繁中 + 英文）。
+ * 100% 本機圖片文字擷取：
+ * 0) iOS 原生 App 優先呼叫 Apple Vision（VNRecognizeTextRequest，同原況文字精度，零傳網）
+ * 1) 其次嘗試系統硬體加速 Shape Detection TextDetector
+ * 2) 最後使用同源 WebAssembly Tesseract（分區深色反色前處理 + 繁中/英文）
  */
 export async function extractImageTextLocally(
   blob: Blob,
   onProgress?: (msg: string) => void,
 ): Promise<string> {
+  // 0) iOS 原生 App：Apple Vision 原況文字同級引擎（0.2 秒、深色卡片極準）
+  if (isNativeApp() && getNativePlatform() === 'ios') {
+    onProgress?.('正在使用 iOS 原生 Apple Vision 高精度識字...');
+    const visionText = await recognizeImageTextWithNativeVision(blob);
+    if (visionText) {
+      return collapseCjkOcrSpaces(visionText);
+    }
+  }
+
   // 1) 若瀏覽器／系統提供原生 Shape Detection TextDetector 且能讀出有效文字，可極速回傳
   if (typeof window !== 'undefined' && 'TextDetector' in window && typeof createImageBitmap === 'function') {
     try {

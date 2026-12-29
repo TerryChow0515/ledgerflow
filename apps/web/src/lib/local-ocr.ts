@@ -50,7 +50,7 @@ const TOTAL_KEYWORD_RE =
   /(?:實付|實際支付|應付金額|應付|總計|合計|總額|結帳金額|付款金額|消費金額|total\s*amount|grand\s*total|amount\s*paid|net\s*total|\btotal\b|\bpaid\b)/i;
 
 const IGNORE_AMOUNT_LINE_RE =
-  /(?:找贖|找零|change|現金\s*cash|tendered|可用餘額|帳戶餘額|錢包餘額|available\s*balance|credit\s*limit|信用額度|最低還款|minimum\s*payment|優惠券?|折扣券?|禮券|現金券|消費券|穩定幣券?|消費賺回贈|至抵優惠|即慳|兼賺|\brchkd\b|策劃人生|wep?points|內地團購外賣|拼多多|限時推廣|優惠專區|搭車碼|滴滴出行|立減金|可領取補貼|領取補貼|尚未領取|未領取補貼|補貼金額|好賞嘟積分|獎賞錢|reward\s*cash|\+fun\s*dollars?|fun\s*dollars?|萬應錢|分期萬應錢|易達錢|中銀分期易|卡數一筆清|za\s*coin|百萬勁抽|加息券|推薦獎賞|開戶獎賞|現金套現|可借高達|coupon|voucher|用戶專屬|立即領取|倍分|返現|立減|狂歡減|推廣|獎賞|中移動|昨日收益|今日收益|累計收益|a\.?\s*point|a\+\s*rewards|信用卡還款|繳費服務|北上消費|為你推薦|交通|折扣|discount|積分|points|單號|order\s*no|invoice\s*no|tel\b|電話)/i;
+  /(?:找贖|找零|change|現金\s*cash|tendered|可用餘額|帳戶餘額|錢包餘額|available\s*balance|\bbalance\s*[:：]|credit\s*limit|信用額度|最低還款|minimum\s*payment|優惠券?|折扣券?|禮券|現金券|消費券|穩定幣券?|消費賺回贈|至抵優惠|即慳|兼賺|\brchkd\b|策劃人生|wep?points|內地團購外賣|拼多多|限時推廣|優惠專區|搭車碼|滴滴出行|立減金|可領取補貼|領取補貼|尚未領取|未領取補貼|補貼金額|好賞嘟積分|獎賞錢|reward\s*cash|\+fun\s*dollars?|fun\s*dollars?|萬應錢|分期萬應錢|易達錢|中銀分期易|卡數一筆清|za\s*coin|百萬勁抽|加息券|推薦獎賞|開戶獎賞|現金套現|可借高達|coupon|voucher|用戶專屬|立即領取|倍分|返現|立減|狂歡減|推廣|獎賞|中移動|昨日收益|今日收益|累計收益|a\.?\s*point|a\+\s*rewards|信用卡還款|繳費服務|北上消費|為你推薦|交通|折扣|discount|積分|points|單號|order\s*no|invoice\s*no|tel\b|電話)/i;
 
 const WALLET_BALANCE_SCREEN_RE =
   /(?:總餘額|總結餘|我的餘額|總存款|綜合理財總值|零錢|alipay\s*hk\s*餘額|錢包餘額|港幣錢包|可用餘額|戶口結餘|帳戶結餘|賬戶結餘|total\s*balance|available\s*balance)/i;
@@ -95,7 +95,7 @@ export function collapseCjkOcrSpaces(text: string): string {
 
 const LOCAL_HK_CATEGORY_HINTS: Array<{ re: RegExp; tokens: string[]; receiptType?: ReceiptOcrDraftDto['receiptType'] }> = [
   {
-    re: /tamjai|譚仔|mcdonald|麥當勞|starbucks|星巴克|pacific\s*coffee|fairwood|大快活|cafe\s*de\s*coral|大家樂|maxim|美心|saizeriya|薩莉亞|bakehouse|heytea|喜茶|luckin|瑞幸|tenren|天仁|pret\s*a\s*manger|shake\s*shack|five\s*guys|mos\s*burger|outback|nam\s*kee|南記|kee\s*wah|奇華|arome|東海堂|saint\s*honore|聖安娜|chateraise|deliveroo|foodpanda|keeta|uber\s*eats|sushiro|壽司郎|genki|元気|元氣|tsui\s*wah|翠華|kfc|pizza|phd|吉野家|\b(?:restaurant|cafe|bakery|catering|coffee|tea\s*house|milk\s*tea|kitchen|bistro|grill|noodle|ramen|sushi|burger|steak|bbq|hotpot|dim\s*sum|dining|eatery|diner|canteen|food\s*court|lunch|dinner|breakfast|brunch|snack|dessert|bar|pub)\b|茶餐廳|冰室|燒味|燒鵝|米線|拉麵|火鍋|點心|咖啡|奶茶|小食|快餐|餐廳|酒樓|茶樓|粉麵|甜品|麵包|食/i,
+    re: /tamjai|譚仔|mcdonald|麥當勞|starbucks|星巴克|pacific\s*coffee|fairwood|大快活|cafe\s*de\s*coral|大家樂|maxim|美心|saizeriya|薩莉亞|bakehouse|heytea|喜茶|luckin|瑞幸|tenren|天仁|pret\s*a\s*manger|shake\s*shack|five\s*guys|mos\s*burger|outback|nam\s*kee|南記|kee\s*wah|奇華|arome|東海堂|saint\s*honore|聖安娜|chateraise|deliveroo|foodpanda|keeta|uber\s*eats|sushiro|壽司郎|スシロー|genki|元気|元氣|tsui\s*wah|翠華|kfc|pizza|phd|吉野家|\b(?:restaurant|cafe|bakery|catering|coffee|tea\s*house|milk\s*tea|kitchen|bistro|grill|noodle|ramen|sushi|burger|steak|bbq|hotpot|dim\s*sum|dining|eatery|diner|canteen|food\s*court|lunch|dinner|breakfast|brunch|snack|dessert|bar|pub)\b|茶餐廳|冰室|燒味|燒鵝|米線|拉麵|火鍋|點心|咖啡|奶茶|小食|快餐|餐廳|酒樓|茶樓|粉麵|甜品|麵包|食/i,
     tokens: ['餐飲', '飲食', '食'],
     receiptType: 'restaurant',
   },
@@ -519,7 +519,11 @@ export function parseHkReceiptOrScreenshotOcrText(
   const bestBatch =
     multiCardBatch.length >= singleLineBatch.length ? multiCardBatch : singleLineBatch;
 
-  if (bestBatch.length >= 2) {
+  const looksLikePaperReceipt = lines.some((l) =>
+    /(?:小計|服務費|桌號|機號|總人數|購買件數|sub\s*-?\s*total|service\s*charge)/i.test(l),
+  );
+
+  if (!looksLikePaperReceipt && bestBatch.length >= 2) {
     const primary = bestBatch.find((b) => !b.isPaymentNotice) ?? bestBatch[0]!;
     return {
       receiptKey: options.receiptKey,
@@ -557,11 +561,11 @@ export function parseHkReceiptOrScreenshotOcrText(
     raw
       .replace(/\b20\d{2}[./-]\d{1,2}[./-]\d{1,2}\b/g, ' ')
       .replace(/(港元|HKD|HK\$|\$|TOTAL|合計|總計)\s*[:：]?\s*(\d{1,4})\s+(\d{2})(?!\d)/gi, '$1 $2.$3')
-      .replace(/(\d)\s*\.\s*(\d{2})\b/g, '$1.$2')
+      .replace(/(\d)\s*\.\s*(\d{1,2})\b/g, '$1.$2')
       .replace(/(\d{1,3}(?:,\d{3})*|\d+),(\d{2})(?!\d)/g, '$1.$2');
 
   const decimalMoneyPattern =
-    /(?:(港元|港幣|\bHKD\b|HK\$|\$|¥|\bJPY\b)\s*)?(\d{1,3}(?:,\d{3})*\.\d{2}|\d+\.\d{2})/gi;
+    /(?:(港元|港幣|\bHKD\b|HK\$|\$|¥|\bJPY\b)\s*(\d{1,3}(?:,\d{3})*\.\d{1,2}|\d+\.\d{1,2})|(\d{1,3}(?:,\d{3})*\.\d{2}|\d+\.\d{2}))(?!\d)/gi;
   const integerCurrencyPattern =
     /(港元|港幣|\bHKD\b|HK\$|\$|¥|\bJPY\b)\s*(\d{1,3}(?:,\d{3})+|\d+)(?![.\d])/gi;
   const totalIntegerPattern =
@@ -577,7 +581,8 @@ export function parseHkReceiptOrScreenshotOcrText(
     if (
       TOTAL_KEYWORD_RE.test(rawLine) ||
       IGNORE_AMOUNT_LINE_RE.test(rawLine) ||
-      RECEIPT_NOISE_HEADER_RE.test(rawLine)
+      RECEIPT_NOISE_HEADER_RE.test(rawLine) ||
+      /^(?:小計|sub\s*-?\s*total)\b/i.test(rawLine)
     ) {
       continue;
     }
@@ -590,8 +595,9 @@ export function parseHkReceiptOrScreenshotOcrText(
     const decMatches = Array.from(cleaned.matchAll(decimalMoneyPattern));
     if (decMatches.length > 0) {
       const last = decMatches[decMatches.length - 1]!;
+      const rawAmt = (last[2] ?? last[3])!;
       try {
-        const c = parseHkdStringToCents(last[2]!.replace(/,/g, ''));
+        const c = parseHkdStringToCents(rawAmt.replace(/,/g, ''));
         if (c > 0 && c <= 5_000_000) itemCents = c;
       } catch {
         // ignore
@@ -667,18 +673,26 @@ export function parseHkReceiptOrScreenshotOcrText(
     const isRightAfterBalanceHeader =
       isBalanceScreen && prevLines.some((pl) => WALLET_BALANCE_SCREEN_RE.test(pl));
     const cleanedForMoney = normalizeOcrMoneyLine(line);
-    const hasTotalKw = TOTAL_KEYWORD_RE.test(line);
+    const prevLine = idx > 0 ? lines[idx - 1]! : '';
+    const prevIsStandaloneTotalLabel =
+      Boolean(prevLine) &&
+      TOTAL_KEYWORD_RE.test(prevLine) &&
+      !/\d/.test(prevLine);
+    const hasTotalKw = TOTAL_KEYWORD_RE.test(line) || prevIsStandaloneTotalLabel;
     const bottomBonus = idx >= Math.floor(lines.length * 0.5) ? 12 : 0;
 
     let m: RegExpExecArray | null;
     decimalMoneyPattern.lastIndex = 0;
     while ((m = decimalMoneyPattern.exec(cleanedForMoney)) !== null) {
       const hasCurrency = Boolean(m[1]);
-      const rawTok = m[2]!;
+      const rawTok = (m[2] ?? m[3])!;
+      const beforeMatch = cleanedForMoney.slice(0, m.index);
+      const isUnitPrice = /\d+\s*[x×*]\s*$/i.test(beforeMatch);
       try {
         const cents = parseHkdStringToCents(rawTok.replace(/,/g, ''));
         let score = 10 + bottomBonus;
         if (hasTotalKw) score += 120;
+        if (isUnitPrice) score -= 60;
         if (isRightAfterBalanceHeader && cents > 0) score += 140;
         if (isBalanceScreen && WALLET_BALANCE_SCREEN_RE.test(line) && cents > 0) score += 140;
         if (hasCurrency) score += 35;
@@ -695,10 +709,13 @@ export function parseHkReceiptOrScreenshotOcrText(
     integerCurrencyPattern.lastIndex = 0;
     while ((m = integerCurrencyPattern.exec(cleanedForMoney)) !== null) {
       const rawTok = m[2]!;
+      const beforeMatch = cleanedForMoney.slice(0, m.index);
+      const isUnitPrice = /\d+\s*[x×*]\s*$/i.test(beforeMatch);
       try {
         const cents = parseHkdStringToCents(rawTok.replace(/,/g, ''));
         let score = 15 + 35 + bottomBonus;
         if (hasTotalKw) score += 120;
+        if (isUnitPrice) score -= 60;
         if (isBalanceScreen && PROMO_BANNER_NEAR_RE.test(line)) continue;
         if (lineItemCount >= 2 && lineItemSumCents > 0) {
           const diffRatio = Math.abs(cents - lineItemSumCents) / lineItemSumCents;
@@ -725,6 +742,27 @@ export function parseHkReceiptOrScreenshotOcrText(
           pushCandidate(cents, score, true, rawTok, true);
         } catch {
           // ignore
+        }
+      }
+
+      if (prevIsStandaloneTotalLabel) {
+        const bareInt = /^\s*(?:(港元|港幣|\bHKD\b|HK\$|\$|¥|\bJPY\b)\s*)?(\d{1,3}(?:,\d{3})+|\d+)\s*$/i.exec(
+          cleanedForMoney,
+        );
+        if (bareInt) {
+          const rawTok = bareInt[2]!;
+          try {
+            const cents = parseHkdStringToCents(rawTok.replace(/,/g, ''));
+            let score = 130 + bottomBonus;
+            if (bareInt[1]) score += 35;
+            if (lineItemCount >= 2 && lineItemSumCents > 0) {
+              const diffRatio = Math.abs(cents - lineItemSumCents) / lineItemSumCents;
+              if (diffRatio <= 0.05) score += 90;
+            }
+            pushCandidate(cents, score, true, rawTok, true);
+          } catch {
+            // ignore
+          }
         }
       }
     }
@@ -799,6 +837,11 @@ export function parseHkReceiptOrScreenshotOcrText(
     if (!trimmed || trimmed.length < 2) return false;
     if (RECEIPT_NOISE_HEADER_RE.test(trimmed)) return false;
     if (TOTAL_KEYWORD_RE.test(trimmed) || IGNORE_AMOUNT_LINE_RE.test(trimmed)) return false;
+    const isHkAddressLine =
+      /(?:[\u4e00-\u9fff]{1,5}[道路街]\s*\d+\s*號|(?:購物商場|商場|廣場|大廈|中心).*(?:樓|舖|鋪|室|號)|(?:UG|LG|G|B\d|\d+)\s*(?:\/F|樓)\s*[A-Z0-9]*\s*號?[舖鋪室])/i.test(
+        trimmed,
+      );
+    if (isHkAddressLine) return false;
     if (/^(?:港元|HKD|HK\$|\$)?\s*[+-]?\d[\d,.]*$/i.test(trimmed)) return false;
     if (parseDateFromTextLine(trimmed, hk.year) && trimmed.length <= 22) return false;
     const alnumCjk = (trimmed.match(/[A-Za-z\u4e00-\u9fff]/g) ?? []).length;

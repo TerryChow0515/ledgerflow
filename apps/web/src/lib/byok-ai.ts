@@ -606,6 +606,31 @@ function parsePositiveAiCents(raw: unknown): number | null {
     : null;
 }
 
+function parsePositiveAiMajorToCents(raw: unknown): number | null {
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw) || raw <= 0) return null;
+    const cents = Math.round(raw * 100);
+    return Number.isSafeInteger(cents) && cents > 0 && cents <= MAX_AI_AMOUNT_CENTS
+      ? cents
+      : null;
+  }
+  if (typeof raw === 'string') {
+    const cleaned = raw
+      .trim()
+      .replace(/^(?:HK\$|US\$|NT\$|S\$|A\$|C\$|CN¥|HKD|JPY|TWD|KRW|USD|EUR|GBP|CNY|RMB|THB|SGD|AUD|CAD|[¥￥$€£₩฿])\s*/i, '')
+      .replace(/\s*(?:円|원|บาท)\s*$/i, '')
+      .replace(/[,\s]/g, '');
+    if (!cleaned || !/^\d+(?:\.\d{1,4})?$/.test(cleaned)) return null;
+    const num = Number(cleaned);
+    if (!Number.isFinite(num) || num <= 0) return null;
+    const cents = Math.round(num * 100);
+    return Number.isSafeInteger(cents) && cents > 0 && cents <= MAX_AI_AMOUNT_CENTS
+      ? cents
+      : null;
+  }
+  return null;
+}
+
 export function sanitizeAiText(raw: unknown, maxLen: number): string {
   if (typeof raw !== 'string') return '';
   return raw
@@ -1104,6 +1129,10 @@ const AI_HK_CATEGORY_HINTS: Array<{ re: RegExp; tokens: string[] }> = [
     tokens: ['固定', '訂閱', '娛樂'],
   },
   {
+    re: /universal\s*studios|\busj\b|disney(?:land|sea)?|ocean\s*park|海洋公園|迪士尼|環球影城|ユニバーサル|studio\s*pass|theme\s*park|kkday|klook|門票|入場券/i,
+    tokens: ['旅遊', '娛樂', '購物'],
+  },
+  {
     re: /steam|playstation|nintendo|cinema|戲院/i,
     tokens: ['娛樂', '購物'],
   },
@@ -1259,7 +1288,8 @@ export function buildReceiptOcrPrompt(
   "accountHint": "若圖片顯示支付工具或卡名（例：PayMe、AlipayHK、WeChat Pay HK、八達通、FPS 轉數快、中銀 Chill、HSBC Red、Mox Bank、ZA Bank），請填寫；否則 null",
   "merchantName": "第一筆主要消費商戶名稱（移除開頭 ## 符號）",
   "occurredAt": "${hkDateParts.dateKey}T12:00:00+08:00",
-  "originalCurrency": "HKD",
+  "originalCurrency": "HKD | JPY | TWD | KRW | USD | EUR | GBP | CNY | THB | SGD | AUD | CAD（依收據實際幣種填寫，海外收據／門票切勿一律填 HKD）",
+  "originalAmount": 68.0,
   "originalAmountCents": 6800,
   "suggestedExpenseAccountId": "從可用分類中選最合適的 id",
   "note": "簡短摘要",
@@ -1285,8 +1315,12 @@ export function buildReceiptOcrPrompt(
    - **八達通 Octopus**：區分交通／零售消費與自動增值（Auto Top-Up）。
    - **BOCHK 中銀 / HSBC / Mox / ZA Bank**：移除商戶開頭 \`##\`；若同時印有「記帳日期」與「交易日期」，occurredAt 優先採用「交易日期」。
 3. 若圖片標示 CR／退款，txKind 填 "refund"；若是「PAYMENT THANK YOU／繳付卡數／還款」項目，將 isPaymentNotice 設為 true。
-4. 今日香港日期為 ${hkDateParts.dateKey}（年份為 ${hkDateParts.year}）。若圖片只顯示月/日而沒有印年份，年份必須使用今年 ${hkDateParts.year}。
-5. 金額一律以最小貨幣單位整數表示（例如 港元 126.65 = 12665；JPY 3200 = 3200）。`;
+4. 今日香港日期為 ${hkDateParts.dateKey}（年份為 ${hkDateParts.year}）。若收據或門票印有日期（如 Date of issue、Date of Entry、Invoice Date、交易日期、日期），優先採用印有日期；若只顯示月/日而沒有印年份，年份必須使用今年 ${hkDateParts.year}。
+5. **幣種與金額（嚴格遵守）**：
+   - \`originalCurrency\`：依圖片實際貨幣符號／文字填寫 3 位 ISO 貨幣碼（如見 \`¥\`/\`￥\`/\`円\`/\`価格\`/\`税込\`/\`Japan\`/\`ユニバーサル\` 填 \`"JPY"\`；\`₩\`/\`원\` 填 \`"KRW"\`；\`NT$\`/\`台幣\` 填 \`"TWD"\`；\`€\` 填 \`"EUR"\`；\`£\` 填 \`"GBP"\`；\`US$\` 填 \`"USD"\`；\`HK$\`/\`港元\` 填 \`"HKD"\`）。
+   - \`originalAmount\`：直接抄寫收據／門票上印出的**原幣票面數值**（切勿乘 100；例：HK$126.65 填 \`126.65\`；JPY ¥9,400 填 \`9400\`；KRW ₩25,000 填 \`25000\`）。
+   - \`originalAmountCents\`：所有幣種（包括 \`JPY\`、\`KRW\`、\`TWD\` 等零小數貨幣）**一律統一為 \`originalAmount × 100\` 整數**（例：HK$126.65 = \`12665\`；JPY ¥9,400 = \`940000\`；KRW ₩25,000 = \`2500000\`）。
+   - 若屬海外旅遊門票／收據，\`receiptType\` 請填 \`"travel"\`。`;
 
   const learnedHints =
     learningContext?.merchantRules
@@ -1371,6 +1405,7 @@ export function parseReceiptOcrResponsePayload(
   const cur = /^[A-Z]{3}$/.test(rawCur) ? rawCur : 'HKD';
   const fxRate = cur === 'HKD' ? 1 : (DEFAULT_FX_RATES_TO_HKD[cur] ?? 1);
   const origCents =
+    parsePositiveAiMajorToCents(rawObj.originalAmount) ??
     parsePositiveAiCents(rawObj.originalAmountCents ?? rawObj.amountCents) ??
     firstBatchItem?.amountCents ??
     null;
@@ -1402,9 +1437,11 @@ export function parseReceiptOcrResponsePayload(
     (learned?.expenseAccountId
       ? categories.find((c) => c.id === learned.expenseAccountId)
       : undefined) ??
-    (rawObj.suggestedExpenseAccountId === undefined || rawObj.categoryName !== undefined
-      ? matchCategoryByNameOrKeywords(categories, rawObj.categoryName, cleanedMerchant)
-      : undefined) ??
+    matchCategoryByNameOrKeywords(
+      categories,
+      rawObj.categoryName ?? rawObj.suggestedExpenseAccountId,
+      cleanedMerchant,
+    ) ??
     (firstBatchItem
       ? categories.find((c) => c.id === firstBatchItem.suggestedExpenseAccountId)
       : undefined) ??

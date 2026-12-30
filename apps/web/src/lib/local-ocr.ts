@@ -57,7 +57,7 @@ const RECEIPT_NOISE_HEADER_RE =
   /^(?:交易紀錄|信用卡交易紀錄|最近交易紀錄|最新一期月結單|付款成功|支付成功|交易成功|交易詳情|訂單詳情|電子收據|收據|發票|tax\s*invoice|receipt|payment\s*successful|transaction\s*details|order\s*summary|back|返回|完成|done|\d{1,2}:\d{2})$/i;
 
 const TOTAL_KEYWORD_RE =
-  /(?:實付|實際支付|應付金額|應付|總計|合計|總額|結帳金額|付款金額|消費金額|お会計|お買上計|ご請求額|税込(?:合計)?|합계|결제금액|총액|รวม(?:ทั้งสิ้น)?|ยอดรวม|gesamt|summe|montant|importe|total\s*amount|grand\s*total|amount\s*(?:paid|due)|net\s*total|\btotal\b|\bpaid\b)/i;
+  /(?:實付|實際支付|應付金額|應付|總計|合計|總額|結帳金額|付款金額|消費金額|price\s*\(?\s*価格\s*\)?|価格|料金|入場料|お会計|お買上計|ご請求額|税込(?:合計)?|합계|결제금액|총액|รวม(?:ทั้งสิ้น)?|ยอดรวม|gesamt|summe|montant|importe|total\s*amount|grand\s*total|amount\s*(?:paid|due)|net\s*total|\btotal\b|\bpaid\b)/i;
 
 const HEADCOUNT_OR_QTY_LINE_RE =
   /(?:大人|小孩|兒童|人數|位數|客數|購買件數|件數|合計\s*[:：]?\s*\d+\s*[人位件份張筆])/i;
@@ -91,8 +91,8 @@ export function detectReceiptCurrency(rawText: string): string {
   if (/(?:C\$|\bCAD\b)/i.test(rawText)) return 'CAD';
   if (/(?:CN¥|\bRMB\b|\bCNY\b|人民幣|人民币)/i.test(rawText)) return 'CNY';
   if (
-    /(?:\bJPY\b|円|税込|お会計|お買上計|消費税|領収書|[\u3040-\u30ff])/.test(rawText) &&
-    /(?:[¥￥円]|\bJPY\b)/i.test(rawText)
+    /(?:\bJPY\b|円|税込|お会計|お買上計|消費税|領収書|価格|入場日|ユニバーサル|[\u3040-\u30ff])/.test(rawText) &&
+    /(?:[¥￥円]|\bJPY\b|\bY\s*\d{1,3}(?:,\d{3})+|\bY\s*\d{3,6}\b)/i.test(rawText)
   ) {
     return 'JPY';
   }
@@ -147,6 +147,11 @@ const LOCAL_HK_CATEGORY_HINTS: Array<{ re: RegExp; tokens: string[]; receiptType
     re: /parknshop|百佳|wellcome|惠康|fusion|taste|city\s*'?super|jasons|3hree6ixty|7-eleven|7-11|circle\s*k|donki|驚安|daiso|living\s*plaza|log-on|watsons|屈臣氏|mannings|萬寧|hktvmall|aeon|一田|yata|sogo|崇光|uniqlo|gu\s*hong\s*kong|muji|無印|decathlon|ikea|宜家|taobao|淘寶|pinduoduo|拼多多|jd\.com|京東|cainiao|菜鳥|sf\s*express|順豐|amazon|fortress|豐澤|broadway|百老匯|market\s*place|\b(?:shop|store|mart|market|mini[\s-]?mart|grocery|supermarket|convenience|retail|department\s*store|boutique|stationery|book\s*store|hardware)\b|超市|超級市場|便利店|士多|百貨|商店|店舖|雜貨|文具|書店/i,
     tokens: ['日常', '雜費', '超市', '購物'],
     receiptType: 'supermarket',
+  },
+  {
+    re: /universal\s*studios|\busj\b|disney(?:land|sea)?|ocean\s*park|海洋公園|迪士尼|環球影城|ユニバーサル|studio\s*pass|theme\s*park|kkday|klook|門票|入場券/i,
+    tokens: ['旅遊', '娛樂', '購物'],
+    receiptType: 'travel',
   },
   {
     re: /\bmtr\b|港鐵|kmb|九巴|citybus|城巴|專營巴士|巴士|小巴|\buber\b|taxi|的士|octopus|八達通|hketoll|易通行|autotoll|快易通|wilson\s*parking|威信|ferry|cathay|國泰|hk\s*express|airport|shell|esso|caltex|parking|停車場|隧道/i,
@@ -648,11 +653,11 @@ export function parseHkReceiptOrScreenshotOcrText(
     'gi',
   );
   const integerCurrencyPattern = new RegExp(
-    `(?:(${currencySymbolExpr})\\s*(\\d{1,3}(?:,\\d{3})+|\\d+)|(\\d{1,3}(?:,\\d{3})+|\\d+)\\s*(円|원|บาท))(?![.\\d])`,
+    `(?:(${currencySymbolExpr}${detectedCurrency === 'JPY' ? '|\\bY(?=\\s*\\d)' : ''})\\s*(\\d{1,3}(?:,\\d{3})+|\\d+)|(\\d{1,3}(?:,\\d{3})+|\\d+)\\s*(円|원|บาท))(?![.\\d])`,
     'gi',
   );
   const totalIntegerPattern =
-    /(?:總計|合計|總額|實付|應付(?:金額)?|結帳金額|付款金額|消費金額|お会計|お買上計|ご請求額|税込(?:合計)?|합계|결제금액|총액|รวม(?:ทั้งสิ้น)?|ยอดรวม|gesamt|summe|montant|importe|grand\s*total|total\s*amount|amount\s*(?:paid|due)|net\s*total|\btotal\b|\bpaid\b)\s*[:：]?\s*(?:(港元|港幣|新台幣|台幣|人民幣|人民币|HK\$|US\$|NT\$|S\$|A\$|C\$|CN¥|\b(?:HKD|JPY|CNY|RMB|USD|TWD|GBP|EUR|KRW|THB|SGD|AUD|CAD)\b|\$|¥|￥|€|£|₩|฿)\s*)?(\d{1,3}(?:,\d{3})+|\d+)(?:\s*(?:円|원|บาท))?(?![.\d人位件份張筆])/gi;
+    /(?:總計|合計|總額|實付|應付(?:金額)?|結帳金額|付款金額|消費金額|price\s*\(?\s*価格\s*\)?|価格|料金|入場料|お会計|お買上計|ご請求額|税込(?:合計)?|합계|결제금액|총액|รวม(?:ทั้งสิ้น)?|ยอดรวม|gesamt|summe|montant|importe|grand\s*total|total\s*amount|amount\s*(?:paid|due)|net\s*total|\btotal\b|\bpaid\b)\s*[:：]?\s*(?:(港元|港幣|新台幣|台幣|人民幣|人民币|HK\$|US\$|NT\$|S\$|A\$|C\$|CN¥|\b(?:HKD|JPY|CNY|RMB|USD|TWD|GBP|EUR|KRW|THB|SGD|AUD|CAD)\b|\$|¥|￥|€|£|₩|฿|\bY(?=\s*\d))\s*)?(\d{1,3}(?:,\d{3})+|\d+)(?:\s*(?:円|원|บาท))?(?![.\d人位件份張筆])/gi;
   const trailingItemIntPattern = /\s(\d{1,4})\s*$/;
 
   const globalHints = getGlobalOcrHints();

@@ -16,7 +16,26 @@ export const OCR_GLOBAL_HINTS_STORAGE_KEY = 'ledgerflow-ocr-global-hints-v1';
 export const DEFAULT_COMMUNITY_OCR_PACK_URL =
   'https://raw.githubusercontent.com/TerryChow0515/ledgerflow/main/apps/web/public/community-ocr-rules.json';
 
+export const DEFAULT_COMMUNITY_RULES_HUB_URL =
+  'https://ledgerflow-ocr-relay.terry-hk-app.workers.dev';
+
 export const COMMUNITY_GITHUB_REPO = 'TerryChow0515/ledgerflow';
+
+export interface PendingCommunityRuleItem {
+  id: string;
+  name: string;
+  rule: OcrTemplateRuleDto;
+  submitCount: number;
+  createdAt: string;
+  lastSubmittedAt: string;
+}
+
+export interface ApprovedCommunityRuleItem {
+  id: string;
+  name: string;
+  rule: OcrTemplateRuleDto;
+  approvedAt: string;
+}
 
 export type OcrRoutingMode = 'smart_cascade' | 'ai_text_first' | 'local_only';
 
@@ -906,9 +925,31 @@ export async function fetchAndMergeCommunityOcrRules(customUrl?: string): Promis
         lastError = new Error('規則包格式無效');
         continue;
       }
-      const merged = mergeCommunityRulesIntoLocal(data.rules);
+      let merged = mergeCommunityRulesIntoLocal(data.rules);
       if (data.globalHints && typeof data.globalHints === 'object') {
         saveGlobalOcrHints(data.globalHints);
+      }
+      // 順便合併 24/7 Cloudflare Worker 規則站已批准嘅最新真實規則（失敗時靜默不影響基礎更新）
+      if (!customUrl?.trim()) {
+        try {
+          const hubRes = await fetch(`${DEFAULT_COMMUNITY_RULES_HUB_URL}/v1/rules/pack`, {
+            cache: 'no-store',
+          });
+          if (hubRes.ok) {
+            const hubData = (await hubRes.json()) as Partial<CommunityOcrRulePackDto>;
+            if (hubData && Array.isArray(hubData.rules) && hubData.rules.length > 0) {
+              const hubMerged = mergeCommunityRulesIntoLocal(hubData.rules);
+              merged = {
+                added: merged.added + hubMerged.added,
+                updated: merged.updated + hubMerged.updated,
+                skipped: merged.skipped + hubMerged.skipped,
+                total: hubMerged.total,
+              };
+            }
+          }
+        } catch {
+          // Worker 暫時無法連線時靜默略過
+        }
       }
       const packVersion =
         typeof data.packVersion === 'string' && data.packVersion.trim()
@@ -1062,4 +1103,127 @@ export function buildGitHubCommunityRuleIssueUrl(
   ].join('\n');
   const body = encodeURIComponent(rawBody.slice(0, 6500));
   return `https://github.com/${COMMUNITY_GITHUB_REPO}/issues/new?labels=ocr-rule-pack&title=${title}&body=${body}`;
+}
+
+/**
+ * 一鍵將已通過本機 PII 防火牆驗證嘅匿名規則送至 24/7 Cloudflare Worker 規則站（免 GitHub、關機照收）。
+ */
+export async function submitRulesToCommunityHub(
+  rules: OcrTemplateRuleDto[] = listUserLearnedOcrRules(),
+  hubBaseUrl: string = DEFAULT_COMMUNITY_RULES_HUB_URL,
+): Promise<{
+  accepted: number;
+  merged: number;
+  skippedApproved: number;
+  rejected: number;
+  violations: string[];
+}> {
+  const preview = buildCommunityRuleSubmissionPreview(rules);
+  if (preview.rules.length === 0) {
+    throw new Error('暫未有可供提交的匿名規則');
+  }
+  if (!preview.safe) {
+    throw new Error(`本機 PII 防火牆攔截：${preview.violations.join('、')}`);
+  }
+  const base = validateCommunityUrl(hubBaseUrl).replace(/\/+$/, '');
+  const res = await fetch(`${base}/v1/rules/submit`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ rules: preview.rules.slice(0, 5) }),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    accepted?: number;
+    merged?: number;
+    skippedApproved?: number;
+    rejected?: number;
+    violations?: string[];
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(data.error || `投稿失敗（HTTP ${res.status}）`);
+  }
+  return {
+    accepted: data.accepted ?? 0,
+    merged: data.merged ?? 0,
+    skippedApproved: data.skippedApproved ?? 0,
+    rejected: data.rejected ?? 0,
+    violations: Array.isArray(data.violations) ? data.violations : [],
+  };
+}
+
+export async function fetchPendingRulesForAdmin(
+  adminToken: string,
+  hubBaseUrl: string = DEFAULT_COMMUNITY_RULES_HUB_URL,
+): Promise<{ pending: PendingCommunityRuleItem[]; approved: ApprovedCommunityRuleItem[] }> {
+  const token = adminToken.trim();
+  if (!token) throw new Error('請先輸入管理員 Token');
+  const base = validateCommunityUrl(hubBaseUrl).replace(/\/+$/, '');
+  const res = await fetch(`${base}/v1/rules/pending`, {
+    method: 'GET',
+    cache: 'no-store',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    pending?: PendingCommunityRuleItem[];
+    approved?: ApprovedCommunityRuleItem[];
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(data.error || `載入待審規則失敗（HTTP ${res.status}）`);
+  }
+  return {
+    pending: Array.isArray(data.pending) ? data.pending : [],
+    approved: Array.isArray(data.approved) ? data.approved : [],
+  };
+}
+
+export async function approvePendingRuleAsAdmin(
+  id: string,
+  adminToken: string,
+  hubBaseUrl: string = DEFAULT_COMMUNITY_RULES_HUB_URL,
+): Promise<OcrTemplateRuleDto> {
+  const token = adminToken.trim();
+  if (!token) throw new Error('請先輸入管理員 Token');
+  const base = validateCommunityUrl(hubBaseUrl).replace(/\/+$/, '');
+  const res = await fetch(`${base}/v1/rules/approve`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ id }),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    rule?: OcrTemplateRuleDto;
+    error?: string;
+  };
+  if (!res.ok || !data.rule) {
+    throw new Error(data.error || `批准規則失敗（HTTP ${res.status}）`);
+  }
+  return data.rule;
+}
+
+export async function rejectRuleAsAdmin(
+  id: string,
+  adminToken: string,
+  options?: { fromApproved?: boolean; hubBaseUrl?: string },
+): Promise<void> {
+  const token = adminToken.trim();
+  if (!token) throw new Error('請先輸入管理員 Token');
+  const base = validateCommunityUrl(options?.hubBaseUrl ?? DEFAULT_COMMUNITY_RULES_HUB_URL).replace(
+    /\/+$/,
+    '',
+  );
+  const res = await fetch(`${base}/v1/rules/reject`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ id, fromApproved: Boolean(options?.fromApproved) }),
+  });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error || `刪除／下架失敗（HTTP ${res.status}）`);
+  }
 }

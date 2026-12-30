@@ -206,11 +206,11 @@ describe('v10.5 Home GPU C3 fast-failover, 24h auto sync & GitHub rule bot', () 
 
     const first = await autoSyncCommunityOcrRulesIfStale(24);
     expect(first.skipped).toBe(false);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
 
     const second = await autoSyncCommunityOcrRulesIfStale(24);
     expect(second.skipped).toBe(true);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('GitHub rule bot merger script accepts clean rules and rejects PII', () => {

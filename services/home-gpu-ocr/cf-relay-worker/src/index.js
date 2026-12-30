@@ -1,6 +1,15 @@
 import { DurableObject } from 'cloudflare:workers';
+import {
+  approvePendingRuleInSql,
+  buildApprovedRulePackFromSql,
+  checkAndIncrementRateLimit,
+  listQueueFromSql,
+  rejectRuleInSql,
+  submitRulesToSql,
+} from './rules-hub.js';
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
+const MAX_RULE_SUBMIT_BYTES = 16 * 1024;
 const HEALTH_TIMEOUT_MS = 2500;
 const INFER_TIMEOUT_MS = 75000;
 
@@ -29,11 +38,22 @@ function buildCorsHeaders(request, env) {
   return headers;
 }
 
-function jsonResponse(payload, status, request, env) {
+function jsonResponse(payload, status, request, env, extraOptions = {}) {
   const headers = buildCorsHeaders(request, env);
+  if (extraOptions.publicCors) {
+    headers.set('Access-Control-Allow-Origin', '*');
+  }
   headers.set('Content-Type', 'application/json; charset=utf-8');
-  headers.set('Cache-Control', 'no-store');
+  headers.set('Cache-Control', extraOptions.cacheControl || 'no-store');
   return new Response(JSON.stringify(payload), { status, headers });
+}
+
+async function hashClientIp(request) {
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`lf-rule-hub:${ip}`));
+  return Array.from(new Uint8Array(buf).slice(0, 12))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
 }
 
 async function verifyBearerToken(request, env) {
@@ -139,7 +159,109 @@ export class OcrRelayDO extends DurableObject {
     const url = new URL(request.url);
 
     if (request.method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers: buildCorsHeaders(request, this.env) });
+      const headers = buildCorsHeaders(request, this.env);
+      if (url.pathname === '/v1/rules/pack' || url.pathname === '/v1/rules/submit') {
+        headers.set('Access-Control-Allow-Origin', '*');
+      }
+      return new Response(null, { status: 204, headers });
+    }
+
+    // 0a. 公開 24/7 社群規則包（所有手機／瀏覽器免 GitHub 免費同步已批准規則）
+    if (url.pathname === '/v1/rules/pack' && request.method === 'GET') {
+      const pack = buildApprovedRulePackFromSql(this.ctx.storage.sql);
+      return jsonResponse(pack, 200, request, this.env, {
+        publicCors: true,
+        cacheControl: 'public, max-age=60',
+      });
+    }
+
+    // 0b. 公開匿名規則投稿（雙層 PII 防火牆 ＋ IP 雜湊限流 15 次/小時 → 入待審區）
+    if (url.pathname === '/v1/rules/submit' && request.method === 'POST') {
+      const bodyText = await request.text();
+      if (new TextEncoder().encode(bodyText).byteLength > MAX_RULE_SUBMIT_BYTES) {
+        return jsonResponse(
+          { error: 'Submission exceeds 16KB limit' },
+          413,
+          request,
+          this.env,
+          { publicCors: true },
+        );
+      }
+      const clientHash = await hashClientIp(request);
+      const rl = checkAndIncrementRateLimit(this.ctx.storage.sql, clientHash);
+      if (!rl.allowed) {
+        return jsonResponse(
+          { error: '已達每小時投稿上限（15 次），請稍後再試' },
+          429,
+          request,
+          this.env,
+          { publicCors: true },
+        );
+      }
+      let parsed;
+      try {
+        parsed = JSON.parse(bodyText);
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON payload' }, 400, request, this.env, {
+          publicCors: true,
+        });
+      }
+      const incomingRules = Array.isArray(parsed)
+        ? parsed
+        : parsed && typeof parsed === 'object' && Array.isArray(parsed.rules)
+          ? parsed.rules
+          : null;
+      if (!incomingRules) {
+        return jsonResponse(
+          { error: 'Payload must contain a rules array' },
+          400,
+          request,
+          this.env,
+          { publicCors: true },
+        );
+      }
+      const result = submitRulesToSql(this.ctx.storage.sql, incomingRules);
+      return jsonResponse(result, 200, request, this.env, { publicCors: true });
+    }
+
+    // 0c. 管理員審批介面（必須攜帶正確 OCR_API_TOKEN，嚴防假數據污染全體用戶）
+    if (url.pathname === '/v1/rules/pending' && request.method === 'GET') {
+      const auth = await verifyBearerToken(request, this.env);
+      if (!auth.ok) return jsonResponse({ error: auth.error }, auth.status, request, this.env);
+      return jsonResponse(listQueueFromSql(this.ctx.storage.sql), 200, request, this.env);
+    }
+
+    if (url.pathname === '/v1/rules/approve' && request.method === 'POST') {
+      const auth = await verifyBearerToken(request, this.env);
+      if (!auth.ok) return jsonResponse({ error: auth.error }, auth.status, request, this.env);
+      let body = null;
+      try {
+        body = JSON.parse(await request.text());
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON payload' }, 400, request, this.env);
+      }
+      const id = typeof body?.id === 'string' ? body.id.trim() : '';
+      if (!id) return jsonResponse({ error: 'Missing rule id' }, 400, request, this.env);
+      const approved = approvePendingRuleInSql(this.ctx.storage.sql, id);
+      if (!approved) {
+        return jsonResponse({ error: 'Pending rule not found' }, 404, request, this.env);
+      }
+      return jsonResponse({ ok: true, rule: approved }, 200, request, this.env);
+    }
+
+    if (url.pathname === '/v1/rules/reject' && request.method === 'POST') {
+      const auth = await verifyBearerToken(request, this.env);
+      if (!auth.ok) return jsonResponse({ error: auth.error }, auth.status, request, this.env);
+      let body = null;
+      try {
+        body = JSON.parse(await request.text());
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON payload' }, 400, request, this.env);
+      }
+      const id = typeof body?.id === 'string' ? body.id.trim() : '';
+      if (!id) return jsonResponse({ error: 'Missing rule id' }, 400, request, this.env);
+      const res = rejectRuleInSql(this.ctx.storage.sql, id, Boolean(body?.fromApproved));
+      return jsonResponse(res, 200, request, this.env);
     }
 
     // 1. Home PC GPU 閘道主動連入 WebSocket 反向隧道（須通過 Bearer Token 驗證）

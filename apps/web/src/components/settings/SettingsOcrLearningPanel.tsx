@@ -27,19 +27,25 @@ import {
   preloadOnnxPaddleOcrModels,
 } from '../../lib/onnx-paddle-ocr';
 import {
+  approvePendingRuleAsAdmin,
   buildCommunityRuleSubmissionPreview,
   buildGitHubCommunityRuleIssueUrl,
   deleteOcrTemplateRule,
   exportOcrRulePackJson,
   fetchAndMergeCommunityOcrRules,
+  fetchPendingRulesForAdmin,
   getGlobalOcrHints,
   getOcrLearningStats,
   getOcrRoutingMode,
   importOcrRulePackJson,
   listOcrTemplateRules,
   listUserLearnedOcrRules,
+  rejectRuleAsAdmin,
   setOcrRoutingMode,
+  submitRulesToCommunityHub,
+  type ApprovedCommunityRuleItem,
   type OcrRoutingMode,
+  type PendingCommunityRuleItem,
 } from '../../lib/ocr-template-learning';
 
 const ROUTING_OPTIONS: Array<{ value: OcrRoutingMode; label: string; desc: string }> = [
@@ -98,7 +104,89 @@ export function SettingsOcrLearningPanel() {
   const [onnxSupported, setOnnxSupported] = useState(true);
   const [onnxBusy, setOnnxBusy] = useState(false);
   const [onnxProgress, setOnnxProgress] = useState<string | null>(null);
+  const [submittingHub, setSubmittingHub] = useState(false);
+  const [adminExpanded, setAdminExpanded] = useState(false);
+  const [adminToken, setAdminToken] = useState(() => savedGpu?.apiToken ?? '');
+  const [adminLoading, setAdminLoading] = useState(false);
+  const [adminMsg, setAdminMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [adminPending, setAdminPending] = useState<PendingCommunityRuleItem[]>([]);
+  const [adminApproved, setAdminApproved] = useState<ApprovedCommunityRuleItem[]>([]);
   const fileRef = useRef<HTMLInputElement | null>(null);
+
+  async function handleSubmitToHub() {
+    if (!sharePreview || sharePreview.rules.length === 0 || submittingHub) return;
+    setSubmittingHub(true);
+    setStatusMsg(null);
+    try {
+      const res = await submitRulesToCommunityHub(sharePreview.rules);
+      setStatusMsg({
+        kind: 'ok',
+        text: `已送入 24/7 規則站待審區（新增 ${res.accepted}、合併 ${res.merged}${res.skippedApproved > 0 ? `、已存在 ${res.skippedApproved}` : ''}）`,
+      });
+    } catch (err) {
+      setStatusMsg({
+        kind: 'err',
+        text: err instanceof Error ? err.message : '提交失敗，請稍後再試',
+      });
+    } finally {
+      setSubmittingHub(false);
+    }
+  }
+
+  async function handleLoadAdminQueue() {
+    if (adminLoading) return;
+    setAdminLoading(true);
+    setAdminMsg(null);
+    try {
+      const data = await fetchPendingRulesForAdmin(adminToken);
+      setAdminPending(data.pending);
+      setAdminApproved(data.approved);
+      setAdminMsg({
+        kind: 'ok',
+        text: `已載入待審 ${data.pending.length} 條、已上架 ${data.approved.length} 條`,
+      });
+    } catch (err) {
+      setAdminMsg({
+        kind: 'err',
+        text: err instanceof Error ? err.message : '載入待審區失敗',
+      });
+    } finally {
+      setAdminLoading(false);
+    }
+  }
+
+  async function handleApproveRule(id: string) {
+    setAdminMsg(null);
+    try {
+      await approvePendingRuleAsAdmin(id, adminToken);
+      setAdminPending((prev) => prev.filter((item) => item.id !== id));
+      await handleLoadAdminQueue();
+      setAdminMsg({ kind: 'ok', text: '已批准上架！所有用戶將於 24 小時內自動同步。' });
+    } catch (err) {
+      setAdminMsg({
+        kind: 'err',
+        text: err instanceof Error ? err.message : '批准失敗',
+      });
+    }
+  }
+
+  async function handleRejectRule(id: string, fromApproved: boolean) {
+    setAdminMsg(null);
+    try {
+      await rejectRuleAsAdmin(id, adminToken, { fromApproved });
+      if (fromApproved) {
+        setAdminApproved((prev) => prev.filter((item) => item.id !== id));
+      } else {
+        setAdminPending((prev) => prev.filter((item) => item.id !== id));
+      }
+      setAdminMsg({ kind: 'ok', text: fromApproved ? '已從公開規則站下架' : '已駁回並刪除該待審規則' });
+    } catch (err) {
+      setAdminMsg({
+        kind: 'err',
+        text: err instanceof Error ? err.message : '操作失敗',
+      });
+    }
+  }
 
   useEffect(() => {
     if (isIosNative) return;
@@ -444,26 +532,154 @@ export function SettingsOcrLearningPanel() {
               <pre className="max-h-36 overflow-auto rounded-lg bg-white p-2 font-mono text-[10px] text-[#1D1D1F] select-text dark:bg-[#2C2C2E] dark:text-[#EBEBF5]">
                 {sharePreview.json}
               </pre>
-              <div className="flex gap-2">
-                <a
-                  href={buildGitHubCommunityRuleIssueUrl(sharePreview.rules)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-[#1D1D1F] py-2 text-[11px] font-semibold text-white dark:bg-white dark:text-[#1D1D1F]"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  前往 GitHub 提交規則
-                </a>
+              <div className="space-y-1.5">
                 <button
                   type="button"
-                  onClick={() => void handleCopySubmissionJson(sharePreview.json)}
-                  className="inline-flex items-center justify-center gap-1 rounded-lg bg-white px-3 py-2 text-[11px] font-semibold text-[#1D1D1F] dark:bg-[#2C2C2E] dark:text-white"
+                  disabled={submittingHub || !sharePreview.safe}
+                  onClick={() => void handleSubmitToHub()}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#5856D6] py-2 text-[11px] font-semibold text-white disabled:opacity-50 dark:bg-[#5E5CE6]"
                 >
+                  <Upload className="h-3.5 w-3.5" />
+                  {submittingHub ? '提交中...' : '一鍵匿名投稿至 24/7 規則站（免 GitHub）'}
+                </button>
+                <div className="flex gap-2">
+                  <a
+                    href={buildGitHubCommunityRuleIssueUrl(sharePreview.rules)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-[#1D1D1F] py-2 text-[11px] font-semibold text-white dark:bg-white dark:text-[#1D1D1F]"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    前往 GitHub 提交規則
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopySubmissionJson(sharePreview.json)}
+                    className="inline-flex items-center justify-center gap-1 rounded-lg bg-white px-3 py-2 text-[11px] font-semibold text-[#1D1D1F] dark:bg-[#2C2C2E] dark:text-white"
+                  >
                   <Copy className="h-3.5 w-3.5" />
                   複製匿名 JSON
                 </button>
+                </div>
               </div>
             </>
+          )}
+        </div>
+      )}
+
+      {/* 24/7 規則站管理員審批（人工一鍵批准先公開，杜絕假數據） */}
+      <button
+        type="button"
+        onClick={() => setAdminExpanded((v) => !v)}
+        className="flex w-full items-center justify-between rounded-xl bg-[#F2F2F7] px-3 py-2 text-[11.5px] font-semibold text-[#1D1D1F] dark:bg-[#1C1C1E] dark:text-white"
+      >
+        <span className="inline-flex items-center gap-1.5">
+          <ShieldCheck className="h-3.5 w-3.5 text-[#34C759] dark:text-[#30D158]" />
+          24/7 規則站管理員審批（僅限站長 Token）
+        </span>
+        {adminExpanded ? (
+          <ChevronUp className="h-4 w-4 text-[#8E8E93]" />
+        ) : (
+          <ChevronDown className="h-4 w-4 text-[#8E8E93]" />
+        )}
+      </button>
+
+      {adminExpanded && (
+        <div className="space-y-2.5 rounded-xl bg-[#F2F2F7]/80 p-3 dark:bg-[#1C1C1E]">
+          <div className="flex gap-2">
+            <input
+              type="password"
+              value={adminToken}
+              onChange={(e) => setAdminToken(e.target.value)}
+              placeholder="貼上管理員 OCR_API_TOKEN"
+              className="min-w-0 flex-1 rounded-lg border border-black/[0.08] bg-white px-2.5 py-1.5 text-[11.5px] text-[#1D1D1F] outline-none select-text dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white"
+            />
+            <button
+              type="button"
+              disabled={adminLoading || !adminToken.trim()}
+              onClick={() => void handleLoadAdminQueue()}
+              className="shrink-0 rounded-lg bg-[#007AFF] px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-50 dark:bg-[#0A84FF]"
+            >
+              {adminLoading ? '載入中...' : '載入待審核規則'}
+            </button>
+          </div>
+          {adminMsg && (
+            <p
+              className={`rounded-lg px-2.5 py-1.5 text-[10.5px] font-medium ${
+                adminMsg.kind === 'ok'
+                  ? 'bg-[#34C759]/12 text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]'
+                  : 'bg-[#FF3B30]/12 text-[#D70015] dark:bg-[#FF453A]/18 dark:text-[#FF453A]'
+              }`}
+            >
+              {adminMsg.text}
+            </p>
+          )}
+          {adminPending.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-[10.5px] font-semibold text-[#8E8E93]">
+                待審核（{adminPending.length} 條）
+              </p>
+              {adminPending.map((item) => (
+                <div
+                  key={item.id}
+                  className="space-y-1.5 rounded-lg bg-white p-2.5 dark:bg-[#2C2C2E]"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-[12px] font-semibold text-[#1D1D1F] dark:text-white">
+                      {item.name}
+                    </span>
+                    <span className="shrink-0 rounded bg-[#FF9500]/14 px-1.5 py-0.5 text-[9.5px] font-bold text-[#C93400] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]">
+                      {item.submitCount} 次投稿
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-[#8E8E93]">
+                    識別：{item.rule.brandKeywords.join('、')}
+                    {item.rule.totalLabels.length > 0 ? ` · 總額：${item.rule.totalLabels.join('/')}` : ''}
+                    {item.rule.categoryHint ? ` · 分類：${item.rule.categoryHint}` : ''}
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleApproveRule(item.id)}
+                      className="flex-1 rounded-lg bg-[#34C759] py-1 text-[11px] font-semibold text-white dark:bg-[#30D158]"
+                    >
+                      批准上架
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleRejectRule(item.id, false)}
+                      className="flex-1 rounded-lg bg-[#FF3B30]/14 py-1 text-[11px] font-semibold text-[#D70015] dark:bg-[#FF453A]/20 dark:text-[#FF453A]"
+                    >
+                      駁回
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {adminApproved.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-[10.5px] font-semibold text-[#8E8E93]">
+                已公開上架（{adminApproved.length} 條）
+              </p>
+              {adminApproved.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5 dark:bg-[#2C2C2E]"
+                >
+                  <span className="truncate text-[11.5px] font-medium text-[#1D1D1F] dark:text-white">
+                    {item.name}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleRejectRule(item.id, true)}
+                    className="shrink-0 rounded-md bg-[#FF3B30]/12 px-2 py-0.5 text-[10px] font-semibold text-[#D70015] dark:bg-[#FF453A]/18 dark:text-[#FF453A]"
+                  >
+                    下架
+                  </button>
+                </div>
+              ))}
+            </div>
           )}
         </div>
       )}

@@ -959,10 +959,21 @@ export function parseHkReceiptOrScreenshotOcrText(
     extractedMerchant = knownMatch ?? candidatesTop[0] ?? '';
   }
 
-  const merchantLowConfidence = !extractedMerchant && !matchedRule?.canonicalMerchant;
+  const canonical = matchedRule?.canonicalMerchant?.trim() || '';
+  const extractedMatchesTemplate = Boolean(
+    extractedMerchant &&
+      canonical &&
+      (extractedMerchant.toLowerCase().includes(canonical.toLowerCase()) ||
+        matchesAnyLabel(extractedMerchant, matchedRule?.brandKeywords)),
+  );
+  const resolvedMerchant = canonical
+    ? extractedMatchesTemplate
+      ? extractedMerchant
+      : canonical
+    : extractedMerchant;
+  const merchantLowConfidence = !resolvedMerchant;
   const finalMerchant = (
-    extractedMerchant ||
-    matchedRule?.canonicalMerchant ||
+    resolvedMerchant ||
     bestBatch[0]?.merchantName ||
     accountHint ||
     '收據消費'

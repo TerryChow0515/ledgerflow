@@ -88,8 +88,10 @@ export function SettingsOcrLearningPanel() {
         setGpuStatus({ kind: 'ok', text: '已停用屋企電腦 GPU 伺服器' });
         return;
       }
+      const effectiveEnabled = Boolean(gpuBaseUrl.trim()) && (gpuEnabled || !readHomeGpuOcrConfig());
+      setGpuEnabled(effectiveEnabled);
       saveHomeGpuOcrConfig({
-        enabled: gpuEnabled,
+        enabled: effectiveEnabled,
         baseUrl: gpuBaseUrl,
         apiToken: gpuApiToken,
         model: gpuModel,
@@ -98,8 +100,8 @@ export function SettingsOcrLearningPanel() {
       });
       setGpuStatus({
         kind: 'ok',
-        text: gpuEnabled
-          ? '已儲存（電腦關機時將於 2.5 秒內自動離線降級）'
+        text: effectiveEnabled
+          ? '已啟用並儲存（電腦關機時將於 2.5 秒內自動離線降級）'
           : '已儲存並暫停使用屋企 GPU',
       });
     } catch (err) {
@@ -113,19 +115,28 @@ export function SettingsOcrLearningPanel() {
   async function handleTestHomeGpu() {
     setGpuTesting(true);
     setGpuStatus(null);
+    const candidateConfig = {
+      enabled: true,
+      baseUrl: gpuBaseUrl.trim().replace(/\/+$/, ''),
+      apiToken: gpuApiToken.trim(),
+      model: gpuModel.trim() || 'qwen2.5vl:7b',
+      healthTimeoutMs: 2500,
+      allowVisionForNonSensitive: gpuAllowVision,
+    };
     try {
-      const res = await probeHomeGpuHealth({
-        enabled: true,
-        baseUrl: gpuBaseUrl.trim().replace(/\/+$/, ''),
-        apiToken: gpuApiToken.trim(),
-        model: gpuModel.trim() || 'qwen2.5vl:7b',
-        healthTimeoutMs: 2500,
-        allowVisionForNonSensitive: gpuAllowVision,
-      });
+      const res = await probeHomeGpuHealth(candidateConfig);
       if (res.online) {
+        let autoSaved = false;
+        try {
+          saveHomeGpuOcrConfig(candidateConfig);
+          setGpuEnabled(true);
+          autoSaved = true;
+        } catch {
+          // ignore invalid URL save error during health probe
+        }
         setGpuStatus({
           kind: 'ok',
-          text: `在線（${res.latencyMs} ms）· ${res.modelReady ? `模型 ${res.model} 已就緒` : `請先執行 ollama pull ${gpuModel || 'qwen2.5vl:7b'}`}`,
+          text: `在線（${res.latencyMs} ms）· ${autoSaved ? '已自動啟用並儲存 · ' : ''}${res.modelReady ? `模型 ${res.model} 已就緒` : `請先執行 ollama pull ${gpuModel || 'qwen2.5vl:7b'}`}`,
         });
       } else {
         setGpuStatus({
@@ -423,7 +434,13 @@ export function SettingsOcrLearningPanel() {
           <input
             type="url"
             value={gpuBaseUrl}
-            onChange={(e) => setGpuBaseUrl(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              if (!gpuBaseUrl.trim() && /^https?:\/\//i.test(next.trim()) && !savedGpu) {
+                setGpuEnabled(true);
+              }
+              setGpuBaseUrl(next);
+            }}
             placeholder="https://ocr.yourdomain.com 或 http://192.168.1.50:8787"
             className="w-full rounded-lg border border-black/[0.08] bg-white px-2.5 py-2 text-[11.5px] text-[#1D1D1F] outline-none select-text dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white"
           />

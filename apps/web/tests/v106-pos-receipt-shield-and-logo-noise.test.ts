@@ -252,4 +252,32 @@ describe('v10.6 POS receipt privacy shield false-positive, logo noise & Home GPU
     expect(draft.amountCents).toBe(37800);
     expect(draft.warnings.some((w) => w.includes('自動私隱防護'))).toBe(false);
   });
+
+  it('overrides CJK logo gibberish with matched template canonicalMerchant when store line is merged with address', () => {
+    const mergedLineSushiroText = [
+      '只人二了 ee',
+      '英皇道1060號柏惠苑購物商場UG樓B號舖 壽司郎(Quarry Bay)',
+      '電話:28366695',
+      '2026-12-29 20:19:41',
+      '購買件數 14件',
+      '小計 $344.0',
+      '服務費 $34.4',
+      '合計: $378.0',
+      'Master $378.0',
+      'Card No :XXXXXXXXXXXX7998',
+      'TID :10020893',
+      'Trace Code :261229891411',
+      'Balance :$0.0',
+    ].join('\n');
+
+    const draft = parseHkReceiptOrScreenshotOcrText(mergedLineSushiroText, {
+      receiptKey: 'receipts/v106-sushiro.jpg',
+      categories: SAMPLE_CATEGORIES,
+    });
+    expect(draft.merchantName).toBe('壽司郎');
+    expect(draft.merchantName).not.toContain('只人二了');
+    expect(draft.amountCents).toBe(37800);
+    expect(draft.suggestedExpenseAccountName).toBe('餐飲');
+    expect(draft.receiptType).toBe('restaurant');
+  });
 });

@@ -1,5 +1,7 @@
 import {
+  convertForeignCentsToHkdCents,
   formatHkd,
+  getCurrencyInfo,
   isNonLiquidAssetSubType,
   normalizeMerchantName,
   parseHkdStringToCents,
@@ -104,19 +106,29 @@ async function resolveShortcutDraft(search: string): Promise<{
   note: string;
   clientDedupeKey: string;
   tokenProvided: string;
+  forceReview: boolean;
 } | null> {
   const params = new URLSearchParams(search);
   const isAuto = params.get('auto') === '1' || params.get('action') === 'auto-entry';
   if (!isAuto) return null;
 
+  const forceReview =
+    params.get('review') === '1' ||
+    params.get('draft') === '1' ||
+    params.get('confirm') === '1';
   const rawAmount = (params.get('amount') ?? '').trim();
+  const rawCurrency = (params.get('currency') ?? 'HKD').trim().toUpperCase();
+  const rawDate = (params.get('date') ?? params.get('occurredAt') ?? '').trim();
   const rawSms = (params.get('sms') ?? params.get('text') ?? params.get('msg') ?? '').trim();
   const rawMerchant = (params.get('merchant') ?? params.get('merchantName') ?? '').trim();
   const rawCard = (params.get('card') ?? params.get('account') ?? params.get('accountName') ?? '').trim();
+  const rawToCard = (params.get('to') ?? params.get('counterAccount') ?? '').trim();
   const rawCategory = (params.get('category') ?? params.get('cat') ?? '').trim();
   const rawPreset = (params.get('preset') ?? params.get('template') ?? '').trim();
   const rawKind = (params.get('kind') ?? params.get('txKind') ?? 'expense').toLowerCase();
-  const rawNote = (params.get('note') ?? 'iOS 捷徑自動入帳').trim();
+  const rawNote = (
+    params.get('note') ?? (forceReview ? 'Siri / AI 讀單草稿（請核對後入帳）' : 'iOS 捷徑自動入帳')
+  ).trim();
   const rawDedupe = (params.get('dedupe') ?? '').trim();
   const tokenProvided = (params.get('token') ?? '').trim();
 
@@ -163,6 +175,7 @@ async function resolveShortcutDraft(search: string): Promise<{
       note: 'iOS 訊息捷徑自動入帳',
       clientDedupeKey,
       tokenProvided,
+      forceReview,
     };
   }
 
@@ -176,27 +189,51 @@ async function resolveShortcutDraft(search: string): Promise<{
       ) ?? null
     : null;
 
-  let amountCents: number;
+  let originalAmountCents: number;
   if (rawAmount) {
     try {
-      amountCents = parseHkdStringToCents(rawAmount);
+      originalAmountCents = parseHkdStringToCents(rawAmount);
     } catch {
       return null;
     }
   } else if (matchedPreset?.amountCents && matchedPreset.amountCents > 0) {
-    amountCents = matchedPreset.amountCents;
+    originalAmountCents = matchedPreset.amountCents;
   } else {
     return null;
   }
-  if (amountCents <= 0) return null;
+  if (originalAmountCents <= 0) return null;
+
+  const originalCurrency = /^[A-Z]{3}$/.test(rawCurrency) ? rawCurrency : 'HKD';
+  const currencyInfo = getCurrencyInfo(originalCurrency);
+  const fxRate = originalCurrency !== 'HKD' ? currencyInfo.defaultRateToHkd : 1;
+  const amountCents =
+    originalCurrency !== 'HKD'
+      ? convertForeignCentsToHkdCents(originalAmountCents, fxRate)
+      : originalAmountCents;
+
+  let occurredAt = new Date().toISOString();
+  if (rawDate) {
+    const ymdhm = /^(\d{4}-\d{2}-\d{2})(?:[T\s](\d{2}:\d{2})(?::(\d{2}))?)?$/.exec(rawDate);
+    if (ymdhm) {
+      const timePart = ymdhm[2] ? `${ymdhm[2]}:${ymdhm[3] ?? '00'}` : '12:00:00';
+      const candidate = `${ymdhm[1]}T${timePart}+08:00`;
+      if (Number.isFinite(Date.parse(candidate))) {
+        occurredAt = candidate;
+      }
+    } else if (Number.isFinite(Date.parse(rawDate))) {
+      occurredAt = new Date(Date.parse(rawDate)).toISOString();
+    }
+  }
 
   const merchantName = (rawMerchant || matchedPreset?.merchantName || 'Apple Pay 消費')
     .trim()
     .slice(0, 120);
-  const txKind: 'expense' | 'income' =
-    rawKind === 'income' || (!params.get('kind') && !params.get('txKind') && matchedPreset?.txKind === 'income')
-      ? 'income'
-      : 'expense';
+  const txKind: 'expense' | 'income' | 'refund' | 'transfer' =
+    rawKind === 'income' || rawKind === 'refund' || rawKind === 'transfer'
+      ? rawKind
+      : !params.get('kind') && !params.get('txKind') && matchedPreset?.txKind
+        ? matchedPreset.txKind
+        : 'expense';
 
   const paymentAccounts = vault.accounts.filter(
     (a) => (a.kind === 'asset' || a.kind === 'liability') && a.isActive,
@@ -237,7 +274,7 @@ async function resolveShortcutDraft(search: string): Promise<{
     vault.accounts.find((a) => a.kind === 'expense' && a.isActive) ??
     null;
 
-  if (txKind === 'expense') {
+  if (txKind === 'expense' || txKind === 'refund') {
     const catLower = rawCategory.toLowerCase();
     const explicitCategory = catLower
       ? vault.accounts.find(
@@ -282,6 +319,23 @@ async function resolveShortcutDraft(search: string): Promise<{
     }
   }
 
+  const toLower = rawToCard.toLowerCase();
+  const matchedCounterAccount =
+    txKind === 'transfer'
+      ? (toLower
+          ? paymentAccounts.find(
+              (a) =>
+                a.id !== finalAccount.id &&
+                (a.name.toLowerCase() === toLower ||
+                  a.name.toLowerCase().includes(toLower) ||
+                  toLower.includes(a.name.toLowerCase())),
+            )
+          : null) ??
+        paymentAccounts.find((a) => a.id !== finalAccount.id && a.kind === 'liability') ??
+        paymentAccounts.find((a) => a.id !== finalAccount.id) ??
+        null
+      : null;
+
   const revenueAcc = vault.accounts.find((a) => a.kind === 'revenue');
 
   // 3. 短視窗防重（純 ASCII 識別碼，避免中文商戶名違反 clientDedupeKey 字元規範）
@@ -302,25 +356,62 @@ async function resolveShortcutDraft(search: string): Promise<{
     txKind,
     merchantName,
     amountCents,
-    originalCurrency: 'HKD',
-    originalAmountCents: amountCents,
-    fxRate: 1,
-    occurredAt: new Date().toISOString(),
+    originalCurrency,
+    originalAmountCents,
+    fxRate,
+    occurredAt,
     accountId: finalAccount.id,
     accountName: finalAccount.name,
-    counterAccountId: null,
-    counterAccountName: null,
-    expenseAccountId: txKind === 'expense' ? (matchedExpense?.id ?? null) : null,
-    expenseAccountName: txKind === 'expense' ? (matchedExpense?.name ?? null) : null,
+    counterAccountId: matchedCounterAccount?.id ?? null,
+    counterAccountName: matchedCounterAccount?.name ?? null,
+    expenseAccountId:
+      txKind === 'expense' || txKind === 'refund' ? (matchedExpense?.id ?? null) : null,
+    expenseAccountName:
+      txKind === 'expense' || txKind === 'refund' ? (matchedExpense?.name ?? null) : null,
     revenueAccountId: txKind === 'income' ? (revenueAcc?.id ?? null) : null,
     note: (rawNote || 'iOS 捷徑自動入帳').trim().slice(0, 240),
     clientDedupeKey,
     tokenProvided,
+    forceReview,
   };
 }
 
 /**
+ * 產生可直接複製貼上予 Siri（Apple Intelligence / ChatGPT）、ChatGPT、Claude 或 Gemini 嘅
+ * 「讀單 → 人手核對」規則提示詞（絕不含任何私密 token，一律強制 review=1 彈出記帳視窗待人手確認）。
+ */
+export function buildSiriAiManualReviewRulePrompt(options: {
+  baseUrl: string;
+  accountNames?: string[];
+  categoryNames?: string[];
+}): string {
+  const cleanBase = options.baseUrl.trim() || 'https://terrychow0515.github.io/ledgerflow/';
+  const accountsLine =
+    options.accountNames && options.accountNames.length > 0
+      ? options.accountNames.slice(0, 16).join(' / ')
+      : '銀行戶口 / 信用卡 / 八達通 / 現金 / PayMe / AlipayHK';
+  const categoriesLine =
+    options.categoryNames && options.categoryNames.length > 0
+      ? options.categoryNames.slice(0, 16).join(' / ')
+      : '餐飲 / 交通 / 日常雜費 / 娛樂購物 / 固定訂閱 / 醫療保健';
+
+  return [
+    '你係我嘅香港記帳助手。當我俾你收據相、轉帳截圖、短訊或口述消費時，請嚴格跟隨以下規則：',
+    '1. 私隱保護：絕對唔好輸出任何銀行帳號、八達通卡號、完整信用卡號、身份證號、電話或住址。',
+    '2. 正確金額：只抽「最終實付總額」；忽略「小計」、「找贖／找零」、「餘額／Balance」、「人數（例如 合計:2人）」、「折扣／積分」。',
+    '3. 種類判斷（kind）：一般消費填 expense、收入填 income、退款填 refund、自己帳戶互轉／還卡數／增值八達通填 transfer。',
+    '4. 幣種（currency）：港幣填 HKD；外幣填 3 位代碼（如 JPY、TWD、KRW、EUR、GBP、USD、CNY、THB）。',
+    `5. 帳戶（card）：優先從我嘅帳戶揀：${accountsLine}（如係 transfer，另用 &to= 填收款帳戶）。`,
+    `6. 分類（category）：優先從我嘅分類揀：${categoriesLine}（如唔肯定留空）。`,
+    '7. 日期（date）：用 YYYY-MM-DDTHH:mm（香港時間）；見唔到時間就用 12:00；見唔到日期就留空。',
+    '8. 輸出格式：先用 3 行簡短列畀我人手核對（商戶／金額／日期＋帳戶＋分類），再輸出 1 條可點擊連結（必須保留 review=1，所有中文及空白做 URL 編碼，絕對唔好自己改寫網址結構）：',
+    `${cleanBase}?auto=1&review=1&merchant=<商戶>&amount=<實付數字>&currency=<幣種>&kind=<種類>&category=<分類>&card=<帳戶>&date=<YYYY-MM-DDTHH:mm>&note=<簡短無敏感備註>`,
+  ].join('\n');
+}
+
+/**
  * SEC-01: 安全解析 iOS 捷徑 URL：
+ * - 若附帶 `review=1` / `draft=1` / `confirm=1`：一律強制回傳 `needs_confirmation` 待人手核對（即使帶 token 亦不靜默入帳）；
  * - 若附帶正確本機 `&token=` 權杖（或明確指定 `skipTokenCheck`）：直接自動寫入本機帳本；
  * - 若缺少或權杖不符：絕不靜默寫入，改回傳 `needs_confirmation` 草稿讓用戶於 QuickEntryModal 確認！
  */
@@ -331,7 +422,9 @@ export async function resolveShortcutAutoEntryUrl(
   const parsed = await resolveShortcutDraft(search);
   if (!parsed) return null;
 
-  const authorized = options?.skipTokenCheck === true || isShortcutTokenValid(parsed.tokenProvided);
+  const authorized =
+    !parsed.forceReview &&
+    (options?.skipTokenCheck === true || isShortcutTokenValid(parsed.tokenProvided));
   if (!authorized) {
     return {
       mode: 'needs_confirmation',

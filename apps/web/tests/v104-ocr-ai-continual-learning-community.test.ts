@@ -316,7 +316,7 @@ describe('v10.4 4-tier smart OCR cascade, AI rule distillation & community rule 
     );
     const shipped = JSON.parse(shippedRaw) as CommunityOcrRulePackDto;
     expect(shipped.schemaVersion).toBe(1);
-    expect(shipped.rules.length).toBeGreaterThanOrEqual(10);
+    expect(shipped.rules.length).toBeGreaterThanOrEqual(4);
     expect(verifyRulePackHasZeroPii(shipped.rules).safe).toBe(true);
   });
 });

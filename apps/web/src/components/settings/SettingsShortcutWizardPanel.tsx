@@ -1,14 +1,15 @@
-import { useState } from 'react';
-import { AlertTriangle, Check, Copy, Eye, EyeOff, Link2, MessageSquareText, Play, RefreshCw, ShieldCheck, Smartphone, Zap } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { AlertTriangle, Check, Copy, Eye, EyeOff, Link2, MessageSquareText, Play, RefreshCw, ShieldCheck, Smartphone, Sparkles, Zap } from 'lucide-react';
 import type { QuickTemplateDto } from '@ledgerflow/shared';
 import { displayHkd, usePrivacyMode } from '../../lib/privacy';
 import { IconBadge } from '../EntityIcon';
 import {
+  buildSiriAiManualReviewRulePrompt,
   getOrCreateShortcutToken,
   processShortcutAutoEntryUrl,
   regenerateShortcutToken,
 } from '../../lib/shortcut-auto-entry';
-import { triggerHaptic } from '../../lib/native';
+import { getNativePlatform, isNativeApp, triggerHaptic } from '../../lib/native';
 
 const LOCK_SCREEN_ACTIONS: Array<{ id: string; icon: string; label: string; desc: string; query: string }> = [
   { id: 'quick', icon: 'plus', label: '一鍵開記帳鍵盤', desc: '鎖屏／動作按鈕直開記帳頁', query: '?action=quick-entry' },
@@ -24,12 +25,16 @@ const DEFAULT_PRESET_SHORTCUTS: Array<{ id: string; icon: string; title: string;
 
 export function SettingsShortcutWizardPanel({
   templates = [],
+  accountNames = [],
+  categoryNames = [],
   showToast,
   setError,
   onAutoEntryCreated,
   onOpenSmsImport,
 }: {
   templates?: QuickTemplateDto[];
+  accountNames?: string[];
+  categoryNames?: string[];
   showToast: (msg: string) => void;
   setError: (msg: string | null) => void;
   onAutoEntryCreated: () => void;
@@ -40,17 +45,44 @@ export function SettingsShortcutWizardPanel({
   const [showToken, setShowToken] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copiedSms, setCopiedSms] = useState(false);
+  const [copiedSiriRule, setCopiedSiriRule] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
   const [testingSms, setTestingSms] = useState(false);
+  const [useNativeScheme, setUseNativeScheme] = useState(
+    () => isNativeApp() && getNativePlatform() === 'ios',
+  );
 
   const basePath = import.meta.env.BASE_URL?.startsWith('/')
     ? import.meta.env.BASE_URL
     : '/';
-  const appBaseUrl =
+  const webBaseUrl =
     typeof window !== 'undefined' && window.location.origin.startsWith('http')
       ? `${window.location.origin}${basePath}`
       : 'https://terrychow0515.github.io/ledgerflow/';
+  const appBaseUrl = useNativeScheme ? 'ledgerflow://' : webBaseUrl;
+
+  const siriReviewPrompt = useMemo(
+    () =>
+      buildSiriAiManualReviewRulePrompt({
+        baseUrl: appBaseUrl,
+        accountNames,
+        categoryNames,
+      }),
+    [appBaseUrl, accountNames, categoryNames],
+  );
+
+  async function handleCopySiriRule() {
+    try {
+      await navigator.clipboard.writeText(siriReviewPrompt);
+      setCopiedSiriRule(true);
+      triggerHaptic('success');
+      window.setTimeout(() => setCopiedSiriRule(false), 2000);
+      showToast('已複製 Siri / AI 人手核對記帳規則');
+    } catch {
+      setError('無法自動複製，請手動長按複製下方規則');
+    }
+  }
 
   const shortcutTemplateUrl = `${appBaseUrl}?auto=1&token=${token}&merchant=商戶名稱&amount=交易金額&card=卡片名稱`;
   const maskedToken = '••••••••••••';
@@ -144,6 +176,69 @@ export function SettingsShortcutWizardPanel({
 
   return (
     <div className="space-y-4">
+      {/* v11.1: Siri / AI 讀單 → 人手核對規則（一鍵複製、零權杖外洩、必經人手確認先入帳） */}
+      <section className="ios-card space-y-3 p-4">
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#5856D6]/14 text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]">
+            <Sparkles className="h-4.5 w-4.5" />
+          </span>
+          <div>
+            <h3 className="text-[15px] font-semibold text-[#1D1D1F] dark:text-white">
+              Siri / AI 讀單 → 人手核對規則
+            </h3>
+            <p className="text-[11px] text-[#8E8E93]">
+              一鍵複製貼給 Siri、ChatGPT、Claude 或 Gemini；不含 token，一律打開記帳窗待你人手核對先入帳
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#F2F2F7] p-1 dark:bg-[#1C1C1E]">
+          <button
+            type="button"
+            onClick={() => setUseNativeScheme(false)}
+            className={`rounded-lg py-1.5 text-[11px] font-semibold transition-colors ${
+              !useNativeScheme
+                ? 'bg-white text-[#1D1D1F] shadow-xs dark:bg-[#3A3A3C] dark:text-white'
+                : 'text-[#6E6E73] dark:text-[#98989D]'
+            }`}
+          >
+            Safari 網頁版 (https://)
+          </button>
+          <button
+            type="button"
+            onClick={() => setUseNativeScheme(true)}
+            className={`rounded-lg py-1.5 text-[11px] font-semibold transition-colors ${
+              useNativeScheme
+                ? 'bg-white text-[#1D1D1F] shadow-xs dark:bg-[#3A3A3C] dark:text-white'
+                : 'text-[#6E6E73] dark:text-[#98989D]'
+            }`}
+          >
+            SideStore 原生版 (ledgerflow://)
+          </button>
+        </div>
+
+        <div className="rounded-2xl bg-[#1C1C1E] p-3 text-[11px] text-[#F2F2F7] dark:bg-black">
+          <pre className="select-text max-h-56 overflow-auto whitespace-pre-wrap break-all font-mono leading-relaxed">
+            {siriReviewPrompt}
+          </pre>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void handleCopySiriRule()}
+          className="flex w-full items-center justify-center gap-1.5 rounded-[14px] bg-[#5856D6] py-3 text-[13px] font-semibold text-white transition active:opacity-80 dark:bg-[#5E5CE6]"
+        >
+          {copiedSiriRule ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+          {copiedSiriRule ? '已複製 Siri / AI 規則' : '一鍵複製 Siri / AI 記帳規則'}
+        </button>
+
+        <ol className="list-decimal space-y-1 rounded-2xl bg-[#F2F2F7]/85 p-3 pl-7 text-[11px] leading-relaxed text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]">
+          <li>複製上方規則，貼入 iPhone 捷徑「詢問 ChatGPT／Siri AI」或自訂指令。</li>
+          <li>影收據／傳截圖或口述消費後，AI 會先輸出 3 行摘要＋一條安全草稿連結（<code className="font-mono">review=1</code>）。</li>
+          <li>撳開連結即會帶齊商戶、金額、外幣、帳戶、分類與日期，由你親眼核對後先撳「完成」入帳。</li>
+        </ol>
+      </section>
+
       <section className="ios-card space-y-3 p-4">
         <div className="flex items-center gap-2.5">
           <span className="lf-accent-soft flex h-9 w-9 shrink-0 items-center justify-center rounded-xl">

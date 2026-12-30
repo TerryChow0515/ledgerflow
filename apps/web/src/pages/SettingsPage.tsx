@@ -837,6 +837,8 @@ export function SettingsPage({
       {subView === 'shortcut' && (
         <SettingsShortcutWizardPanel
           templates={templates}
+          accountNames={(settings?.paymentAccounts ?? []).filter((a) => a.isActive).map((a) => a.name)}
+          categoryNames={orderedCategories.filter((c) => c.isActive).map((c) => c.name)}
           showToast={showToast}
           setError={setError}
           onAutoEntryCreated={() => onUpdated('transactions')}

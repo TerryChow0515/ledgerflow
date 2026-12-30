@@ -1,19 +1,13 @@
 {
   "schemaVersion": 1,
-  "packVersion": "2026.12.31-v1",
-  "updatedAt": "2026-12-31T00:00:00.000Z",
+  "packVersion": "2026.12.31-v2",
+  "updatedAt": "2026-12-31T02:40:00.000Z",
   "maintainer": "TerryChow0515/ledgerflow",
   "globalHints": {
     "extraTotalLabels": ["折實總額", "應繳總額", "實付金額", "淨額", "Total Due", "Amount Due", "Grand Total", "お会計", "お買上計", "税込", "ご請求額", "합계", "결제금액", "총액", "รวม", "ยอดรวม", "Gesamt", "Summe", "Montant", "Importe"],
     "extraIgnoreLabels": ["餘額", "儲值餘額", "積分餘額", "印花", "找零", "找贖", "優惠折扣", "折扣總額", "Member Points", "Balance", "お釣", "おつり", "釣銭", "預り", "거스름돈", "ทอน", "VAT Refund"],
     "extraHeadcountKeywords": ["大人", "小孩", "兒童", "人數", "位數", "客數", "購買件數", "總件數", "件數", "人數合計", "Guests", "Pax"],
-    "extraPaymentTenders": ["Master", "Mastercard", "Visa", "UnionPay", "Amex", "EPS", "Octopus", "八達通", "AlipayHK", "PayMe", "WeChat Pay", "Apple Pay", "Google Pay"],
-    "extraCategoryHints": [
-      { "categoryToken": "餐飲", "keywords": ["茶餐廳", "冰室", "壽司郎", "スシロー", "薩莉亞", "譚仔", "大家樂", "大快活", "美心", "元氣", "爭鮮", "喜茶", "瑞幸", "星巴克", "Bakehouse", "Keeta", "foodpanda", "Deliveroo"], "receiptType": "restaurant" },
-      { "categoryToken": "日常", "keywords": ["百佳", "惠康", "PARKnSHOP", "Wellcome", "DONKI", "驚安", "AEON", "一田", "HKTVmall", "7-Eleven", "Circle K", "無印良品", "MUJI", "IKEA", "宜家"], "receiptType": "supermarket" },
-      { "categoryToken": "醫療", "keywords": ["萬寧", "Mannings", "屈臣氏", "Watsons", "診所", "藥房", "牙醫", "獸醫"] },
-      { "categoryToken": "交通", "keywords": ["港鐵", "MTR", "九巴", "城巴", "的士", "Uber", "易通行", "快易通", "停車場"] }
-    ]
+    "extraPaymentTenders": ["Master", "Mastercard", "Visa", "UnionPay", "Amex", "EPS", "Octopus", "八達通", "AlipayHK", "PayMe", "WeChat Pay", "Apple Pay", "Google Pay"]
   },
   "rules": [
     {
@@ -31,143 +25,7 @@
       "source": "community",
       "hitCount": 0,
       "confirmCount": 0,
-      "updatedAt": "2026-12-30T00:00:00.000Z"
-    },
-    {
-      "id": "comm-cafe-de-coral",
-      "name": "大家樂 Café de Coral",
-      "brandKeywords": ["大家樂", "Cafe de Coral", "Café de Coral"],
-      "totalLabels": ["合計", "總計", "TOTAL", "實付"],
-      "ignoreLabels": ["找贖", "八達通餘額", "Balance", "小計"],
-      "headerSkipKeywords": ["電話", "熱線"],
-      "canonicalMerchant": "大家樂",
-      "categoryHint": "餐飲",
-      "accountHint": null,
-      "decimalMode": "1-2",
-      "isMultiRowList": false,
-      "source": "community",
-      "hitCount": 0,
-      "confirmCount": 0,
-      "updatedAt": "2026-12-30T00:00:00.000Z"
-    },
-    {
-      "id": "comm-fairwood",
-      "name": "大快活 Fairwood",
-      "brandKeywords": ["大快活", "Fairwood"],
-      "totalLabels": ["合計", "總計", "TOTAL"],
-      "ignoreLabels": ["找贖", "餘額", "Balance", "小計"],
-      "headerSkipKeywords": ["電話", "收據"],
-      "canonicalMerchant": "大快活",
-      "categoryHint": "餐飲",
-      "accountHint": null,
-      "decimalMode": "1-2",
-      "isMultiRowList": false,
-      "source": "community",
-      "hitCount": 0,
-      "confirmCount": 0,
-      "updatedAt": "2026-12-30T00:00:00.000Z"
-    },
-    {
-      "id": "comm-maxims-mx",
-      "name": "美心 MX",
-      "brandKeywords": ["美心", "Maxim's", "MX"],
-      "totalLabels": ["合計", "總額", "TOTAL", "應付"],
-      "ignoreLabels": ["找贖", "餘額", "小計", "積分"],
-      "headerSkipKeywords": ["電話", "分店"],
-      "canonicalMerchant": "美心 MX",
-      "categoryHint": "餐飲",
-      "accountHint": null,
-      "decimalMode": "1-2",
-      "isMultiRowList": false,
-      "source": "community",
-      "hitCount": 0,
-      "confirmCount": 0,
-      "updatedAt": "2026-12-30T00:00:00.000Z"
-    },
-    {
-      "id": "comm-tamjai",
-      "name": "譚仔 / 譚仔三哥",
-      "brandKeywords": ["譚仔", "TamJai", "SamGor"],
-      "totalLabels": ["合計", "總計", "TOTAL", "實付"],
-      "ignoreLabels": ["小計", "找贖", "餘額", "桌號"],
-      "headerSkipKeywords": ["電話", "外賣"],
-      "canonicalMerchant": "譚仔",
-      "categoryHint": "餐飲",
-      "accountHint": null,
-      "decimalMode": "1-2",
-      "isMultiRowList": false,
-      "source": "community",
-      "hitCount": 0,
-      "confirmCount": 0,
-      "updatedAt": "2026-12-30T00:00:00.000Z"
-    },
-    {
-      "id": "comm-mcdonalds-hk",
-      "name": "麥當勞 McDonald's",
-      "brandKeywords": ["麥當勞", "McDonald"],
-      "totalLabels": ["Total", "TOTAL", "合計", "總額"],
-      "ignoreLabels": ["Change", "找贖", "Cash", "Subtotal"],
-      "headerSkipKeywords": ["Order", "TEL"],
-      "canonicalMerchant": "麥當勞",
-      "categoryHint": "餐飲",
-      "accountHint": null,
-      "decimalMode": "2",
-      "isMultiRowList": false,
-      "source": "community",
-      "hitCount": 0,
-      "confirmCount": 0,
-      "updatedAt": "2026-12-30T00:00:00.000Z"
-    },
-    {
-      "id": "comm-convenience-hk",
-      "name": "7-Eleven / Circle K",
-      "brandKeywords": ["7-Eleven", "7-11", "Circle K", "OK便利店"],
-      "totalLabels": ["TOTAL", "合計", "總計", "AMOUNT"],
-      "ignoreLabels": ["CHANGE", "找贖", "BALANCE", "餘額"],
-      "headerSkipKeywords": ["TEL", "STORE"],
-      "canonicalMerchant": null,
-      "categoryHint": "日常雜費",
-      "accountHint": null,
-      "decimalMode": "2",
-      "isMultiRowList": false,
-      "source": "community",
-      "hitCount": 0,
-      "confirmCount": 0,
-      "updatedAt": "2026-12-30T00:00:00.000Z"
-    },
-    {
-      "id": "comm-supermarket-hk",
-      "name": "百佳 / 惠康超市",
-      "brandKeywords": ["百佳", "PARKnSHOP", "惠康", "WELLCOME", "Fusion", "Taste"],
-      "totalLabels": ["TOTAL", "合計", "總計", "AMOUNT DUE"],
-      "ignoreLabels": ["SUBTOTAL", "小計", "CHANGE", "找贖", "DISCOUNT", "SAVED", "節省", "積分"],
-      "headerSkipKeywords": ["TEL", "電話", "易賞錢", "yuu"],
-      "canonicalMerchant": null,
-      "categoryHint": "日常雜費",
-      "accountHint": null,
-      "decimalMode": "2",
-      "isMultiRowList": false,
-      "source": "community",
-      "hitCount": 0,
-      "confirmCount": 0,
-      "updatedAt": "2026-12-30T00:00:00.000Z"
-    },
-    {
-      "id": "comm-health-beauty-hk",
-      "name": "萬寧 / 屈臣氏",
-      "brandKeywords": ["萬寧", "Mannings", "屈臣氏", "Watsons"],
-      "totalLabels": ["TOTAL", "合計", "總計", "實付"],
-      "ignoreLabels": ["SUBTOTAL", "小計", "CHANGE", "找贖", "DISCOUNT", "yuu", "易賞錢"],
-      "headerSkipKeywords": ["TEL", "電話"],
-      "canonicalMerchant": null,
-      "categoryHint": "醫療保健",
-      "accountHint": null,
-      "decimalMode": "2",
-      "isMultiRowList": false,
-      "source": "community",
-      "hitCount": 0,
-      "confirmCount": 0,
-      "updatedAt": "2026-12-30T00:00:00.000Z"
+      "updatedAt": "2026-12-31T02:40:00.000Z"
     },
     {
       "id": "comm-alipayhk-history",
@@ -184,7 +42,7 @@
       "source": "community",
       "hitCount": 0,
       "confirmCount": 0,
-      "updatedAt": "2026-12-30T00:00:00.000Z"
+      "updatedAt": "2026-12-31T02:40:00.000Z"
     },
     {
       "id": "comm-bochk-history",
@@ -201,7 +59,7 @@
       "source": "community",
       "hitCount": 0,
       "confirmCount": 0,
-      "updatedAt": "2026-12-30T00:00:00.000Z"
+      "updatedAt": "2026-12-31T02:40:00.000Z"
     },
     {
       "id": "comm-payme-hk",
@@ -218,7 +76,7 @@
       "source": "community",
       "hitCount": 0,
       "confirmCount": 0,
-      "updatedAt": "2026-12-30T00:00:00.000Z"
+      "updatedAt": "2026-12-31T02:40:00.000Z"
     }
   ]
 }

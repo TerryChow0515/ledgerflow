@@ -1084,15 +1084,15 @@ const CARD_PAYMENT_NOTICE_RE =
 
 const AI_HK_CATEGORY_HINTS: Array<{ re: RegExp; tokens: string[] }> = [
   {
-    re: /tamjai|譚仔|mcdonald|麥當勞|starbucks|星巴克|fairwood|大快活|cafe\s*de\s*coral|大家樂|tsui\s*wah|翠華|keeta|deliveroo|foodpanda|sushiro|壽司郎|genki|元気/i,
+    re: /tamjai|譚仔|mcdonald|麥當勞|starbucks|星巴克|fairwood|大快活|cafe\s*de\s*coral|大家樂|tsui\s*wah|翠華|keeta|deliveroo|foodpanda|sushiro|壽司郎|スシロー|genki|元気/i,
     tokens: ['餐飲', '飲食'],
   },
   {
-    re: /mtr|港鐵|kmb|九巴|citybus|城巴|uber|taxi|的士|octopus|八達通|cathay/i,
+    re: /mtr|港鐵|kmb|九巴|citybus|城巴|專營巴士|巴士|小巴|uber|taxi|的士|octopus|八達通|cathay/i,
     tokens: ['交通', '出行'],
   },
   {
-    re: /mannings|萬寧|matsumoto|松本清|clinic|診所|hospital|醫院/i,
+    re: /mannings|萬寧|matsumoto|松本清|clinic|診所|hospital|醫院|animal\s*hos(?:pital)?|\bvet\b|獸醫|動物醫院/i,
     tokens: ['醫療', '保健'],
   },
   {
@@ -1100,7 +1100,7 @@ const AI_HK_CATEGORY_HINTS: Array<{ re: RegExp; tokens: string[] }> = [
     tokens: ['日常', '雜費', '超市'],
   },
   {
-    re: /netflix|spotify|disney\+|apple\.com\/bill|icloud|openai|chatgpt|claude|youtube\s*premium/i,
+    re: /netflix|spotify|disney\+|apple\s*services|app\s*store|apple\.com\/bill|icloud|openai|chatgpt|claude|youtube\s*premium/i,
     tokens: ['固定', '訂閱', '娛樂'],
   },
   {
@@ -1138,6 +1138,19 @@ function matchCategoryByNameOrKeywords(
   return undefined;
 }
 
+function parseSignedOrPositiveAiCents(raw: unknown): { cents: number | null; wasNegative: boolean } {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw < 0) {
+    return { cents: parsePositiveAiCents(Math.abs(raw)), wasNegative: true };
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (/^-\s*\d/.test(trimmed)) {
+      return { cents: parsePositiveAiCents(trimmed.replace(/^-\s*/, '')), wasNegative: true };
+    }
+  }
+  return { cents: parsePositiveAiCents(raw), wasNegative: false };
+}
+
 export function normalizeOcrBatchItems(
   rawItems: unknown,
   categories: Array<{ id: string; name: string }>,
@@ -1146,46 +1159,76 @@ export function normalizeOcrBatchItems(
 ): ReceiptOcrBatchItemDto[] {
   if (!Array.isArray(rawItems)) return [];
   const defaultCat =
-    categories.find((c) => c.name !== SYSTEM_UNCAT_NAME) ?? categories[0];
+    categories.find((c) => c.name === SYSTEM_UNCAT_NAME) ?? categories[0];
   const validCatIds = new Set(categories.map((c) => c.id));
   const out: ReceiptOcrBatchItemDto[] = [];
 
   for (const item of rawItems) {
     if (!item || typeof item !== 'object') continue;
     const obj = item as Record<string, unknown>;
-    const cents = parsePositiveAiCents(obj.amountCents ?? obj.originalAmountCents);
+    const { cents, wasNegative } = parseSignedOrPositiveAiCents(
+      obj.amountCents ?? obj.originalAmountCents,
+    );
     if (cents === null) continue;
     let merchant = cleanBankMerchantPrefix(sanitizeAiText(obj.merchantName, 120));
     if (!merchant) continue;
     const isPaymentNotice =
       Boolean(obj.isPaymentNotice) || CARD_PAYMENT_NOTICE_RE.test(merchant);
-    const txKind: 'expense' | 'income' | 'refund' =
-      obj.txKind === 'income' || obj.txKind === 'refund'
-        ? obj.txKind
-        : isPaymentNotice
-          ? 'refund'
-          : 'expense';
+    const isP2pIn = /^來自.{1,40}的?收款|^收款/i.test(merchant);
+    const isP2pOut = /^給.{1,40}的?過數|^過數給|^轉[帳賬]給|^向.{1,40}過數/i.test(merchant);
+    const isMaskedSelfTransfer =
+      isP2pOut && (/\*{2,}/.test(merchant) || /本人|自己|同名/.test(merchant));
 
+    let txKind: 'expense' | 'income' | 'refund' | 'transfer' = 'expense';
+    let isP2pTransfer = false;
+    if (obj.txKind === 'income' || (isP2pIn && !wasNegative && !isPaymentNotice)) {
+      txKind = 'income';
+    } else if (obj.txKind === 'refund' || isPaymentNotice) {
+      txKind = 'refund';
+    } else if (obj.txKind === 'transfer' || isMaskedSelfTransfer) {
+      txKind = 'transfer';
+      isP2pTransfer = isMaskedSelfTransfer || isP2pOut;
+    } else if (isP2pOut) {
+      txKind = 'expense';
+      isP2pTransfer = true;
+    }
+
+    const learnTxKind = txKind === 'transfer' ? 'expense' : txKind;
     const learned = learningMemory
-      ? lookupLearningSuggestion(learningMemory, merchant, txKind, validCatIds)
+      ? lookupLearningSuggestion(learningMemory, merchant, learnTxKind, validCatIds)
       : null;
     if (learned?.canonicalMerchantName) {
       merchant = learned.canonicalMerchantName.slice(0, 120);
     }
 
-    const byId =
-      typeof obj.suggestedExpenseAccountId === 'string'
-        ? categories.find((c) => c.id === obj.suggestedExpenseAccountId)
-        : undefined;
-    const byLearning =
-      !byId && learned?.expenseAccountId
-        ? categories.find((c) => c.id === learned.expenseAccountId)
-        : undefined;
-    const byNameOrKeyword =
-      !byId && !byLearning && (obj.suggestedExpenseAccountId === undefined || obj.categoryName !== undefined)
-        ? matchCategoryByNameOrKeywords(categories, obj.categoryName, merchant)
-        : undefined;
-    const matchedCat = byId ?? byLearning ?? byNameOrKeyword ?? defaultCat;
+    let matchedCat: { id: string; name: string } | undefined;
+    if (txKind === 'income' || txKind === 'transfer') {
+      matchedCat = { id: '', name: '' };
+    } else if (isP2pOut) {
+      matchedCat = defaultCat;
+    } else {
+      const byId =
+        typeof obj.suggestedExpenseAccountId === 'string'
+          ? categories.find((c) => c.id === obj.suggestedExpenseAccountId)
+          : undefined;
+      const byLearning =
+        !byId && learned?.expenseAccountId
+          ? categories.find((c) => c.id === learned.expenseAccountId)
+          : undefined;
+      const byNameOrKeyword =
+        !byId &&
+        !byLearning &&
+        (obj.suggestedExpenseAccountId === undefined ||
+          obj.categoryName !== undefined ||
+          obj.categoryHint !== undefined)
+          ? matchCategoryByNameOrKeywords(
+              categories,
+              obj.categoryName ?? obj.categoryHint,
+              merchant,
+            )
+          : undefined;
+      matchedCat = byId ?? byLearning ?? byNameOrKeyword ?? defaultCat;
+    }
 
     out.push({
       merchantName: merchant,
@@ -1194,6 +1237,7 @@ export function normalizeOcrBatchItems(
       txKind,
       suggestedExpenseAccountId: matchedCat?.id ?? '',
       suggestedExpenseAccountName: matchedCat?.name ?? SYSTEM_UNCAT_NAME,
+      isP2pTransfer: isP2pTransfer || undefined,
       isPaymentNotice,
       note: sanitizeAiText(obj.note, 240) || null,
     });

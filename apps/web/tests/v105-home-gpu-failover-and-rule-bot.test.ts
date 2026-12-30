@@ -26,7 +26,7 @@ function installGlobals() {
 }
 installGlobals();
 
-import { parseReceiptWithByokAi, saveByokAiSettings } from '../src/lib/byok-ai';
+import { parseReceiptOcrResponsePayload, parseReceiptWithByokAi, saveByokAiSettings } from '../src/lib/byok-ai';
 import {
   clearHomeGpuOcrConfigForTesting,
   saveHomeGpuOcrConfig,
@@ -270,5 +270,47 @@ describe('v10.5 Home GPU C3 fast-failover, 24h auto sync & GitHub rule bot', () 
     );
     expect(compose).toContain('OLLAMA_KEEP_ALIVE');
     expect(compose).toContain('ocr-gateway');
+  });
+
+  it('normalizes real qwen2.5vl:7b signed negative AlipayHK batch amounts without dropping rows or misclassifying P2P as 餐飲', () => {
+    const categories = [
+      { id: 'cat-food', name: '餐飲' },
+      { id: 'cat-transport', name: '交通' },
+      { id: 'cat-health', name: '醫療保健' },
+      { id: 'cat-sub', name: '固定訂閱' },
+      { id: 'cat-uncat', name: '待分類' },
+    ];
+    const realQwenOutput = {
+      accountHint: 'AlipayHK',
+      batchItems: [
+        { merchantName: '來自瓜瓜瓜的收款', occurredAt: '2026-11-30T10:38:00+08:00', amountCents: 450000, txKind: 'income', categoryHint: '' },
+        { merchantName: '給瓜瓜瓜的過數', occurredAt: '2026-11-28T19:09:00+08:00', amountCents: -10000, txKind: 'expense', categoryHint: '' },
+        { merchantName: '給CHOW K*** C***的過數', occurredAt: '2026-11-26T00:23:00+08:00', amountCents: -90598, txKind: 'expense', categoryHint: '' },
+        { merchantName: '給CHOW K*** C***的過數', occurredAt: '2026-11-26T00:23:00+08:00', amountCents: -90882, txKind: 'expense', categoryHint: '' },
+        { merchantName: '專營巴士', occurredAt: '2026-11-25T21:46:00+08:00', amountCents: -600, txKind: 'expense', categoryHint: '' },
+        { merchantName: '來自瓜瓜瓜的收款', occurredAt: '2026-11-25T18:55:00+08:00', amountCents: 25000, txKind: 'income', categoryHint: '' },
+        { merchantName: 'Apple Services', occurredAt: '2026-11-25T16:44:00+08:00', amountCents: -2300, txKind: 'expense', categoryHint: '' },
+        { merchantName: 'EAST ISLAND ANIMAL HOS', occurredAt: '2026-11-24T22:20:00+08:00', amountCents: -12600, txKind: 'expense', categoryHint: '' },
+        { merchantName: 'Apple Services', occurredAt: '2026-11-23T22:35:00+08:00', amountCents: -3300, txKind: 'expense', categoryHint: '' },
+      ],
+    };
+
+    const draft = parseReceiptOcrResponsePayload(
+      realQwenOutput,
+      'receipts/alipay-qwen.png',
+      categories,
+      '2026-12-30T16:40:00.000Z',
+    );
+    const items = draft.batchItems ?? [];
+    expect(items).toHaveLength(9);
+    expect(items[0]?.txKind).toBe('income');
+    expect(items[1]?.amountCents).toBe(10000);
+    expect(items[1]?.suggestedExpenseAccountName).toBe('待分類');
+    expect(items[2]?.txKind).toBe('transfer');
+    expect(items[2]?.amountCents).toBe(90598);
+    expect(items[4]?.suggestedExpenseAccountName).toBe('交通');
+    expect(items[6]?.suggestedExpenseAccountName).toBe('固定訂閱');
+    expect(items[7]?.suggestedExpenseAccountName).toBe('醫療保健');
+    expect(items[7]?.amountCents).toBe(12600);
   });
 });

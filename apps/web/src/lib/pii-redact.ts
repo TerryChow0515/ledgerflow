@@ -184,7 +184,7 @@ export function redactPiiText(input: string): { text: string; redactions: number
 
   // 5b. 八達通卡號碼（如 12345678(9)、8765 4321（2）、1234-5678(9) 或有標籤格式）
   replaceCount(
-    /((?:八達通(?:卡)?號碼|octopus\s*(?:card\s*)?(?:no\.?|number))\s*[:：]?\s*)\d[\d\s-]{6,11}(?:\s*[(\uff08]\d[)\uff09])?/gi,
+    /((?:八達通\s*(?:卡\s*)?號碼|octopus\s*(?:card\s*)?(?:no\.?|number))\s*[:：]?\s*)\d[\d\s-]{6,11}(?:\s*[(\uff08]\d[)\uff09])?/gi,
     (_m, prefix) => `${prefix}[OCTOPUS_NO]`,
     '[OCTOPUS_NO]',
   );
@@ -325,7 +325,7 @@ const HIGH_RISK_CLOUD_BLOCK_TAGS = [
 const UNMASKED_FULL_CARD_RE = /(?<!\d)(?:\d{4}[\s-]){3}\d{4}(?!\d)|(?<!\d)\d{13,19}(?!\d)/;
 
 const BANK_OVERVIEW_RE =
-  /(?:總結餘|總餘額|可用餘額|戶口結餘|帳戶結餘|賬戶結餘|我的餘額|綜合理財總值|存款結餘|可用信用額|總信用額|信用限額|八達通(?:卡)?號碼|儲蓄戶口|往來戶口|total\s+balance|available\s+balance|available\s+credit|credit\s+limit)/i;
+  /(?:總結餘|總餘額|可用餘額|戶口結餘|帳戶結餘|賬戶結餘|我的餘額|綜合理財總值|存款結餘|可用信用額|總信用額|信用限額|八達通\s*(?:卡\s*)?號碼|儲蓄戶口|往來戶口|total\s+balance|available\s+balance|available\s+credit|credit\s+limit)/i;
 
 const LABELED_MASKED_CARD_RE =
   /((?:card\s*(?:no\.?|number)|卡號)\s*[:：]?\s*)(?:[*Xx\s-]{3,}[\d*Xx\s-]*\d{4}|\d{4}[*Xx\s-]{3,}\d{4})/gi;

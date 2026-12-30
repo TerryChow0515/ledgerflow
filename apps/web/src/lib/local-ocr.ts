@@ -55,11 +55,14 @@ const RECEIPT_NOISE_HEADER_RE =
 const TOTAL_KEYWORD_RE =
   /(?:實付|實際支付|應付金額|應付|總計|合計|總額|結帳金額|付款金額|消費金額|total\s*amount|grand\s*total|amount\s*paid|net\s*total|\btotal\b|\bpaid\b)/i;
 
+const HEADCOUNT_OR_QTY_LINE_RE =
+  /(?:大人|小孩|兒童|人數|位數|客數|購買件數|件數|合計\s*[:：]?\s*\d+\s*[人位件份張筆])/i;
+
 const PAYMENT_TENDER_LINE_RE =
   /^(?:master(?:card)?|visa|unionpay|amex|eps|octopus|alipayhk|payme|wechat\s*pay|apple\s*pay|google\s*pay)\b/i;
 
 const IGNORE_AMOUNT_LINE_RE =
-  /(?:找贖|找零|change|現金\s*cash|tendered|可用餘額|帳戶餘額|錢包餘額|available\s*balance|\bbalance\s*[:：]|credit\s*limit|信用額度|最低還款|minimum\s*payment|優惠券?|折扣券?|禮券|現金券|消費券|穩定幣券?|消費賺回贈|至抵優惠|即慳|兼賺|\brchkd\b|策劃人生|wep?points|內地團購外賣|拼多多|限時推廣|優惠專區|搭車碼|滴滴出行|立減金|可領取補貼|領取補貼|尚未領取|未領取補貼|補貼金額|好賞嘟積分|獎賞錢|reward\s*cash|\+fun\s*dollars?|fun\s*dollars?|萬應錢|分期萬應錢|易達錢|中銀分期易|卡數一筆清|za\s*coin|百萬勁抽|加息券|推薦獎賞|開戶獎賞|現金套現|可借高達|coupon|voucher|用戶專屬|立即領取|倍分|返現|立減|狂歡減|推廣|獎賞|中移動|昨日收益|今日收益|累計收益|a\.?\s*point|a\+\s*rewards|信用卡還款|繳費服務|北上消費|為你推薦|交通|折扣|discount|積分|points|單號|order\s*no|invoice\s*no|tel\b|電話)/i;
+  /(?:找贖|找零|change|現金\s*cash|tendered|可用餘額|帳戶餘額|錢包餘額|(?:^|\s)餘額\s*[:：]|available\s*balance|\bbalance\s*[:：]|credit\s*limit|信用額度|最低還款|minimum\s*payment|優惠券?|折扣券?|禮券|現金券|消費券|穩定幣券?|消費賺回贈|至抵優惠|即慳|兼賺|\brchkd\b|策劃人生|wep?points|內地團購外賣|拼多多|限時推廣|優惠專區|搭車碼|滴滴出行|立減金|可領取補貼|領取補貼|尚未領取|未領取補貼|補貼金額|好賞嘟積分|獎賞錢|reward\s*cash|\+fun\s*dollars?|fun\s*dollars?|萬應錢|分期萬應錢|易達錢|中銀分期易|卡數一筆清|za\s*coin|百萬勁抽|加息券|推薦獎賞|開戶獎賞|現金套現|可借高達|coupon|voucher|用戶專屬|立即領取|倍分|返現|立減|狂歡減|推廣|獎賞|中移動|昨日收益|今日收益|累計收益|a\.?\s*point|a\+\s*rewards|信用卡還款|繳費服務|北上消費|為你推薦|交通|折扣|discount|積分|points|單號|order\s*no|invoice\s*no|tel\b|電話)/i;
 
 const WALLET_BALANCE_SCREEN_RE =
   /(?:總餘額|總結餘|我的餘額|總存款|綜合理財總值|零錢|alipay\s*hk\s*餘額|錢包餘額|港幣錢包|可用餘額|戶口結餘|帳戶結餘|賬戶結餘|total\s*balance|available\s*balance)/i;
@@ -589,10 +592,12 @@ export function parseHkReceiptOrScreenshotOcrText(
   const integerCurrencyPattern =
     /(港元|港幣|\bHKD\b|HK\$|\$|¥|\bJPY\b)\s*(\d{1,3}(?:,\d{3})+|\d+)(?![.\d])/gi;
   const totalIntegerPattern =
-    /(?:總計|合計|總額|實付|應付(?:金額)?|結帳金額|付款金額|消費金額|grand\s*total|total\s*amount|amount\s*paid|net\s*total|\btotal\b|\bpaid\b)\s*[:：]?\s*(?:(港元|港幣|\bHKD\b|HK\$|\$|¥|\bJPY\b)\s*)?(\d{1,3}(?:,\d{3})+|\d+)(?![.\d])/gi;
+    /(?:總計|合計|總額|實付|應付(?:金額)?|結帳金額|付款金額|消費金額|grand\s*total|total\s*amount|amount\s*paid|net\s*total|\btotal\b|\bpaid\b)\s*[:：]?\s*(?:(港元|港幣|\bHKD\b|HK\$|\$|¥|\bJPY\b)\s*)?(\d{1,3}(?:,\d{3})+|\d+)(?![.\d人位件份張筆])/gi;
   const trailingItemIntPattern = /\s(\d{1,4})\s*$/;
 
-  const firstTotalIdx = lines.findIndex((l) => TOTAL_KEYWORD_RE.test(l));
+  const firstTotalIdx = lines.findIndex(
+    (l) => TOTAL_KEYWORD_RE.test(l) && !HEADCOUNT_OR_QTY_LINE_RE.test(l),
+  );
   let lineItemSumCents = 0;
   let lineItemCount = 0;
   const itemLimitIdx = firstTotalIdx > 0 ? firstTotalIdx : lines.length;
@@ -689,6 +694,7 @@ export function parseHkReceiptOrScreenshotOcrText(
   };
 
   lines.forEach((line, idx) => {
+    if (HEADCOUNT_OR_QTY_LINE_RE.test(line)) return;
     if (isCompactPromoAmountNearBanner(idx, line)) return;
     const ruleHitTotalSelf = matchedRule ? matchesAnyLabel(line, matchedRule.totalLabels) : false;
     const ruleHitIgnore = matchedRule ? matchesAnyLabel(line, matchedRule.ignoreLabels) : false;
@@ -699,7 +705,7 @@ export function parseHkReceiptOrScreenshotOcrText(
       IGNORE_AMOUNT_LINE_RE.test(line) &&
       !TOTAL_KEYWORD_RE.test(line) &&
       !ruleHitTotalSelf &&
-      !(isBalanceScreen && WALLET_BALANCE_SCREEN_RE.test(line))
+      !(isBalanceScreen && (WALLET_BALANCE_SCREEN_RE.test(line) || /餘額/.test(line)))
     ) {
       return;
     }

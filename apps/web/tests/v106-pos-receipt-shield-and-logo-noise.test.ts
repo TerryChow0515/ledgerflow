@@ -280,4 +280,79 @@ describe('v10.6 POS receipt privacy shield false-positive, logo noise & Home GPU
     expect(draft.suggestedExpenseAccountName).toBe('餐飲');
     expect(draft.receiptType).toBe('restaurant');
   });
+
+  describe('v10.8 real Sushiro Jordan JD Mall Octopus receipt', () => {
+    const SUSHIRO_JORDAN_OCTOPUS_TEXT = [
+      'スシロー',
+      'Sushiro Jordan JD Mall',
+      '壽司郎 佐敦薈店',
+      '1/F, JD Mall,',
+      '233-239 Nathan Road, Kln',
+      '2688 7100',
+      '2026/3/2 21:57:49',
+      '店號:00014 機01 序:202603027661',
+      '桌號:26',
+      '大人:2人/小孩:0人/合計:2人',
+      '$12 碟子【紅】 96',
+      '12x8',
+      '$22 碟子【金】 66',
+      '22x3',
+      '$33 牛肉烏冬 33',
+      '$32 (辣)/豚骨拉麵 32',
+      '$8 汽水杯 16',
+      '8x2',
+      '$27 芭菲 27',
+      '$18 五角【白】 18',
+      '$13 五角【紅】 13',
+      '購買件數 18件',
+      '小計 HK$301',
+      '服務費 HK$30',
+      '合計 HK$331',
+      '八達通 HK$331',
+      '找零 HK$0',
+      '類型:Octopus',
+      '總額:$331.00',
+      '八達通 號碼:169948357',
+      '餘額:$802.10',
+      '機號:5317DD',
+      '日期/時間:2026-03-02 21:57:47',
+      '上一次於 2026-03-02',
+      '網上增值',
+      '收據No:7661 擔當者:8523321',
+    ].join('\n');
+
+    it('redacts spaced Octopus card number as [OCTOPUS_NO] and blocks cloud upload', () => {
+      const res = inspectTextForSensitiveBankScreenshot(SUSHIRO_JORDAN_OCTOPUS_TEXT);
+      expect(res.isSensitive).toBe(true);
+      expect(res.reasons.some((r) => r.includes('八達通號碼'))).toBe(true);
+      expect(res.redactedText).toContain('[OCTOPUS_NO]');
+      expect(res.redactedText).not.toContain('169948357');
+    });
+
+    it('extracts HK$331.00 (not 合計:2人 or 餘額:$802.10), restaurant/餐飲, Octopus hint & exact date', () => {
+      const draft = parseHkReceiptOrScreenshotOcrText(SUSHIRO_JORDAN_OCTOPUS_TEXT, {
+        receiptKey: 'receipts/v108-sushiro-jordan.jpg',
+        categories: SAMPLE_CATEGORIES,
+      });
+      expect(draft.amountCents).toBe(33100);
+      expect(draft.occurredAt).toBe('2026-03-02T21:57:49+08:00');
+      expect(draft.suggestedExpenseAccountName).toBe('餐飲');
+      expect(draft.receiptType).toBe('restaurant');
+      expect(draft.accountHint).toBe('八達通');
+      expect(draft.merchantName).toMatch(/Sushiro|壽司郎/i);
+    });
+
+    it('still extracts HK$331.00 via 八達通 tender line when 合計 and 總額 are garbled, ignoring 餘額:$802.10', () => {
+      const garbledTotals = SUSHIRO_JORDAN_OCTOPUS_TEXT
+        .replace('合計 HK$331', '合訂 HK$331')
+        .replace('總額:$331.00', '總頭:$331.00');
+      const draft = parseHkReceiptOrScreenshotOcrText(garbledTotals, {
+        receiptKey: 'receipts/v108-sushiro-jordan.jpg',
+        categories: SAMPLE_CATEGORIES,
+      });
+      expect(draft.amountCents).toBe(33100);
+      expect(draft.amountCents).not.toBe(80210);
+      expect(draft.amountCents).not.toBe(200);
+    });
+  });
 });

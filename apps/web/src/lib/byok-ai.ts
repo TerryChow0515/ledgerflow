@@ -41,6 +41,7 @@ import {
 } from './screenshot-rules';
 import { computeLocalAnalytics, computeLocalDashboardSummary } from './local-engine/vault-analytics';
 import { computeFinancialFreedomMetrics } from './financial-freedom';
+import { probeHomeGpuHealth, readHomeGpuOcrConfig } from './home-gpu-ocr';
 import {
   extractImageTextLocally,
   parseHkReceiptOrScreenshotOcrText,
@@ -1433,6 +1434,7 @@ export async function parseReceiptWithByokAi(
   options?: {
     preferLocal?: boolean;
     forceAiRedactedText?: boolean;
+    forceHomeGpu?: boolean;
     routingMode?: OcrRoutingMode;
     onProgress?: (msg: string) => void;
     signal?: AbortSignal;
@@ -1440,7 +1442,9 @@ export async function parseReceiptWithByokAi(
   },
 ): Promise<ReceiptOcrDraftDto> {
   const settings = readByokAiSettingsSync();
-  if (options?.preferLocal || !settings) {
+  const homeGpuCfg = readHomeGpuOcrConfig();
+  const hasHomeGpu = Boolean(homeGpuCfg?.enabled && homeGpuCfg.baseUrl);
+  if (options?.preferLocal || (!settings && !hasHomeGpu)) {
     const localDraft = await parseReceiptWithLocalOcr(receiptKey, options?.onProgress);
     recordOcrTelemetry('local_hit');
     return localDraft;
@@ -1488,7 +1492,7 @@ export async function parseReceiptWithByokAi(
   }
 
   // 自動私隱防護盾：敏感銀行／八達通／卡號截圖預設零呼叫 fetch，全程本機離線辨識
-  if (isSensitive && !options?.forceAiRedactedText) {
+  if (isSensitive && !options?.forceAiRedactedText && !options?.forceHomeGpu) {
     const localDraft = parseHkReceiptOrScreenshotOcrText(redactedText || preScannedText, {
       receiptKey,
       categories,
@@ -1521,7 +1525,7 @@ export async function parseReceiptWithByokAi(
     : null;
 
   const mode = options?.routingMode ?? getOcrRoutingMode();
-  if (!options?.forceAiRedactedText && localDraft) {
+  if (!options?.forceAiRedactedText && !options?.forceHomeGpu && localDraft) {
     if (mode === 'local_only') {
       recordOcrTelemetry('local_hit');
       return localDraft;
@@ -1540,6 +1544,115 @@ export async function parseReceiptWithByokAi(
           : localDraft.note,
       };
     }
+  }
+
+  // Tier 1.5：屋企電腦 GPU OCR 伺服器（C3 · 2.5 秒極速探測，關機即無縫降級不卡機）
+  let homeGpuOfflineNote: string | null = null;
+  if (hasHomeGpu && homeGpuCfg && !options?.forceAiRedactedText) {
+    options?.onProgress?.('正在探測屋企電腦 GPU 伺服器...');
+    const health = await probeHomeGpuHealth(homeGpuCfg);
+    if (health.online) {
+      const gpuSettings: ByokAiSettings = {
+        provider: 'custom',
+        apiKey: homeGpuCfg.apiToken || 'home-gpu-local',
+        model: homeGpuCfg.model || 'qwen2.5vl:7b',
+        baseUrl: `${homeGpuCfg.baseUrl}/v1/chat/completions`,
+      };
+      const useVisionOnGpu =
+        !isSensitive &&
+        homeGpuCfg.allowVisionForNonSensitive &&
+        (redactedText.trim().length < 24 || Boolean(options?.forceHomeGpu));
+
+      try {
+        let gpuRaw: Record<string, unknown>;
+        if (useVisionOnGpu) {
+          options?.onProgress?.('屋企 GPU 在線，正在高速視覺解析收據...');
+          const compressed = await compressImageBlobForAi(record.blob);
+          const base64 = await blobToBase64(compressed.blob);
+          const { systemPrompt, userPrompt } = buildReceiptOcrPrompt(
+            categories,
+            hk,
+            vault.learningMemory,
+          );
+          gpuRaw = await callByokJson<Record<string, unknown>>(
+            gpuSettings,
+            systemPrompt,
+            userPrompt,
+            { mimeType: compressed.mimeType, base64 },
+            { timeoutMs: 60_000, signal: options?.signal },
+          );
+        } else {
+          const safeTextForGpu = (redactedText || preScannedText).trim();
+          if (!safeTextForGpu) {
+            throw new Error('本機未能抽出可供屋企 GPU 解析的去敏文字');
+          }
+          options?.onProgress?.('屋企 GPU 在線，正在解析去敏文字（不傳原圖）...');
+          const { systemPrompt, userPrompt } = buildRedactedTextReceiptPrompt(
+            safeTextForGpu,
+            categories,
+            hk,
+            vault.learningMemory,
+          );
+          gpuRaw = await callByokJson<Record<string, unknown>>(
+            gpuSettings,
+            systemPrompt,
+            userPrompt,
+            undefined,
+            { timeoutMs: 60_000, signal: options?.signal },
+          );
+        }
+
+        const parsedGpu = parseReceiptOcrResponsePayload(
+          gpuRaw,
+          receiptKey,
+          categories,
+          new Date().toISOString(),
+          vault.learningMemory,
+        );
+        let learnedRule = null;
+        if (parsedGpu.suggestedTemplateRule) {
+          learnedRule = saveOcrTemplateRule(parsedGpu.suggestedTemplateRule, 'ai_distilled');
+        }
+        recordOcrTelemetry(useVisionOnGpu ? 'ai_vision_hit' : 'ai_text_hit');
+        return {
+          ...parsedGpu,
+          ocrEngine: 'byok_ai',
+          ocrTier: useVisionOnGpu ? 'home_gpu_vision' : 'home_gpu_text',
+          ocrScore: 96,
+          matchedTemplateRuleId: learnedRule?.id ?? null,
+          matchedTemplateRuleName: learnedRule?.name ?? null,
+          redactedOcrText: redactedText.slice(0, 3000) || null,
+          note: [
+            useVisionOnGpu ? '屋企 GPU 視覺解析（$0）' : '屋企 GPU 去敏解析（$0 · 不傳原圖）',
+            learnedRule ? `已自動學習「${learnedRule.name}」本機版式規則` : null,
+          ]
+            .filter(Boolean)
+            .join(' · '),
+        };
+      } catch (gpuErr) {
+        if (options?.signal?.aborted) {
+          throw new Error('已取消 GPU 辨識');
+        }
+        if (options?.forceHomeGpu) {
+          throw gpuErr instanceof Error ? gpuErr : new Error('屋企 GPU 伺服器推論失敗');
+        }
+        homeGpuOfflineNote = '屋企 GPU 推論逾時或失敗，已自動切換備援模式。';
+      }
+    } else if (options?.forceHomeGpu) {
+      throw new Error('屋企電腦 GPU 伺服器目前離線（請確認電腦已開機及 Docker 運行中）');
+    } else {
+      homeGpuOfflineNote = '屋企電腦目前離線，已自動切換本機離線辨識。';
+    }
+  }
+
+  // 若未設定雲端 BYOK Key（只用屋企 GPU，且屋企目前關機），立即無縫退回本機離線結果
+  if (!settings) {
+    const fallback = localDraft ?? (await parseReceiptWithLocalOcr(receiptKey, options?.onProgress));
+    recordOcrTelemetry('local_hit');
+    return {
+      ...fallback,
+      warnings: homeGpuOfflineNote ? [homeGpuOfflineNote, ...fallback.warnings] : fallback.warnings,
+    };
   }
 
   // Tier 2：只傳 100% 去敏純文字俾 BYOK AI 解析並蒸餾本機版式規則（不傳原圖、極省 Token）

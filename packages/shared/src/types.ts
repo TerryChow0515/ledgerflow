@@ -485,7 +485,13 @@ export interface ReceiptOcrDraftDto {
   batchItems?: ReceiptOcrBatchItemDto[];
   accountHint?: string | null;
   ocrEngine?: 'byok_ai' | 'local_ocr';
-  ocrTier?: 'local_template' | 'local_generic' | 'ai_redacted_text' | 'ai_vision';
+  ocrTier?:
+    | 'local_template'
+    | 'local_generic'
+    | 'home_gpu_text'
+    | 'home_gpu_vision'
+    | 'ai_redacted_text'
+    | 'ai_vision';
   ocrScore?: number;
   matchedTemplateRuleId?: string | null;
   matchedTemplateRuleName?: string | null;

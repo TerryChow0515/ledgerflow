@@ -40,6 +40,7 @@ import { api, type RefreshScope } from './lib/api';
 import { hydrateAppLock, readAppLockSync, type AppLockConfig } from './lib/app-lock';
 import { hydrateByokAiSettings } from './lib/byok-ai';
 import { hydrateLocalCryptConfig } from './lib/local-data-encryption';
+import { autoSyncCommunityOcrRulesIfStale } from './lib/ocr-template-learning';
 import {
   getDriveSyncSnapshot,
   initGoogleDriveSync,
@@ -667,6 +668,7 @@ export function App() {
     void refreshCore('all');
     void loadTemplates();
     void materializeRecurringIfNeeded(true);
+    void autoSyncCommunityOcrRulesIfStale(24);
   }, [bootReady, isAppLocked, loadTemplates, materializeRecurringIfNeeded, refreshCore]);
 
   // 監聽背景切換（逾 60 秒自動上鎖 + 返回前景同步）、網路恢復與原生 Deep Link

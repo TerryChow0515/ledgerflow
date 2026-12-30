@@ -440,6 +440,7 @@ export const api = {
     options?: {
       preferLocal?: boolean;
       forceAiRedactedText?: boolean;
+      forceHomeGpu?: boolean;
       routingMode?: 'smart_cascade' | 'ai_text_first' | 'local_only';
       onProgress?: (msg: string) => void;
     },

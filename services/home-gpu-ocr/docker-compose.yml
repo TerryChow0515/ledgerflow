@@ -1,0 +1,54 @@
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ledgerflow-ollama
+    restart: unless-stopped
+    environment:
+      - OLLAMA_KEEP_ALIVE=${OLLAMA_KEEP_ALIVE:-5m}
+      - OLLAMA_NUM_PARALLEL=2
+    volumes:
+      - ollama_models:/root/.ollama
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  ocr-gateway:
+    build: ./gateway
+    container_name: ledgerflow-ocr-gateway
+    restart: unless-stopped
+    depends_on:
+      - ollama
+    environment:
+      - OCR_API_TOKEN=${OCR_API_TOKEN}
+      - OCR_MODEL=${OCR_MODEL:-qwen2.5vl:7b}
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-https://terrychow0515.github.io,http://localhost:5173,http://127.0.0.1:5173}
+    ports:
+      - "127.0.0.1:8787:8080"
+
+  # 永久固定網址（推薦，需先於 Cloudflare Zero Trust 建立 Tunnel 並填入 Token）
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: ledgerflow-cloudflared
+    restart: unless-stopped
+    profiles: ["tunnel"]
+    depends_on:
+      - ocr-gateway
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+
+  # 零設定臨時測試網址（免域名即開即試；執行 docker compose --profile quick up -d）
+  cloudflared-quick:
+    image: cloudflare/cloudflared:latest
+    container_name: ledgerflow-cloudflared-quick
+    restart: unless-stopped
+    profiles: ["quick"]
+    depends_on:
+      - ocr-gateway
+    command: tunnel --no-autoupdate --url http://ocr-gateway:8080
+
+volumes:
+  ollama_models:

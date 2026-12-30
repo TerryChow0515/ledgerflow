@@ -37,6 +37,8 @@ interface ReceiptOcrPreviewProps {
   onOpenAiKeySetup?: () => void;
   onRetryWithAiText?: () => void;
   hasByokKey?: boolean;
+  hasHomeGpu?: boolean;
+  onRetryWithHomeGpu?: () => void;
   onDismiss: () => void;
 }
 
@@ -128,6 +130,8 @@ export function ReceiptOcrPreview({
   onOpenAiKeySetup,
   onRetryWithAiText,
   hasByokKey = false,
+  hasHomeGpu = false,
+  onRetryWithHomeGpu,
   onDismiss,
 }: ReceiptOcrPreviewProps) {
   const [hideAmounts] = usePrivacyMode();
@@ -321,18 +325,32 @@ export function ReceiptOcrPreview({
             {isLocalOcr ? <Zap className="h-3 w-3" /> : <Sparkles className="h-3 w-3" />}
             {isBatch
               ? `${isLocalOcr ? '本機讀到' : 'AI 讀到'} ${batchRows.length} 筆交易（未入帳）`
-              : draft.ocrTier === 'ai_redacted_text'
-                ? 'AI 去敏文字精準解析（不傳原圖）'
-                : draft.ocrTier === 'ai_vision'
-                  ? 'AI 視覺讀單（未入帳）'
-                  : isLocalOcr
-                    ? '本機離線讀單（免 Key）'
-                    : 'AI 讀單草稿（未入帳）'}
+              : draft.ocrTier === 'home_gpu_vision'
+                ? '屋企 GPU 視覺解析（$0）'
+                : draft.ocrTier === 'home_gpu_text'
+                  ? '屋企 GPU 去敏解析（$0）'
+                  : draft.ocrTier === 'ai_redacted_text'
+                    ? 'AI 去敏文字精準解析（不傳原圖）'
+                    : draft.ocrTier === 'ai_vision'
+                      ? 'AI 視覺讀單（未入帳）'
+                      : isLocalOcr
+                        ? '本機離線讀單（免 Key）'
+                        : 'AI 讀單草稿（未入帳）'}
           </span>
           {draft.ocrTier === 'local_template' && draft.matchedTemplateRuleName && (
             <span className="rounded-full bg-[#34C759]/12 px-2 py-0.5 text-[10px] font-semibold text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]">
               已學版式「{draft.matchedTemplateRuleName}」· 0 Token
             </span>
+          )}
+          {isLocalOcr && hasHomeGpu && onRetryWithHomeGpu && (
+            <button
+              type="button"
+              disabled={posting}
+              onClick={onRetryWithHomeGpu}
+              className="rounded-full bg-[#007AFF]/14 px-2 py-0.5 text-[10px] font-semibold text-[#007AFF] disabled:opacity-50 dark:bg-[#0A84FF]/22 dark:text-[#64D2FF]"
+            >
+              用屋企 GPU 重讀
+            </button>
           )}
           {isLocalOcr && hasByokKey && onRetryWithAiText && (
             <button

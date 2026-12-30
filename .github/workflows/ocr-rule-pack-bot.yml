@@ -1,0 +1,96 @@
+name: Community OCR Rule Pack Bot
+
+on:
+  issues:
+    types: [opened, edited, labeled]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  validate-and-pr:
+    if: github.event_name == 'issues' && contains(github.event.issue.labels.*.name, 'ocr-rule-pack')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Write issue body to temp file
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: printf '%s' "$ISSUE_BODY" > /tmp/ocr-issue-body.md
+
+      - name: Validate PII firewall and merge rules
+        id: merge
+        continue-on-error: true
+        run: |
+          SUMMARY=$(node scripts/merge-community-ocr-rules.mjs \
+            --issue-body-file /tmp/ocr-issue-body.md \
+            --pack apps/web/public/community-ocr-rules.json \
+            --write)
+          echo "summary=$SUMMARY" >> "$GITHUB_OUTPUT"
+          echo "$SUMMARY"
+          ADDED=$(echo "$SUMMARY" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.added + d.updated);")
+          echo "changed=$ADDED" >> "$GITHUB_OUTPUT"
+          if [ "$ADDED" -eq 0 ]; then
+            exit 1
+          fi
+
+      - name: Comment validation failure if rejected
+        if: steps.merge.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUMMARY: ${{ steps.merge.outputs.summary }}
+        run: |
+          gh issue comment "${{ github.event.issue.number }}" --body "### OCR 規則自動審核未通過
+
+          PII 防火牆或 JSON 格式檢查未能通過：
+          \`\`\`json
+          $SUMMARY
+          \`\`\`
+          請移除任何長數字（>=5 位）、帳號、卡號、電話、電郵或個人資料，並確認格式包含 \`rules\` 陣列後重新編輯 Issue。"
+
+      - name: Run shared build and OCR rule pack regression tests
+        if: steps.merge.outcome == 'success'
+        run: |
+          npm ci
+          npm run build --workspace=@ledgerflow/shared
+          npm run test --workspace=@ledgerflow/web -- tests/v104-ocr-ai-continual-learning-community.test.ts
+
+      - name: Open Pull Request for merged rules
+        if: steps.merge.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUMMARY: ${{ steps.merge.outputs.summary }}
+        run: |
+          BRANCH="ocr-rules/issue-${{ github.event.issue.number }}"
+          git config user.name "ledgerflow-ocr-bot[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add apps/web/public/community-ocr-rules.json
+          git commit -m "chore(ocr-rules): merge community rules from issue #${{ github.event.issue.number }}"
+          git push -f origin "$BRANCH"
+          PR_URL=$(gh pr create \
+            --title "feat(ocr-rules): merge community rules from #${{ github.event.issue.number }}" \
+            --body "自動由 Issue #${{ github.event.issue.number }} 審核並通過本機 PII 防火牆＋回歸測試。
+
+          \`\`\`json
+          $SUMMARY
+          \`\`\`
+
+          合併後所有用戶開 App 或於設定按「檢查並升級社群規則庫」即可自動升級。
+
+          Closes #${{ github.event.issue.number }}" \
+            --base main \
+            --head "$BRANCH" || true)
+          echo "PR created: $PR_URL"
+          gh issue comment "${{ github.event.issue.number }}" --body "已通過 PII 防火牆與自動回歸測試，並建立合併 PR：$PR_URL"

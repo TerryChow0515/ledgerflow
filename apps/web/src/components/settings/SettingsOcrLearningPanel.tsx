@@ -7,12 +7,18 @@ import {
   Download,
   ExternalLink,
   RefreshCw,
+  Server,
   ShieldCheck,
   Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
 import type { OcrTemplateRuleDto, OcrTemplateRuleSource } from '@ledgerflow/shared';
+import {
+  probeHomeGpuHealth,
+  readHomeGpuOcrConfig,
+  saveHomeGpuOcrConfig,
+} from '../../lib/home-gpu-ocr';
 import {
   buildCommunityRuleSubmissionPreview,
   buildGitHubCommunityRuleIssueUrl,
@@ -61,7 +67,76 @@ export function SettingsOcrLearningPanel() {
   const [showSharePreview, setShowSharePreview] = useState(false);
   const [upgrading, setUpgrading] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const savedGpu = readHomeGpuOcrConfig();
+  const [gpuExpanded, setGpuExpanded] = useState(() => Boolean(savedGpu?.enabled));
+  const [gpuEnabled, setGpuEnabled] = useState(() => Boolean(savedGpu?.enabled));
+  const [gpuBaseUrl, setGpuBaseUrl] = useState(() => savedGpu?.baseUrl ?? '');
+  const [gpuApiToken, setGpuApiToken] = useState(() => savedGpu?.apiToken ?? '');
+  const [gpuModel, setGpuModel] = useState(() => savedGpu?.model ?? 'qwen2.5vl:7b');
+  const [gpuAllowVision, setGpuAllowVision] = useState(
+    () => savedGpu?.allowVisionForNonSensitive ?? true,
+  );
+  const [gpuTesting, setGpuTesting] = useState(false);
+  const [gpuStatus, setGpuStatus] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+
+  function handleSaveHomeGpu() {
+    setGpuStatus(null);
+    try {
+      if (!gpuEnabled && !gpuBaseUrl.trim()) {
+        saveHomeGpuOcrConfig(null);
+        setGpuStatus({ kind: 'ok', text: '已停用屋企電腦 GPU 伺服器' });
+        return;
+      }
+      saveHomeGpuOcrConfig({
+        enabled: gpuEnabled,
+        baseUrl: gpuBaseUrl,
+        apiToken: gpuApiToken,
+        model: gpuModel,
+        healthTimeoutMs: 2500,
+        allowVisionForNonSensitive: gpuAllowVision,
+      });
+      setGpuStatus({
+        kind: 'ok',
+        text: gpuEnabled
+          ? '已儲存（電腦關機時將於 2.5 秒內自動離線降級）'
+          : '已儲存並暫停使用屋企 GPU',
+      });
+    } catch (err) {
+      setGpuStatus({
+        kind: 'err',
+        text: err instanceof Error ? err.message : '儲存設定失敗',
+      });
+    }
+  }
+
+  async function handleTestHomeGpu() {
+    setGpuTesting(true);
+    setGpuStatus(null);
+    try {
+      const res = await probeHomeGpuHealth({
+        enabled: true,
+        baseUrl: gpuBaseUrl.trim().replace(/\/+$/, ''),
+        apiToken: gpuApiToken.trim(),
+        model: gpuModel.trim() || 'qwen2.5vl:7b',
+        healthTimeoutMs: 2500,
+        allowVisionForNonSensitive: gpuAllowVision,
+      });
+      if (res.online) {
+        setGpuStatus({
+          kind: 'ok',
+          text: `在線（${res.latencyMs} ms）· ${res.modelReady ? `模型 ${res.model} 已就緒` : `請先執行 ollama pull ${gpuModel || 'qwen2.5vl:7b'}`}`,
+        });
+      } else {
+        setGpuStatus({
+          kind: 'err',
+          text: `目前離線（${res.error ?? '電腦可能已關機'}）— 掃單時會自動降級本機`,
+        });
+      }
+    } finally {
+      setGpuTesting(false);
+    }
+  }
 
   function refreshState() {
     setStats(getOcrLearningStats());
@@ -228,7 +303,7 @@ export function SettingsOcrLearningPanel() {
           className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#5856D6]/14 px-3 py-2 text-[11.5px] font-semibold text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]"
         >
           <Upload className="h-3.5 w-3.5" />
-          上傳匿名規則俾社群
+          上傳匿名規則俾社群{userLearned.length > 0 ? ` (${userLearned.length})` : ''}
         </button>
       </div>
 
@@ -311,6 +386,99 @@ export function SettingsOcrLearningPanel() {
                 </button>
               </div>
             </>
+          )}
+        </div>
+      )}
+
+      {/* 屋企電腦 GPU 伺服器（C3 · 關機自動離線降級） */}
+      <button
+        type="button"
+        onClick={() => setGpuExpanded((v) => !v)}
+        className="flex w-full items-center justify-between rounded-xl bg-[#F2F2F7] px-3 py-2 text-[11.5px] font-semibold text-[#1D1D1F] dark:bg-[#1C1C1E] dark:text-white"
+      >
+        <span className="inline-flex items-center gap-1.5">
+          <Server className="h-3.5 w-3.5 text-[#007AFF] dark:text-[#64D2FF]" />
+          屋企電腦 GPU 伺服器（C3 · {gpuEnabled ? '已啟用' : '選用'}）
+        </span>
+        {gpuExpanded ? (
+          <ChevronUp className="h-4 w-4 text-[#8E8E93]" />
+        ) : (
+          <ChevronDown className="h-4 w-4 text-[#8E8E93]" />
+        )}
+      </button>
+
+      {gpuExpanded && (
+        <div className="space-y-2.5 rounded-xl bg-[#F2F2F7]/80 p-3 dark:bg-[#1C1C1E]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11.5px] font-semibold text-[#1D1D1F] dark:text-white">
+              優先使用屋企 GPU（關機自動降級本機）
+            </span>
+            <input
+              type="checkbox"
+              checked={gpuEnabled}
+              onChange={(e) => setGpuEnabled(e.target.checked)}
+              className="h-4 w-4 accent-[#007AFF]"
+            />
+          </div>
+          <input
+            type="url"
+            value={gpuBaseUrl}
+            onChange={(e) => setGpuBaseUrl(e.target.value)}
+            placeholder="https://ocr.yourdomain.com 或 http://192.168.1.50:8787"
+            className="w-full rounded-lg border border-black/[0.08] bg-white px-2.5 py-2 text-[11.5px] text-[#1D1D1F] outline-none select-text dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white"
+          />
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              type="password"
+              value={gpuApiToken}
+              onChange={(e) => setGpuApiToken(e.target.value)}
+              placeholder="OCR_API_TOKEN"
+              className="w-full rounded-lg border border-black/[0.08] bg-white px-2.5 py-1.5 text-[11.5px] text-[#1D1D1F] outline-none select-text dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white"
+            />
+            <input
+              type="text"
+              value={gpuModel}
+              onChange={(e) => setGpuModel(e.target.value)}
+              placeholder="qwen2.5vl:7b"
+              className="w-full rounded-lg border border-black/[0.08] bg-white px-2.5 py-1.5 text-[11.5px] text-[#1D1D1F] outline-none select-text dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white"
+            />
+          </div>
+          <label className="flex items-center justify-between gap-2 text-[10.5px] text-[#6E6E73] dark:text-[#AEAEB2]">
+            <span>允許非敏感紙本收據傳圖俾屋企 GPU（銀行截圖仍只傳去敏文字）</span>
+            <input
+              type="checkbox"
+              checked={gpuAllowVision}
+              onChange={(e) => setGpuAllowVision(e.target.checked)}
+              className="h-3.5 w-3.5 shrink-0 accent-[#007AFF]"
+            />
+          </label>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={handleSaveHomeGpu}
+              className="flex-1 rounded-lg bg-[#007AFF] py-1.5 text-[11px] font-semibold text-white dark:bg-[#0A84FF]"
+            >
+              儲存設定
+            </button>
+            <button
+              type="button"
+              disabled={gpuTesting || !gpuBaseUrl.trim()}
+              onClick={() => void handleTestHomeGpu()}
+              className="flex-1 rounded-lg bg-white py-1.5 text-[11px] font-semibold text-[#1D1D1F] disabled:opacity-50 dark:bg-[#2C2C2E] dark:text-white"
+            >
+              {gpuTesting ? '探測中...' : '測試屋企 GPU 連線'}
+            </button>
+          </div>
+          {gpuStatus && (
+            <p
+              className={`rounded-lg px-2.5 py-1.5 text-[10.5px] font-medium ${
+                gpuStatus.kind === 'ok'
+                  ? 'bg-[#34C759]/12 text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]'
+                  : 'bg-[#FF9500]/14 text-[#C93400] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]'
+              }`}
+            >
+              {gpuStatus.text}
+            </p>
           )}
         </div>
       )}

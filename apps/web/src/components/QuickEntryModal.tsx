@@ -48,6 +48,7 @@ import {
 import { rankCreditCardsByGracePeriod } from '../lib/card-grace-period';
 import { findPotentialDuplicateForDraft } from '../lib/duplicate-entries';
 import { findFpsPassThroughMatches } from '../lib/fps-passthrough';
+import { readHomeGpuOcrConfig } from '../lib/home-gpu-ocr';
 import { learnOcrRuleFromUserCorrection } from '../lib/ocr-template-learning';
 import { suggestFromMerchantHistory } from '../lib/merchant-history-suggest';
 import {
@@ -2859,6 +2860,30 @@ export function QuickEntryModal({
               }
               onOpenAiKeySetup={() => setShowInlineByokSetup(true)}
               hasByokKey={Boolean(readByokAiSettingsSync()?.apiKey)}
+              hasHomeGpu={Boolean(readHomeGpuOcrConfig()?.enabled && readHomeGpuOcrConfig()?.baseUrl)}
+              onRetryWithHomeGpu={() => {
+                if (!ocrDraft?.receiptKey || parsingOcr) return;
+                const targetKey = ocrDraft.receiptKey;
+                setError(null);
+                setParsingOcr(true);
+                setOcrProgressText('正在連接屋企電腦 GPU 伺服器...');
+                void api
+                  .parseReceiptOcr(targetKey, {
+                    forceHomeGpu: true,
+                    onProgress: (msg) => setOcrProgressText(msg),
+                  })
+                  .then((nextDraft) => {
+                    setOcrDraft(nextDraft);
+                    showBriefToast('已完成屋企 GPU 重讀');
+                  })
+                  .catch((err) => {
+                    setError(err instanceof Error ? err.message : '屋企 GPU 重讀失敗');
+                  })
+                  .finally(() => {
+                    setParsingOcr(false);
+                    setOcrProgressText(null);
+                  });
+              }}
               onRetryWithAiText={() => {
                 if (!ocrDraft?.receiptKey || parsingOcr) return;
                 const targetKey = ocrDraft.receiptKey;

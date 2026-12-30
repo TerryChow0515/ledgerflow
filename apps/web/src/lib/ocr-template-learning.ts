@@ -947,6 +947,35 @@ export async function fetchAndMergeCommunityOcrRules(customUrl?: string): Promis
   throw lastError instanceof Error ? lastError : new Error('暫時無法連線下載社群規則庫');
 }
 
+/**
+ * 24/7 背景靜默自動升級社群 OCR 規則庫（距上次同步超過 maxAgeHours 才觸發，失敗時靜默不打擾用戶）。
+ */
+export async function autoSyncCommunityOcrRulesIfStale(
+  maxAgeHours = 24,
+): Promise<{ skipped: boolean; added?: number; updated?: number; packVersion?: string }> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return { skipped: true };
+  }
+  const stats = getOcrLearningStats();
+  if (stats.communityUpdatedAt) {
+    const lastMs = Date.parse(stats.communityUpdatedAt);
+    if (Number.isFinite(lastMs) && Date.now() - lastMs < maxAgeHours * 60 * 60 * 1000) {
+      return { skipped: true };
+    }
+  }
+  try {
+    const res = await fetchAndMergeCommunityOcrRules();
+    return {
+      skipped: false,
+      added: res.added,
+      updated: res.updated,
+      packVersion: res.packVersion,
+    };
+  } catch {
+    return { skipped: true };
+  }
+}
+
 export function exportOcrRulePackJson(
   rules: OcrTemplateRuleDto[] = listUserLearnedOcrRules(),
 ): string {

@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Copy,
+  Cpu,
   Download,
   ExternalLink,
   RefreshCw,
@@ -19,6 +20,12 @@ import {
   readHomeGpuOcrConfig,
   saveHomeGpuOcrConfig,
 } from '../../lib/home-gpu-ocr';
+import { getNativePlatform, isNativeApp } from '../../lib/native';
+import {
+  clearOnnxPaddleOcrCache,
+  getOnnxPaddleOcrCacheStatus,
+  preloadOnnxPaddleOcrModels,
+} from '../../lib/onnx-paddle-ocr';
 import {
   buildCommunityRuleSubmissionPreview,
   buildGitHubCommunityRuleIssueUrl,
@@ -86,7 +93,54 @@ export function SettingsOcrLearningPanel() {
   );
   const [gpuTesting, setGpuTesting] = useState(false);
   const [gpuStatus, setGpuStatus] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const isIosNative = isNativeApp() && getNativePlatform() === 'ios';
+  const [onnxCached, setOnnxCached] = useState(false);
+  const [onnxSupported, setOnnxSupported] = useState(true);
+  const [onnxBusy, setOnnxBusy] = useState(false);
+  const [onnxProgress, setOnnxProgress] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (isIosNative) return;
+    let cancelled = false;
+    void getOnnxPaddleOcrCacheStatus().then((st) => {
+      if (cancelled) return;
+      setOnnxCached(st.cached);
+      setOnnxSupported(st.supported);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isIosNative]);
+
+  async function handlePreloadOnnx() {
+    if (onnxBusy) return;
+    setOnnxBusy(true);
+    setOnnxProgress('準備下載 PaddleOCR ONNX 模型...');
+    try {
+      await preloadOnnxPaddleOcrModels((msg) => setOnnxProgress(msg));
+      setOnnxCached(true);
+      setOnnxProgress('已快取（約 15.6 MB），以後全離線亦可用高精度識字');
+    } catch (err) {
+      setOnnxProgress(
+        err instanceof Error ? `下載失敗：${err.message}` : '下載失敗，請於 Wi-Fi 環境重試',
+      );
+    } finally {
+      setOnnxBusy(false);
+    }
+  }
+
+  async function handleClearOnnxCache() {
+    if (onnxBusy) return;
+    setOnnxBusy(true);
+    try {
+      await clearOnnxPaddleOcrCache();
+      setOnnxCached(false);
+      setOnnxProgress('已清除本機 ONNX 模型快取');
+    } finally {
+      setOnnxBusy(false);
+    }
+  }
 
   function handleSaveHomeGpu() {
     setGpuStatus(null);
@@ -530,6 +584,66 @@ export function SettingsOcrLearningPanel() {
           )}
         </div>
       )}
+
+      {/* 離線高精度 OCR 引擎 */}
+      <div className="space-y-2 rounded-xl bg-[#F2F2F7]/80 p-3 dark:bg-[#1C1C1E]">
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#1D1D1F] dark:text-white">
+            <Cpu className="h-3.5 w-3.5 text-[#5856D6] dark:text-[#A5A4FF]" />
+            離線高精度 OCR 引擎
+          </span>
+          <span
+            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+              isIosNative || onnxCached
+                ? 'bg-[#34C759]/14 text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]'
+                : 'bg-[#767680]/14 text-[#6E6E73] dark:bg-[#767680]/28 dark:text-[#AEAEB2]'
+            }`}
+          >
+            {isIosNative ? 'Apple Vision' : onnxCached ? 'ONNX 已快取' : '按需載入'}
+          </span>
+        </div>
+        {isIosNative ? (
+          <p className="text-[10.5px] text-[#6E6E73] dark:text-[#AEAEB2]">
+            iOS 原生 Apple Vision（自動偵測多國語言 · 0 MB 額外下載，離線約 0.3 秒）
+          </p>
+        ) : (
+          <>
+            <p className="text-[10.5px] text-[#6E6E73] dark:text-[#AEAEB2]">
+              {onnxCached
+                ? 'PaddleOCR ONNX v4（繁簡中英＋XY 座標排版）已儲存本機，離線斷網仍可高精度讀單。'
+                : '網頁版首次讀單自動載入約 15.6 MB（PaddleOCR ONNX v4），亦可先在 Wi-Fi 預載；未載入時自動以 Tesseract 保底。'}
+            </p>
+            {onnxSupported && (
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={onnxBusy}
+                  onClick={() => void handlePreloadOnnx()}
+                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-[#5856D6] py-1.5 text-[11px] font-semibold text-white disabled:opacity-50 dark:bg-[#5E5CE6]"
+                >
+                  <Download className="h-3 w-3" />
+                  {onnxBusy ? '處理中...' : onnxCached ? '重新確認模型快取' : '預載離線高精度模型（Wi-Fi）'}
+                </button>
+                {onnxCached && (
+                  <button
+                    type="button"
+                    disabled={onnxBusy}
+                    onClick={() => void handleClearOnnxCache()}
+                    className="rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#FF3B30] disabled:opacity-50 dark:bg-[#2C2C2E] dark:text-[#FF453A]"
+                  >
+                    清除快取
+                  </button>
+                )}
+              </div>
+            )}
+            {onnxProgress && (
+              <p className="text-[10.5px] font-medium text-[#5856D6] dark:text-[#A5A4FF]">
+                {onnxProgress}
+              </p>
+            )}
+          </>
+        )}
+      </div>
 
       {/* 已學版式規則清單 */}
       <button

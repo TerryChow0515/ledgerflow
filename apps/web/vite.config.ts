@@ -163,6 +163,8 @@ export default defineConfig(({ mode }) => {
             '**/pdf.worker*',
             '**/vendor-pdf*',
             '**/vendor-ocr*',
+            '**/vendor-onnx*',
+            '**/ort-wasm*',
             '**/worker.min*',
             'icon-512.png',
             'icon-maskable-512.png',
@@ -186,6 +188,9 @@ export default defineConfig(({ mode }) => {
             }
             if (id.includes('node_modules/tesseract')) {
               return 'vendor-ocr';
+            }
+            if (id.includes('node_modules/onnxruntime-web')) {
+              return 'vendor-onnx';
             }
             if (id.includes('packages/shared') || id.includes('@ledgerflow/shared')) {
               return 'shared';

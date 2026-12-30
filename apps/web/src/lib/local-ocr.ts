@@ -1,13 +1,14 @@
 import {
   cleanBankMerchantPrefix,
+  convertForeignCentsToHkdCents,
   detectHkAppHomeScreenFingerprint,
+  getCurrencyInfo,
   getDaysInMonth,
   getHkDateParts,
   HK_INSTITUTIONS,
   normalizeMerchantName,
   parseHkdStringToCents,
   type AccountDto,
-  type GlobalOcrHintsDto,
   type LocalLearningMemoryDto,
   type MerchantRuleDto,
   type ReceiptOcrBatchItemDto,
@@ -26,6 +27,7 @@ import {
   isNativeApp,
   recognizeImageTextWithNativeVision,
 } from './native';
+import { recognizeImageTextWithOnnxPaddleOcr } from './onnx-paddle-ocr';
 import { parseHkBankStatementLines } from './pdf-statement';
 import { redactPiiText } from './pii-redact';
 
@@ -55,7 +57,7 @@ const RECEIPT_NOISE_HEADER_RE =
   /^(?:交易紀錄|信用卡交易紀錄|最近交易紀錄|最新一期月結單|付款成功|支付成功|交易成功|交易詳情|訂單詳情|電子收據|收據|發票|tax\s*invoice|receipt|payment\s*successful|transaction\s*details|order\s*summary|back|返回|完成|done|\d{1,2}:\d{2})$/i;
 
 const TOTAL_KEYWORD_RE =
-  /(?:實付|實際支付|應付金額|應付|總計|合計|總額|結帳金額|付款金額|消費金額|total\s*amount|grand\s*total|amount\s*paid|net\s*total|\btotal\b|\bpaid\b)/i;
+  /(?:實付|實際支付|應付金額|應付|總計|合計|總額|結帳金額|付款金額|消費金額|お会計|お買上計|ご請求額|税込(?:合計)?|합계|결제금액|총액|รวม(?:ทั้งสิ้น)?|ยอดรวม|gesamt|summe|montant|importe|total\s*amount|grand\s*total|amount\s*(?:paid|due)|net\s*total|\btotal\b|\bpaid\b)/i;
 
 const HEADCOUNT_OR_QTY_LINE_RE =
   /(?:大人|小孩|兒童|人數|位數|客數|購買件數|件數|合計\s*[:：]?\s*\d+\s*[人位件份張筆])/i;
@@ -64,13 +66,41 @@ const PAYMENT_TENDER_LINE_RE =
   /^(?:master(?:card)?|visa|unionpay|amex|eps|octopus|alipayhk|payme|wechat\s*pay|apple\s*pay|google\s*pay)\b/i;
 
 const IGNORE_AMOUNT_LINE_RE =
-  /(?:找贖|找零|change|現金\s*cash|tendered|可用餘額|帳戶餘額|錢包餘額|(?:^|\s)餘額\s*[:：]|available\s*balance|\bbalance\s*[:：]|credit\s*limit|信用額度|最低還款|minimum\s*payment|優惠券?|折扣券?|禮券|現金券|消費券|穩定幣券?|消費賺回贈|至抵優惠|即慳|兼賺|\brchkd\b|策劃人生|wep?points|內地團購外賣|拼多多|限時推廣|優惠專區|搭車碼|滴滴出行|立減金|可領取補貼|領取補貼|尚未領取|未領取補貼|補貼金額|好賞嘟積分|獎賞錢|reward\s*cash|\+fun\s*dollars?|fun\s*dollars?|萬應錢|分期萬應錢|易達錢|中銀分期易|卡數一筆清|za\s*coin|百萬勁抽|加息券|推薦獎賞|開戶獎賞|現金套現|可借高達|coupon|voucher|用戶專屬|立即領取|倍分|返現|立減|狂歡減|推廣|獎賞|中移動|昨日收益|今日收益|累計收益|a\.?\s*point|a\+\s*rewards|信用卡還款|繳費服務|北上消費|為你推薦|交通|折扣|discount|積分|points|單號|order\s*no|invoice\s*no|tel\b|電話)/i;
+  /(?:找贖|找零|change|現金\s*cash|tendered|お釣|おつり|釣銭|預り|거스름돈|ทอน|vat\s*refund|可用餘額|帳戶餘額|錢包餘額|(?:^|\s)餘額\s*[:：]|available\s*balance|\bbalance\s*[:：]|credit\s*limit|信用額度|最低還款|minimum\s*payment|優惠券?|折扣券?|禮券|現金券|消費券|穩定幣券?|消費賺回贈|至抵優惠|即慳|兼賺|\brchkd\b|策劃人生|wep?points|內地團購外賣|拼多多|限時推廣|優惠專區|搭車碼|滴滴出行|立減金|可領取補貼|領取補貼|尚未領取|未領取補貼|補貼金額|好賞嘟積分|獎賞錢|reward\s*cash|\+fun\s*dollars?|fun\s*dollars?|萬應錢|分期萬應錢|易達錢|中銀分期易|卡數一筆清|za\s*coin|百萬勁抽|加息券|推薦獎賞|開戶獎賞|現金套現|可借高達|coupon|voucher|用戶專屬|立即領取|倍分|返現|立減|狂歡減|推廣|獎賞|中移動|昨日收益|今日收益|累計收益|a\.?\s*point|a\+\s*rewards|信用卡還款|繳費服務|北上消費|為你推薦|交通|折扣|discount|積分|points|單號|order\s*no|invoice\s*no|tel\b|電話)/i;
 
 const WALLET_BALANCE_SCREEN_RE =
   /(?:總餘額|總結餘|我的餘額|總存款|綜合理財總值|零錢|alipay\s*hk\s*餘額|錢包餘額|港幣錢包|可用餘額|戶口結餘|帳戶結餘|賬戶結餘|total\s*balance|available\s*balance)/i;
 
 const PROMO_BANNER_NEAR_RE =
   /(?:優惠券|折扣券|禮券|現金券|消費券|穩定幣券?|消費賺回贈|至抵優惠|即慳|兼賺|\brchkd\b|策劃人生|wep?points|內地團購外賣|拼多多|限時推廣|優惠專區|搭車碼|滴滴出行|立減金|可領取補貼|領取補貼|尚未領取|未領取補貼|補貼金額|好賞嘟積分|獎賞錢|reward\s*cash|\+fun\s*dollars?|fun\s*dollars?|萬應錢|分期萬應錢|易達錢|中銀分期易|卡數一筆清|za\s*coin|百萬勁抽|加息券|推薦獎賞|開戶獎賞|現金套現|可借高達|coupon|voucher|中移動|用戶專屬|立即領取|為你推薦|倍分|a\+\s*rewards|1\/1|交通)/i;
+
+/**
+ * 偵測收據原幣幣種（支援港幣及 11 種常用外國旅遊貨幣，並智慧區分 ¥/￥ 為日圓 JPY 或人民幣 CNY）。
+ */
+export function detectReceiptCurrency(rawText: string): string {
+  if (!rawText) return 'HKD';
+  if (/(?:HK\$|港元|港幣|\bHKD\b)/i.test(rawText)) return 'HKD';
+  if (/(?:NT\$|新台幣|台幣|\bTWD\b)/i.test(rawText)) return 'TWD';
+  if (/(?:₩|원|\bKRW\b)/i.test(rawText)) return 'KRW';
+  if (/(?:฿|บาท|\bTHB\b)/i.test(rawText)) return 'THB';
+  if (/(?:€|\bEUR\b)/i.test(rawText)) return 'EUR';
+  if (/(?:£|\bGBP\b)/i.test(rawText)) return 'GBP';
+  if (/(?:US\$|\bUSD\b)/i.test(rawText)) return 'USD';
+  if (/(?:S\$|\bSGD\b)/i.test(rawText)) return 'SGD';
+  if (/(?:A\$|\bAUD\b)/i.test(rawText)) return 'AUD';
+  if (/(?:C\$|\bCAD\b)/i.test(rawText)) return 'CAD';
+  if (/(?:CN¥|\bRMB\b|\bCNY\b|人民幣|人民币)/i.test(rawText)) return 'CNY';
+  if (
+    /(?:\bJPY\b|円|税込|お会計|お買上計|消費税|領収書|[\u3040-\u30ff])/.test(rawText) &&
+    /(?:[¥￥円]|\bJPY\b)/i.test(rawText)
+  ) {
+    return 'JPY';
+  }
+  if (/[¥￥]/.test(rawText)) {
+    return /(?:合计|实付|小计|人民币|微信|支付宝|发票)/.test(rawText) ? 'CNY' : 'JPY';
+  }
+  return 'HKD';
+}
 
 /**
  * 辨識 PayMe iOS 首頁截圖特徵（保留舊匯出以兼容現有呼叫方，底層統一委派至 @ledgerflow/shared）。
@@ -598,20 +628,31 @@ export function parseHkReceiptOrScreenshotOcrText(
     }
   }
 
+  const detectedCurrency = detectReceiptCurrency(normalizedRawText);
+  const currencyInfo = getCurrencyInfo(detectedCurrency);
+  const isZeroDecimalCurrency = currencyInfo.displayDecimals === 0;
+
+  const currencySymbolExpr =
+    '(?:港元|港幣|新台幣|台幣|人民幣|人民币|HK\\$|US\\$|NT\\$|S\\$|A\\$|C\\$|CN¥|\\b(?:HKD|JPY|CNY|RMB|USD|TWD|GBP|EUR|KRW|THB|SGD|AUD|CAD)\\b|\\$|¥|￥|€|£|₩|฿)';
+
   // 擷取金額候選：支援兩位小數、OCR 斷開小數點、空格分隔仙位、逗號誤辨及帶貨幣／TOTAL 關鍵字的整數金額（例 TOTAL HK$100 -> 10000）
   const normalizeOcrMoneyLine = (raw: string) =>
     raw
       .replace(/\b20\d{2}[./-]\d{1,2}[./-]\d{1,2}\b/g, ' ')
-      .replace(/(港元|HKD|HK\$|\$|TOTAL|合計|總計)\s*[:：]?\s*(\d{1,4})\s+(\d{2})(?!\d)/gi, '$1 $2.$3')
+      .replace(/(港元|HKD|HK\$|US\$|\$|€|£|TOTAL|合計|總計)\s*[:：]?\s*(\d{1,4})\s+(\d{2})(?!\d)/gi, '$1 $2.$3')
       .replace(/(\d)\s*\.\s*(\d{1,2})\b/g, '$1.$2')
       .replace(/(\d{1,3}(?:,\d{3})*|\d+),(\d{2})(?!\d)/g, '$1.$2');
 
-  const decimalMoneyPattern =
-    /(?:(港元|港幣|\bHKD\b|HK\$|\$|¥|\bJPY\b)\s*(\d{1,3}(?:,\d{3})*\.\d{1,2}|\d+\.\d{1,2})|(\d{1,3}(?:,\d{3})*\.\d{2}|\d+\.\d{2}))(?!\d)/gi;
-  const integerCurrencyPattern =
-    /(港元|港幣|\bHKD\b|HK\$|\$|¥|\bJPY\b)\s*(\d{1,3}(?:,\d{3})+|\d+)(?![.\d])/gi;
+  const decimalMoneyPattern = new RegExp(
+    `(?:(${currencySymbolExpr})\\s*(\\d{1,3}(?:,\\d{3})*\\.\\d{1,2}|\\d+\\.\\d{1,2})|(\\d{1,3}(?:,\\d{3})*\\.\\d{2}|\\d+\\.\\d{2}))(?!\\d)`,
+    'gi',
+  );
+  const integerCurrencyPattern = new RegExp(
+    `(?:(${currencySymbolExpr})\\s*(\\d{1,3}(?:,\\d{3})+|\\d+)|(\\d{1,3}(?:,\\d{3})+|\\d+)\\s*(円|원|บาท))(?![.\\d])`,
+    'gi',
+  );
   const totalIntegerPattern =
-    /(?:總計|合計|總額|實付|應付(?:金額)?|結帳金額|付款金額|消費金額|grand\s*total|total\s*amount|amount\s*paid|net\s*total|\btotal\b|\bpaid\b)\s*[:：]?\s*(?:(港元|港幣|\bHKD\b|HK\$|\$|¥|\bJPY\b)\s*)?(\d{1,3}(?:,\d{3})+|\d+)(?![.\d人位件份張筆])/gi;
+    /(?:總計|合計|總額|實付|應付(?:金額)?|結帳金額|付款金額|消費金額|お会計|お買上計|ご請求額|税込(?:合計)?|합계|결제금액|총액|รวม(?:ทั้งสิ้น)?|ยอดรวม|gesamt|summe|montant|importe|grand\s*total|total\s*amount|amount\s*(?:paid|due)|net\s*total|\btotal\b|\bpaid\b)\s*[:：]?\s*(?:(港元|港幣|新台幣|台幣|人民幣|人民币|HK\$|US\$|NT\$|S\$|A\$|C\$|CN¥|\b(?:HKD|JPY|CNY|RMB|USD|TWD|GBP|EUR|KRW|THB|SGD|AUD|CAD)\b|\$|¥|￥|€|£|₩|฿)\s*)?(\d{1,3}(?:,\d{3})+|\d+)(?:\s*(?:円|원|บาท))?(?![.\d人位件份張筆])/gi;
   const trailingItemIntPattern = /\s(\d{1,4})\s*$/;
 
   const globalHints = getGlobalOcrHints();
@@ -803,7 +844,7 @@ export function parseHkReceiptOrScreenshotOcrText(
 
     integerCurrencyPattern.lastIndex = 0;
     while ((m = integerCurrencyPattern.exec(cleanedForMoney)) !== null) {
-      const rawTok = m[2]!;
+      const rawTok = (m[2] ?? m[3])!;
       const beforeMatch = cleanedForMoney.slice(0, m.index);
       const isUnitPrice = /\d+\s*[x×*]\s*$/i.test(beforeMatch);
       try {
@@ -898,7 +939,8 @@ export function parseHkReceiptOrScreenshotOcrText(
     amountAutoRepaired = true;
     warnings.push('偵測到 OCR 疑漏讀小數點（已依項目加總自動校準），請核對確認。');
   } else if (
-    // 3) 無行項目但為無千分位逗號的 5 位以上「...00」整數金額（如 HK$10000 ← HK$100.00）
+    // 3) 無行項目但為無千分位逗號的 5 位以上「...00」整數金額（如 HK$10000 ← HK$100.00）；零小數外幣（JPY/KRW/TWD）絕不除以 100
+    !isZeroDecimalCurrency &&
     topCandidate?.isIntegerMatch &&
     !/,/.test(topCandidate.rawToken) &&
     /^\d{3,}00$/.test(topCandidate.rawToken) &&
@@ -910,6 +952,7 @@ export function parseHkReceiptOrScreenshotOcrText(
       `OCR 疑漏讀小數點（原文 ${topCandidate.rawToken}），已自動修正為 HK$${(bestAmountCents / 100).toFixed(2)}，請核對確認。`,
     );
   } else if (
+    !isZeroDecimalCurrency &&
     topCandidate?.isIntegerMatch &&
     !/,/.test(topCandidate.rawToken) &&
     topCandidate.rawToken.length >= 4
@@ -1081,15 +1124,22 @@ export function parseHkReceiptOrScreenshotOcrText(
         ? 'medium'
         : 'high';
 
+  const isForeignCurrency = detectedCurrency !== 'HKD' && bestAmountCents > 0;
+  const fxRate = isForeignCurrency ? currencyInfo.defaultRateToHkd : 1;
+  const convertedHkdCents = isForeignCurrency
+    ? convertForeignCentsToHkdCents(bestAmountCents, fxRate)
+    : Math.max(0, bestAmountCents);
+
   return {
     receiptKey: options.receiptKey,
-    receiptType: catInfo.receiptType,
+    receiptType:
+      isForeignCurrency && catInfo.receiptType === 'general' ? 'travel' : catInfo.receiptType,
     merchantName: catInfo.canonicalMerchant || finalMerchant,
     occurredAt: detectedDateIso ?? bestBatch[0]?.occurredAt ?? fallbackIso,
-    originalCurrency: 'HKD',
+    originalCurrency: detectedCurrency,
     originalAmountCents: Math.max(0, bestAmountCents),
-    fxRate: 1,
-    amountCents: Math.max(0, bestAmountCents),
+    fxRate,
+    amountCents: convertedHkdCents,
     suggestedExpenseAccountId: catInfo.categoryId,
     suggestedExpenseAccountName: catInfo.categoryName,
     suggestedSplits: [],
@@ -1100,9 +1150,11 @@ export function parseHkReceiptOrScreenshotOcrText(
     matchedTemplateRuleId: matchedRule?.id ?? null,
     matchedTemplateRuleName: matchedRule?.name ?? null,
     redactedOcrText,
-    note: matchedRule
-      ? `命中已學版式「${matchedRule.name}」（本機 0 Token 秒速辨識）`
-      : '本機離線 OCR 讀單（免 API Key · 圖片未離開裝置）',
+    note: isForeignCurrency
+      ? `外幣離線辨識（${detectedCurrency} 參考匯率 ${fxRate} 換算港幣，請確認實收匯率）`
+      : matchedRule
+        ? `命中已學版式「${matchedRule.name}」（本機 0 Token 秒速辨識）`
+        : '本機離線 OCR 讀單（免 API Key · 圖片未離開裝置）',
     confidence,
     warnings,
   };
@@ -1287,12 +1339,20 @@ export async function extractImageTextLocally(
   blob: Blob,
   onProgress?: (msg: string) => void,
 ): Promise<string> {
-  // 0) iOS 原生 App：Apple Vision 原況文字同級引擎（0.2 秒、深色卡片極準）
+  // 0) iOS 原生 App：Apple Vision 原況文字同級引擎（0.2 秒、自動偵測多國語言、零傳網）
   if (isNativeApp() && getNativePlatform() === 'ios') {
     onProgress?.('正在使用 iOS 原生 Apple Vision 高精度識字...');
     const visionText = await recognizeImageTextWithNativeVision(blob);
     if (visionText) {
       return collapseCjkOcrSpaces(visionText);
+    }
+  }
+
+  // 0b) 網頁全平台（iPhone Safari / Android / 電腦）：PaddleOCR v4 ONNX 高精度引擎（帶 XY 座標、自動濾 Logo）
+  if (!isNativeApp() || getNativePlatform() !== 'ios') {
+    const onnxText = await recognizeImageTextWithOnnxPaddleOcr(blob, onProgress);
+    if (onnxText) {
+      return collapseCjkOcrSpaces(onnxText);
     }
   }
 

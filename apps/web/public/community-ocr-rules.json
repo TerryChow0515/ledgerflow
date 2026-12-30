@@ -4,8 +4,8 @@
   "updatedAt": "2026-12-31T00:00:00.000Z",
   "maintainer": "TerryChow0515/ledgerflow",
   "globalHints": {
-    "extraTotalLabels": ["折實總額", "應繳總額", "實付金額", "淨額", "Total Due", "Amount Due", "Grand Total"],
-    "extraIgnoreLabels": ["餘額", "儲值餘額", "積分餘額", "印花", "找零", "找贖", "優惠折扣", "折扣總額", "Member Points", "Balance"],
+    "extraTotalLabels": ["折實總額", "應繳總額", "實付金額", "淨額", "Total Due", "Amount Due", "Grand Total", "お会計", "お買上計", "税込", "ご請求額", "합계", "결제금액", "총액", "รวม", "ยอดรวม", "Gesamt", "Summe", "Montant", "Importe"],
+    "extraIgnoreLabels": ["餘額", "儲值餘額", "積分餘額", "印花", "找零", "找贖", "優惠折扣", "折扣總額", "Member Points", "Balance", "お釣", "おつり", "釣銭", "預り", "거스름돈", "ทอน", "VAT Refund"],
     "extraHeadcountKeywords": ["大人", "小孩", "兒童", "人數", "位數", "客數", "購買件數", "總件數", "件數", "人數合計", "Guests", "Pax"],
     "extraPaymentTenders": ["Master", "Mastercard", "Visa", "UnionPay", "Amex", "EPS", "Octopus", "八達通", "AlipayHK", "PayMe", "WeChat Pay", "Apple Pay", "Google Pay"],
     "extraCategoryHints": [

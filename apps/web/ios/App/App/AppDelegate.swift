@@ -134,7 +134,13 @@ public class VisionOcrPlugin: CAPPlugin, CAPBridgedPlugin {
 
             request.recognitionLevel = .accurate
             request.usesLanguageCorrection = true
-            request.recognitionLanguages = ["zh-Hant", "zh-Hans", "en-US"]
+            if #available(iOS 16.0, *) {
+                request.automaticallyDetectsLanguage = true
+            }
+            request.recognitionLanguages = [
+                "zh-Hant", "zh-Hans", "en-US", "ja-JP", "ko-KR", "th-TH",
+                "fr-FR", "de-DE", "es-ES", "it-IT"
+            ]
 
             let handler = VNImageRequestHandler(cgImage: cgImage, orientation: orientation, options: [:])
             do {

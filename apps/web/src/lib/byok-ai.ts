@@ -1516,6 +1516,7 @@ export async function parseReceiptWithByokAi(
     preferLocal?: boolean;
     forceAiRedactedText?: boolean;
     forceHomeGpu?: boolean;
+    forceCloudVision?: boolean;
     routingMode?: OcrRoutingMode;
     onProgress?: (msg: string) => void;
     signal?: AbortSignal;
@@ -1525,9 +1526,46 @@ export async function parseReceiptWithByokAi(
   const settings = readByokAiSettingsSync();
   const homeGpuCfg = readHomeGpuOcrConfig();
   const hasHomeGpu = Boolean(homeGpuCfg?.enabled && homeGpuCfg.baseUrl);
-  if (options?.preferLocal || (!settings && !hasHomeGpu)) {
+  const mode = options?.routingMode ?? getOcrRoutingMode();
+  const hasExplicitForce = Boolean(
+    options?.forceHomeGpu || options?.forceAiRedactedText || options?.forceCloudVision,
+  );
+
+  // 明確強制本機、純離線方案（無手動強制重讀）、或兩者皆未設定：直接純本機零聯網
+  if (
+    options?.preferLocal ||
+    (mode === 'local_only' && !hasExplicitForce) ||
+    (!settings && !hasHomeGpu)
+  ) {
+    if (options?.forceCloudVision && !settings) {
+      throw new Error('尚未設定個人 AI Key，無法使用雲端 AI 視覺重讀');
+    }
+    if (options?.forceAiRedactedText && !settings) {
+      throw new Error('尚未設定個人 AI Key，無法使用 AI 去敏文字重讀');
+    }
+    if (options?.forceHomeGpu && !hasHomeGpu) {
+      throw new Error('尚未設定屋企電腦 GPU 伺服器');
+    }
     const localDraft = await parseReceiptWithLocalOcr(receiptKey, options?.onProgress);
     recordOcrTelemetry('local_hit');
+    if (mode === 'home_gpu_first' && !hasHomeGpu && !options?.preferLocal) {
+      return {
+        ...localDraft,
+        warnings: [
+          '目前選擇「屋企 GPU 優先」，但尚未設定屋企電腦伺服器，已自動切換本機離線辨識。',
+          ...localDraft.warnings,
+        ],
+      };
+    }
+    if ((mode === 'ai_text_first' || mode === 'cloud_vision_first') && !settings && !options?.preferLocal) {
+      return {
+        ...localDraft,
+        warnings: [
+          `目前選擇「${mode === 'ai_text_first' ? 'AI 去敏文字優先' : '雲端 AI 視覺直讀'}」，但尚未設定個人 AI Key，已自動切換本機離線辨識。`,
+          ...localDraft.warnings,
+        ],
+      };
+    }
     return localDraft;
   }
 
@@ -1542,14 +1580,22 @@ export async function parseReceiptWithByokAi(
     .filter((a) => a.kind === 'expense' && a.isActive)
     .map((a) => ({ id: a.id, name: a.name }));
 
-  const mode = options?.routingMode ?? getOcrRoutingMode();
-  const preferHomeGpuVisionFirst =
+  const missingConfigNote =
+    mode === 'home_gpu_first' && !hasHomeGpu && !hasExplicitForce
+      ? '目前選擇「屋企 GPU 優先」，但尚未設定屋企電腦伺服器，已自動切換備援模式。'
+      : (mode === 'ai_text_first' || mode === 'cloud_vision_first') && !settings && !hasExplicitForce
+        ? `目前選擇「${mode === 'ai_text_first' ? 'AI 去敏文字優先' : '雲端 AI 視覺直讀'}」，但尚未設定個人 AI Key，已自動切換備援模式。`
+        : null;
+
+  // 僅在 home_gpu_first 或 smart_cascade（且舊開關 preferHomeGpuFirst 開啟）啟用屋企 GPU 快速通道；絕不劫持 ai_text_first / cloud_vision_first
+  const wantHomeGpuFirst =
     hasHomeGpu &&
-    Boolean(homeGpuCfg?.preferHomeGpuFirst) &&
-    Boolean(homeGpuCfg?.allowVisionForNonSensitive) &&
-    !options?.preferLocal &&
     !options?.forceAiRedactedText &&
-    mode !== 'local_only';
+    !options?.forceCloudVision &&
+    (mode === 'home_gpu_first' ||
+      (mode === 'smart_cascade' && Boolean(homeGpuCfg?.preferHomeGpuFirst)));
+  const preferHomeGpuVisionFirst =
+    wantHomeGpuFirst && Boolean(homeGpuCfg?.allowVisionForNonSensitive);
 
   const invokeHomeGpuOcr = async (
     useVision: boolean,
@@ -1696,6 +1742,11 @@ export async function parseReceiptWithByokAi(
   // 自動私隱防護盾：敏感銀行／八達通／卡號截圖絕不傳送至第三方雲端 AI；
   // 僅當用戶明確開啟「信任自己屋企電腦」且自家 GPU 尚未嘗試時，才允許交由自家 PC 處理
   if (isSensitive && !options?.forceAiRedactedText && !options?.forceHomeGpu) {
+    if (options?.forceCloudVision) {
+      throw new Error(
+        `自動私隱防護：此截圖含敏感資料（${sensitiveReasons.join('、')}），已封鎖傳送原圖至第三方雲端 AI；請改用「AI 去敏文字」或「屋企 GPU」。`,
+      );
+    }
     if (
       hasHomeGpu &&
       homeGpuCfg &&
@@ -1758,14 +1809,20 @@ export async function parseReceiptWithByokAi(
       })
     : null;
 
-  if (!options?.forceAiRedactedText && !options?.forceHomeGpu && localDraft) {
+  const prependNotes = (list: string[]): string[] => [
+    ...(missingConfigNote ? [missingConfigNote] : []),
+    ...(homeGpuOfflineNote ? [homeGpuOfflineNote] : []),
+    ...list,
+  ];
+
+  if (!options?.forceAiRedactedText && !options?.forceHomeGpu && !options?.forceCloudVision && localDraft) {
     if (mode === 'local_only') {
       recordOcrTelemetry('local_hit');
       return localDraft;
     }
     if (
-      mode === 'smart_cascade' &&
-      !(preferHomeGpuVisionFirst && !homeGpuAlreadyTried) &&
+      ((mode === 'smart_cascade' && (!preferHomeGpuVisionFirst || homeGpuAlreadyTried)) ||
+        (mode === 'home_gpu_first' && homeGpuAlreadyTried)) &&
       (localDraft.ocrScore ?? 0) >= 85 &&
       localDraft.amountCents > 0 &&
       localDraft.warnings.length === 0
@@ -1776,12 +1833,13 @@ export async function parseReceiptWithByokAi(
         note: localDraft.matchedTemplateRuleName
           ? `命中已學版式「${localDraft.matchedTemplateRuleName}」（0 Token 秒速辨識）`
           : localDraft.note,
+        warnings: prependNotes(localDraft.warnings),
       };
     }
   }
 
-  // Tier 1.5：屋企電腦 GPU OCR 伺服器（C3 · 2.5 秒極速探測，關機即無縫降級不卡機）
-  if (hasHomeGpu && homeGpuCfg && !homeGpuAlreadyTried && !options?.forceAiRedactedText) {
+  const runHomeGpuAttempt = async (): Promise<ReceiptOcrDraftDto | null> => {
+    if (!hasHomeGpu || !homeGpuCfg || homeGpuAlreadyTried) return null;
     homeGpuAlreadyTried = true;
     options?.onProgress?.('正在探測屋企電腦 GPU 伺服器...');
     const health = await probeHomeGpuHealth(homeGpuCfg);
@@ -1799,31 +1857,28 @@ export async function parseReceiptWithByokAi(
           throw gpuErr instanceof Error ? gpuErr : new Error('屋企 GPU 伺服器推論失敗');
         }
         homeGpuOfflineNote = '屋企 GPU 推論逾時或失敗，已自動切換備援模式。';
+        return null;
       }
-    } else if (options?.forceHomeGpu) {
-      throw new Error('屋企電腦 GPU 伺服器目前離線（請確認電腦已開機及 Docker 運行中）');
-    } else {
-      homeGpuOfflineNote = '屋企電腦目前離線，已自動切換本機離線辨識。';
     }
-  }
+    if (options?.forceHomeGpu) {
+      throw new Error('屋企電腦 GPU 伺服器目前離線（請確認電腦已開機及 Docker 運行中）');
+    }
+    homeGpuOfflineNote = '屋企電腦目前離線，已自動切換本機離線辨識。';
+    return null;
+  };
 
-  // 若未設定雲端 BYOK Key（只用屋企 GPU，且屋企目前關機），立即無縫退回本機離線結果
-  if (!settings) {
-    const fallback = localDraft ?? (await parseReceiptWithLocalOcr(receiptKey, options?.onProgress));
-    recordOcrTelemetry('local_hit');
-    return {
-      ...fallback,
-      warnings: homeGpuOfflineNote ? [homeGpuOfflineNote, ...fallback.warnings] : fallback.warnings,
-    };
-  }
-
-  // Tier 2：只傳 100% 去敏純文字俾 BYOK AI 解析並蒸餾本機版式規則（不傳原圖、極省 Token）
-  const canUseRedactedTextAi = redactedText.trim().length >= 8;
-  if (canUseRedactedTextAi || options?.forceAiRedactedText) {
+  const runCloudRedactedTextAttempt = async (
+    allowEmptyWhenForced: boolean,
+  ): Promise<{ draft: ReceiptOcrDraftDto | null; failedReason: string | null }> => {
+    if (!settings) return { draft: null, failedReason: null };
     const safeTextForAi = (redactedText || preScannedText).trim();
+    if (safeTextForAi.length < 8 && !allowEmptyWhenForced) {
+      return { draft: null, failedReason: null };
+    }
     if (!safeTextForAi) {
       throw new Error('本機未能抽出可供 AI 分析的去敏文字');
     }
+    let raw: Record<string, unknown>;
     try {
       options?.onProgress?.('正在以個人 AI 解析去敏文字（不傳原圖）...');
       const { systemPrompt, userPrompt } = buildRedactedTextReceiptPrompt(
@@ -1832,26 +1887,36 @@ export async function parseReceiptWithByokAi(
         hk,
         vault.learningMemory,
       );
-      const raw = await callByokJson<Record<string, unknown>>(
+      raw = await callByokJson<Record<string, unknown>>(
         settings,
         systemPrompt,
         userPrompt,
         undefined,
         { timeoutMs: 40_000, signal: options?.signal },
       );
-      const parsed = parseReceiptOcrResponsePayload(
-        raw,
-        receiptKey,
-        categories,
-        new Date().toISOString(),
-        vault.learningMemory,
-      );
-      let learnedRule = null;
-      if (parsed.suggestedTemplateRule) {
-        learnedRule = saveOcrTemplateRule(parsed.suggestedTemplateRule, 'ai_distilled');
+    } catch (aiErr) {
+      if (options?.signal?.aborted) {
+        throw new Error('已取消 AI 辨識');
       }
-      recordOcrTelemetry('ai_text_hit');
       return {
+        draft: null,
+        failedReason: aiErr instanceof Error ? aiErr.message.slice(0, 60) : '連線異常',
+      };
+    }
+    const parsed = parseReceiptOcrResponsePayload(
+      raw,
+      receiptKey,
+      categories,
+      new Date().toISOString(),
+      vault.learningMemory,
+    );
+    let learnedRule = null;
+    if (parsed.suggestedTemplateRule) {
+      learnedRule = saveOcrTemplateRule(parsed.suggestedTemplateRule, 'ai_distilled');
+    }
+    recordOcrTelemetry('ai_text_hit');
+    return {
+      draft: {
         ...parsed,
         ocrEngine: 'byok_ai',
         ocrTier: 'ai_redacted_text',
@@ -1865,79 +1930,198 @@ export async function parseReceiptWithByokAi(
         ]
           .filter(Boolean)
           .join(' · '),
-      };
+      },
+      failedReason: null,
+    };
+  };
+
+  const runCloudVisionAttempt = async (): Promise<{
+    draft: ReceiptOcrDraftDto | null;
+    failedReason: string | null;
+  }> => {
+    if (!settings) return { draft: null, failedReason: null };
+    let raw: Record<string, unknown>;
+    try {
+      options?.onProgress?.('正在壓縮收據圖片以加快 AI 視覺辨識...');
+      const compressed = await compressImageBlobForAi(record.blob);
+      options?.onProgress?.('正在以個人 AI 精準辨識收據圖片...');
+      const base64 = await blobToBase64(compressed.blob);
+      const { systemPrompt, userPrompt } = buildReceiptOcrPrompt(
+        categories,
+        hk,
+        vault.learningMemory,
+      );
+      raw = await callByokJson<Record<string, unknown>>(
+        settings,
+        systemPrompt,
+        userPrompt,
+        { mimeType: compressed.mimeType, base64 },
+        { timeoutMs: 45_000, signal: options?.signal },
+      );
     } catch (aiErr) {
       if (options?.signal?.aborted) {
         throw new Error('已取消 AI 辨識');
       }
-      const fallback = localDraft ?? (await parseReceiptWithLocalOcr(receiptKey, options?.onProgress));
-      const reason = aiErr instanceof Error ? aiErr.message.slice(0, 60) : '連線異常';
-      recordOcrTelemetry('local_hit');
       return {
-        ...fallback,
-        warnings: [
-          `雲端 AI 暫時無法連線（${reason}），已自動切換為本機離線 OCR 完成辨識。`,
-          ...fallback.warnings,
-        ],
+        draft: null,
+        failedReason: aiErr instanceof Error ? aiErr.message.slice(0, 60) : '連線異常',
       };
     }
-  }
-
-  // Tier 3：僅於本機幾乎抽唔到字且非敏感截圖時，先壓縮傳圖俾 Vision AI
-  let raw: Record<string, unknown>;
-  try {
-    options?.onProgress?.('正在壓縮收據圖片以加快 AI 視覺辨識...');
-    const compressed = await compressImageBlobForAi(record.blob);
-    options?.onProgress?.('正在以個人 AI 精準辨識收據圖片...');
-    const base64 = await blobToBase64(compressed.blob);
-    const { systemPrompt, userPrompt } = buildReceiptOcrPrompt(
+    const parsed = parseReceiptOcrResponsePayload(
+      raw,
+      receiptKey,
       categories,
-      hk,
+      new Date().toISOString(),
       vault.learningMemory,
     );
-
-    raw = await callByokJson<Record<string, unknown>>(
-      settings,
-      systemPrompt,
-      userPrompt,
-      { mimeType: compressed.mimeType, base64 },
-      { timeoutMs: 45_000, signal: options?.signal },
-    );
-  } catch (aiErr) {
-    if (options?.signal?.aborted) {
-      throw new Error('已取消 AI 辨識');
+    let learnedRule = null;
+    if (parsed.suggestedTemplateRule) {
+      learnedRule = saveOcrTemplateRule(parsed.suggestedTemplateRule, 'ai_distilled');
     }
+    recordOcrTelemetry('ai_vision_hit');
+    return {
+      draft: {
+        ...parsed,
+        ocrEngine: 'byok_ai',
+        ocrTier: 'ai_vision',
+        ocrScore: 95,
+        matchedTemplateRuleId: learnedRule?.id ?? null,
+        matchedTemplateRuleName: learnedRule?.name ?? null,
+      },
+      failedReason: null,
+    };
+  };
+
+  // 手動強制指定某單一引擎重讀
+  if (options?.forceHomeGpu) {
+    const gpuDraft = await runHomeGpuAttempt();
+    if (gpuDraft) return gpuDraft;
+  }
+  if (options?.forceAiRedactedText) {
+    if (!settings) {
+      throw new Error('尚未設定個人 AI Key，無法使用 AI 去敏文字重讀');
+    }
+    const textRes = await runCloudRedactedTextAttempt(true);
+    if (textRes.draft) return textRes.draft;
     const fallback = localDraft ?? (await parseReceiptWithLocalOcr(receiptKey, options?.onProgress));
-    const reason = aiErr instanceof Error ? aiErr.message.slice(0, 60) : '連線異常';
     recordOcrTelemetry('local_hit');
     return {
       ...fallback,
-      warnings: [
-        `雲端 AI 暫時無法連線（${reason}），已自動切換為本機離線 OCR 完成辨識。`,
+      warnings: prependNotes([
+        `雲端 AI 暫時無法連線（${textRes.failedReason ?? '連線異常'}），已自動切換為本機離線 OCR 完成辨識。`,
         ...fallback.warnings,
-      ],
+      ]),
+    };
+  }
+  if (options?.forceCloudVision) {
+    if (!settings) {
+      throw new Error('尚未設定個人 AI Key，無法使用雲端 AI 視覺重讀');
+    }
+    const visRes = await runCloudVisionAttempt();
+    if (visRes.draft) return visRes.draft;
+    const fallback = localDraft ?? (await parseReceiptWithLocalOcr(receiptKey, options?.onProgress));
+    recordOcrTelemetry('local_hit');
+    return {
+      ...fallback,
+      warnings: prependNotes([
+        `雲端 AI 暫時無法連線（${visRes.failedReason ?? '連線異常'}），已自動切換為本機離線 OCR 完成辨識。`,
+        ...fallback.warnings,
+      ]),
     };
   }
 
-  const parsed = parseReceiptOcrResponsePayload(
-    raw,
-    receiptKey,
-    categories,
-    new Date().toISOString(),
-    vault.learningMemory,
-  );
-  let learnedRule = null;
-  if (parsed.suggestedTemplateRule) {
-    learnedRule = saveOcrTemplateRule(parsed.suggestedTemplateRule, 'ai_distilled');
+  // 方案 A：雲端 AI 視覺直讀（私隱掃描已於上方完成，敏感截圖不會走到此處）
+  if (mode === 'cloud_vision_first') {
+    const visRes = await runCloudVisionAttempt();
+    if (visRes.draft) return visRes.draft;
+    const gpuDraft = await runHomeGpuAttempt();
+    if (gpuDraft) return gpuDraft;
+    const fallback = localDraft ?? (await parseReceiptWithLocalOcr(receiptKey, options?.onProgress));
+    recordOcrTelemetry('local_hit');
+    return {
+      ...fallback,
+      warnings: prependNotes([
+        ...(visRes.failedReason
+          ? [`雲端 AI 暫時無法連線（${visRes.failedReason}），已自動切換為本機離線 OCR 完成辨識。`]
+          : []),
+        ...fallback.warnings,
+      ]),
+    };
   }
-  recordOcrTelemetry('ai_vision_hit');
+
+  // 方案 B：AI 去敏文字優先（不被屋企 GPU 偏好劫持；失敗／未設 Key 再退回屋企 GPU 或本機）
+  if (mode === 'ai_text_first') {
+    const textRes = await runCloudRedactedTextAttempt(false);
+    if (textRes.draft) return textRes.draft;
+    if (textRes.failedReason) {
+      const gpuDraft = await runHomeGpuAttempt();
+      if (gpuDraft) return gpuDraft;
+      const fallback = localDraft ?? (await parseReceiptWithLocalOcr(receiptKey, options?.onProgress));
+      recordOcrTelemetry('local_hit');
+      return {
+        ...fallback,
+        warnings: prependNotes([
+          `雲端 AI 暫時無法連線（${textRes.failedReason}），已自動切換為本機離線 OCR 完成辨識。`,
+          ...fallback.warnings,
+        ]),
+      };
+    }
+    const gpuDraft = await runHomeGpuAttempt();
+    if (gpuDraft) return gpuDraft;
+    const visRes = await runCloudVisionAttempt();
+    if (visRes.draft) return visRes.draft;
+    const fallback = localDraft ?? (await parseReceiptWithLocalOcr(receiptKey, options?.onProgress));
+    recordOcrTelemetry('local_hit');
+    return {
+      ...fallback,
+      warnings: prependNotes([
+        ...(visRes.failedReason
+          ? [`雲端 AI 暫時無法連線（${visRes.failedReason}），已自動切換為本機離線 OCR 完成辨識。`]
+          : []),
+        ...fallback.warnings,
+      ]),
+    };
+  }
+
+  // 方案 C：智慧分級 / 屋企 GPU 優先（屋企 GPU → 雲端去敏文字 → 雲端視覺 → 本機離線）
+  const gpuDraft = await runHomeGpuAttempt();
+  if (gpuDraft) return gpuDraft;
+
+  if (!settings) {
+    const fallback = localDraft ?? (await parseReceiptWithLocalOcr(receiptKey, options?.onProgress));
+    recordOcrTelemetry('local_hit');
+    return {
+      ...fallback,
+      warnings: prependNotes(fallback.warnings),
+    };
+  }
+
+  const textRes = await runCloudRedactedTextAttempt(false);
+  if (textRes.draft) return textRes.draft;
+  if (textRes.failedReason) {
+    const fallback = localDraft ?? (await parseReceiptWithLocalOcr(receiptKey, options?.onProgress));
+    recordOcrTelemetry('local_hit');
+    return {
+      ...fallback,
+      warnings: prependNotes([
+        `雲端 AI 暫時無法連線（${textRes.failedReason}），已自動切換為本機離線 OCR 完成辨識。`,
+        ...fallback.warnings,
+      ]),
+    };
+  }
+
+  const visRes = await runCloudVisionAttempt();
+  if (visRes.draft) return visRes.draft;
+  const fallback = localDraft ?? (await parseReceiptWithLocalOcr(receiptKey, options?.onProgress));
+  recordOcrTelemetry('local_hit');
   return {
-    ...parsed,
-    ocrEngine: 'byok_ai',
-    ocrTier: 'ai_vision',
-    ocrScore: 95,
-    matchedTemplateRuleId: learnedRule?.id ?? null,
-    matchedTemplateRuleName: learnedRule?.name ?? null,
+    ...fallback,
+    warnings: prependNotes([
+      ...(visRes.failedReason
+        ? [`雲端 AI 暫時無法連線（${visRes.failedReason}），已自動切換為本機離線 OCR 完成辨識。`]
+        : []),
+      ...fallback.warnings,
+    ]),
   };
 }
 

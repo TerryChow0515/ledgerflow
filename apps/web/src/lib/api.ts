@@ -52,6 +52,7 @@ import type {
   UpdateTransactionInput,
 } from '@ledgerflow/shared';
 import { askByokAiAssistant, parseReceiptWithByokAi } from './byok-ai';
+import type { OcrRoutingMode } from './ocr-template-learning';
 import {
   localApplyFpsPassThroughUpgrades,
   type FpsPassThroughUpgradeInput,
@@ -441,7 +442,8 @@ export const api = {
       preferLocal?: boolean;
       forceAiRedactedText?: boolean;
       forceHomeGpu?: boolean;
-      routingMode?: 'smart_cascade' | 'ai_text_first' | 'local_only';
+      forceCloudVision?: boolean;
+      routingMode?: OcrRoutingMode;
       onProgress?: (msg: string) => void;
     },
   ): Promise<ReceiptOcrDraftDto> {

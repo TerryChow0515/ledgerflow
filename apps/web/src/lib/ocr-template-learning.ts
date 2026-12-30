@@ -37,7 +37,210 @@ export interface ApprovedCommunityRuleItem {
   approvedAt: string;
 }
 
-export type OcrRoutingMode = 'smart_cascade' | 'ai_text_first' | 'local_only';
+export type OcrRoutingMode =
+  | 'smart_cascade'
+  | 'home_gpu_first'
+  | 'ai_text_first'
+  | 'cloud_vision_first'
+  | 'local_only';
+
+export interface OcrRoutingSchemeMeta {
+  value: OcrRoutingMode;
+  label: string;
+  shortLabel: string;
+  badge: string;
+  summary: string;
+  pipelinePreview: string;
+  requiresHomeGpu?: boolean;
+  requiresByokKey?: boolean;
+}
+
+export const OCR_ROUTING_SCHEMES: readonly OcrRoutingSchemeMeta[] = [
+  {
+    value: 'smart_cascade',
+    label: '智慧分級（推薦）',
+    shortLabel: '智慧分級',
+    badge: '省 Token',
+    summary: '已學規則高信心秒出 0 Token，低信心先試屋企 GPU，再交 AI 去敏文字兜底',
+    pipelinePreview: '本機規則 → 屋企 GPU（如在線）→ AI 去敏文字 → AI 視覺',
+  },
+  {
+    value: 'home_gpu_first',
+    label: '屋企 GPU 優先',
+    shortLabel: '屋企 GPU',
+    badge: '$0 高準度',
+    summary: '屋企電腦在線時跳過手機舊版識字直接視覺讀圖，關機 2.5 秒自動降級本機',
+    pipelinePreview: '屋企 GPU 視覺（在線）→ 本機離線 / AI 備援',
+    requiresHomeGpu: true,
+  },
+  {
+    value: 'ai_text_first',
+    label: 'AI 去敏文字優先',
+    shortLabel: 'AI 文字',
+    badge: '不傳原圖',
+    summary: '先喺本機抽字並去敏遮蔽敏感號碼，再交雲端 AI 解析並自動蒸餾本機規則',
+    pipelinePreview: '本機抽字去敏 → 雲端 AI 文字（不傳原圖）→ 備援',
+    requiresByokKey: true,
+  },
+  {
+    value: 'cloud_vision_first',
+    label: '雲端 AI 視覺直讀',
+    shortLabel: 'AI 視覺',
+    badge: '外幣／複雜單',
+    summary: '非敏感收據壓縮後直交個人雲端 AI 視覺辨識；敏感銀行截圖仍自動攔截保護',
+    pipelinePreview: '私隱掃描 → 雲端 AI 視覺 → 屋企 GPU / 本機備援',
+    requiresByokKey: true,
+  },
+  {
+    value: 'local_only',
+    label: '純本機離線',
+    shortLabel: '純離線',
+    badge: '零聯網',
+    summary: '全程不探測伺服器亦不呼叫任何 AI，100% 離線完成；需要時可於預覽手動重讀',
+    pipelinePreview: '純本機離線引擎（Apple Vision / ONNX / Tesseract）',
+  },
+];
+
+export interface OcrRoutingCapabilities {
+  hasHomeGpu: boolean;
+  hasByokKey: boolean;
+  isIosNative?: boolean;
+  allowHomeGpuVision?: boolean;
+  trustHomeGpuForSensitive?: boolean;
+}
+
+export interface OcrRoutingPlanDescription {
+  mode: OcrRoutingMode;
+  label: string;
+  ready: boolean;
+  missingHint: string | null;
+  steps: string[];
+}
+
+export function describeOcrRoutingPlan(
+  mode: OcrRoutingMode,
+  caps: OcrRoutingCapabilities,
+): OcrRoutingPlanDescription {
+  const localLabel = caps.isIosNative
+    ? '本機離線（Apple Vision + 規則庫）'
+    : '本機離線（ONNX / Tesseract + 規則庫）';
+  const gpuLabel = caps.allowHomeGpuVision === false
+    ? '屋企 GPU 去敏文字（$0）'
+    : '屋企 GPU 視覺直讀（$0）';
+  const meta =
+    OCR_ROUTING_SCHEMES.find((s) => s.value === mode) ?? OCR_ROUTING_SCHEMES[0]!;
+
+  if (mode === 'local_only') {
+    return {
+      mode,
+      label: meta.label,
+      ready: true,
+      missingHint: null,
+      steps: [localLabel, '零聯網、零 Token（預覽頁仍可手動揀其他引擎重讀）'],
+    };
+  }
+
+  if (mode === 'home_gpu_first') {
+    if (!caps.hasHomeGpu) {
+      return {
+        mode,
+        label: meta.label,
+        ready: false,
+        missingHint: '尚未設定屋企 GPU 網址，掃單將自動降級本機離線',
+        steps: [
+          '屋企 GPU（未設定）',
+          localLabel,
+          ...(caps.hasByokKey ? ['雲端 AI 去敏文字兜底'] : []),
+        ],
+      };
+    }
+    return {
+      mode,
+      label: meta.label,
+      ready: true,
+      missingHint: null,
+      steps: [
+        caps.trustHomeGpuForSensitive
+          ? `${gpuLabel}（含敏感收據直連自家電腦）`
+          : `${gpuLabel}（敏感截圖改走本機防護）`,
+        `${localLabel}（離線／逾時 2.5 秒自動備援）`,
+        ...(caps.hasByokKey ? ['雲端 AI 去敏文字兜底'] : []),
+      ],
+    };
+  }
+
+  if (mode === 'ai_text_first') {
+    if (!caps.hasByokKey) {
+      return {
+        mode,
+        label: meta.label,
+        ready: false,
+        missingHint: '尚未設定個人 AI Key，掃單將改用屋企 GPU 或本機離線',
+        steps: [
+          '本機抽字＋自動去敏',
+          '雲端 AI 文字（未設 Key）',
+          ...(caps.hasHomeGpu ? [`${gpuLabel} 備援`] : []),
+          localLabel,
+        ],
+      };
+    }
+    return {
+      mode,
+      label: meta.label,
+      ready: true,
+      missingHint: null,
+      steps: [
+        '本機抽字＋自動去敏（遮蔽帳號／卡號）',
+        '個人雲端 AI 文字解析（不傳原圖 · 自動學規則）',
+        ...(caps.hasHomeGpu ? [`${gpuLabel} 備援`] : []),
+        localLabel,
+      ],
+    };
+  }
+
+  if (mode === 'cloud_vision_first') {
+    if (!caps.hasByokKey) {
+      return {
+        mode,
+        label: meta.label,
+        ready: false,
+        missingHint: '尚未設定個人 AI Key，掃單將改用屋企 GPU 或本機離線',
+        steps: [
+          '私隱安全掃描',
+          '雲端 AI 視覺直讀（未設 Key）',
+          ...(caps.hasHomeGpu ? [`${gpuLabel} 備援`] : []),
+          localLabel,
+        ],
+      };
+    }
+    return {
+      mode,
+      label: meta.label,
+      ready: true,
+      missingHint: null,
+      steps: [
+        '私隱安全掃描（敏感銀行／八達通截圖仍攔截保護）',
+        '壓縮圖片直交個人雲端 AI 視覺辨識',
+        ...(caps.hasHomeGpu ? [`${gpuLabel} 備援`] : []),
+        localLabel,
+      ],
+    };
+  }
+
+  // smart_cascade
+  return {
+    mode: 'smart_cascade',
+    label: meta.label,
+    ready: true,
+    missingHint: null,
+    steps: [
+      `${localLabel}（高信心 0 Token 秒出）`,
+      ...(caps.hasHomeGpu ? [`低信心 → ${gpuLabel}`] : []),
+      ...(caps.hasByokKey ? ['低信心／離線 → 雲端 AI 去敏文字 → AI 視覺'] : []),
+      ...(!caps.hasHomeGpu && !caps.hasByokKey ? ['未設 GPU / AI Key：純本機完成'] : []),
+    ],
+  };
+}
 
 export interface OcrLearningStats {
   localHits: number;
@@ -343,7 +546,13 @@ export function getOcrRoutingMode(): OcrRoutingMode {
   if (!storage) return memoryModeFallback;
   try {
     const raw = storage.getItem(OCR_ROUTING_MODE_STORAGE_KEY);
-    if (raw === 'smart_cascade' || raw === 'ai_text_first' || raw === 'local_only') {
+    if (
+      raw === 'smart_cascade' ||
+      raw === 'home_gpu_first' ||
+      raw === 'ai_text_first' ||
+      raw === 'cloud_vision_first' ||
+      raw === 'local_only'
+    ) {
       return raw;
     }
   } catch {

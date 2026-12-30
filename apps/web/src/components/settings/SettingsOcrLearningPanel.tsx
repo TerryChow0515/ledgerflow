@@ -20,6 +20,7 @@ import {
   readHomeGpuOcrConfig,
   saveHomeGpuOcrConfig,
 } from '../../lib/home-gpu-ocr';
+import { readByokAiSettingsSync } from '../../lib/byok-ai';
 import { getNativePlatform, isNativeApp } from '../../lib/native';
 import {
   clearOnnxPaddleOcrCache,
@@ -31,6 +32,7 @@ import {
   buildCommunityRuleSubmissionPreview,
   buildGitHubCommunityRuleIssueUrl,
   deleteOcrTemplateRule,
+  describeOcrRoutingPlan,
   exportOcrRulePackJson,
   fetchAndMergeCommunityOcrRules,
   fetchPendingRulesForAdmin,
@@ -40,6 +42,7 @@ import {
   importOcrRulePackJson,
   listOcrTemplateRules,
   listUserLearnedOcrRules,
+  OCR_ROUTING_SCHEMES,
   rejectRuleAsAdmin,
   setOcrRoutingMode,
   submitRulesToCommunityHub,
@@ -47,12 +50,6 @@ import {
   type OcrRoutingMode,
   type PendingCommunityRuleItem,
 } from '../../lib/ocr-template-learning';
-
-const ROUTING_OPTIONS: Array<{ value: OcrRoutingMode; label: string; desc: string }> = [
-  { value: 'smart_cascade', label: '智慧分級（推薦）', desc: '高信心本機秒出 0 Token，低信心才交 AI 去敏文字兜底' },
-  { value: 'ai_text_first', label: 'AI 去敏文字優先', desc: '只要有 Key，每次均先本機去敏再交 AI 精準解析並學習' },
-  { value: 'local_only', label: '全離線優先', desc: '全程本機與已學規則庫辨識，可於預覽手動觸發 AI 重讀' },
-];
 
 const SOURCE_BADGE: Record<OcrTemplateRuleSource, { label: string; cls: string }> = {
   user_corrected: {
@@ -90,9 +87,6 @@ export function SettingsOcrLearningPanel() {
   const [gpuModel, setGpuModel] = useState(() => savedGpu?.model ?? 'qwen2.5vl:7b');
   const [gpuAllowVision, setGpuAllowVision] = useState(
     () => savedGpu?.allowVisionForNonSensitive ?? true,
-  );
-  const [gpuPreferFirst, setGpuPreferFirst] = useState(
-    () => savedGpu?.preferHomeGpuFirst ?? true,
   );
   const [gpuTrustSensitive, setGpuTrustSensitive] = useState(
     () => savedGpu?.trustHomeGpuForSensitive ?? true,
@@ -247,7 +241,7 @@ export function SettingsOcrLearningPanel() {
         model: gpuModel,
         healthTimeoutMs: 2500,
         allowVisionForNonSensitive: gpuAllowVision,
-        preferHomeGpuFirst: gpuPreferFirst,
+        preferHomeGpuFirst: routingMode === 'home_gpu_first',
         trustHomeGpuForSensitive: gpuTrustSensitive,
       });
       setGpuStatus({
@@ -274,7 +268,7 @@ export function SettingsOcrLearningPanel() {
       model: gpuModel.trim() || 'qwen2.5vl:7b',
       healthTimeoutMs: 2500,
       allowVisionForNonSensitive: gpuAllowVision,
-      preferHomeGpuFirst: gpuPreferFirst,
+      preferHomeGpuFirst: routingMode === 'home_gpu_first',
       trustHomeGpuForSensitive: gpuTrustSensitive,
     };
     try {
@@ -312,7 +306,37 @@ export function SettingsOcrLearningPanel() {
   function handleSelectMode(next: OcrRoutingMode) {
     setOcrRoutingMode(next);
     setRoutingModeState(next);
-    setStatusMsg({ kind: 'ok', text: '已更新 OCR 路由策略' });
+    const existingGpu = readHomeGpuOcrConfig();
+    if (next === 'home_gpu_first') {
+      if (existingGpu?.baseUrl) {
+        try {
+          saveHomeGpuOcrConfig({
+            ...existingGpu,
+            enabled: true,
+            preferHomeGpuFirst: true,
+          });
+          setGpuEnabled(true);
+        } catch {
+          // ignore invalid URL
+        }
+      } else {
+        setGpuExpanded(true);
+      }
+    } else if (next === 'smart_cascade' && existingGpu?.preferHomeGpuFirst) {
+      try {
+        saveHomeGpuOcrConfig({
+          ...existingGpu,
+          preferHomeGpuFirst: false,
+        });
+      } catch {
+        // ignore invalid URL
+      }
+    }
+    const chosen = OCR_ROUTING_SCHEMES.find((s) => s.value === next);
+    setStatusMsg({
+      kind: 'ok',
+      text: `已切換分流方案：${chosen?.label ?? next}`,
+    });
   }
 
   async function handleUpgradeCommunity() {
@@ -386,7 +410,15 @@ export function SettingsOcrLearningPanel() {
   const sharePreview = showSharePreview
     ? buildCommunityRuleSubmissionPreview(userLearned.length > 0 ? userLearned : rules.filter((r) => r.source !== 'builtin'))
     : null;
-  const activeModeDesc = ROUTING_OPTIONS.find((o) => o.value === routingMode)?.desc ?? '';
+  const hasHomeGpuReady = Boolean(gpuEnabled && gpuBaseUrl.trim());
+  const hasByokKeyReady = Boolean(readByokAiSettingsSync()?.apiKey);
+  const routingPlan = describeOcrRoutingPlan(routingMode, {
+    hasHomeGpu: hasHomeGpuReady,
+    hasByokKey: hasByokKeyReady,
+    isIosNative,
+    allowHomeGpuVision: gpuAllowVision,
+    trustHomeGpuForSensitive: gpuTrustSensitive,
+  });
 
   return (
     <section className="ios-card space-y-3 p-4">
@@ -406,28 +438,93 @@ export function SettingsOcrLearningPanel() {
         </div>
       </div>
 
-      {/* 路由策略切換 */}
-      <div className="space-y-1.5">
-        <div className="grid grid-cols-3 gap-1 rounded-xl bg-[#F2F2F7] p-1 dark:bg-[#1C1C1E]">
-          {ROUTING_OPTIONS.map((opt) => {
+      {/* 5 大可選 OCR 分流方案 */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11.5px] font-semibold text-[#1D1D1F] dark:text-white">
+            選擇辨識分流方案（5 選 1）
+          </span>
+          <span className="rounded-full bg-[#767680]/12 px-2 py-0.5 text-[9.5px] font-semibold text-[#6E6E73] dark:bg-[#767680]/28 dark:text-[#AEAEB2]">
+            {routingPlan.ready ? '已就緒' : '需補設定'}
+          </span>
+        </div>
+        <div className="space-y-1.5">
+          {OCR_ROUTING_SCHEMES.map((opt) => {
             const active = routingMode === opt.value;
+            const schemeReady =
+              (!opt.requiresHomeGpu || hasHomeGpuReady) &&
+              (!opt.requiresByokKey || hasByokKeyReady);
+            const statusText = opt.value === 'local_only'
+              ? '離線可用'
+              : opt.requiresHomeGpu && !hasHomeGpuReady
+                ? '未設 GPU'
+                : opt.requiresByokKey && !hasByokKeyReady
+                  ? '未設 AI Key'
+                  : '就緒';
             return (
               <button
                 key={opt.value}
                 type="button"
                 onClick={() => handleSelectMode(opt.value)}
-                className={`rounded-lg px-2 py-1.5 text-[10.5px] font-semibold transition-colors ${
+                className={`w-full rounded-xl border px-3 py-2 text-left transition-colors ${
                   active
-                    ? 'bg-white text-[#1D1D1F] shadow-xs dark:bg-[#3A3A3C] dark:text-white'
-                    : 'text-[#6E6E73] dark:text-[#98989D]'
+                    ? 'border-[#007AFF] bg-[#007AFF]/8 dark:border-[#0A84FF] dark:bg-[#0A84FF]/14'
+                    : 'border-black/[0.06] bg-[#F2F2F7]/75 dark:border-white/[0.08] dark:bg-[#1C1C1E]'
                 }`}
               >
-                {opt.label}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span
+                      className={`h-2 w-2 shrink-0 rounded-full ${
+                        active ? 'bg-[#007AFF] dark:bg-[#0A84FF]' : 'bg-[#C7C7CC] dark:bg-[#48484A]'
+                      }`}
+                    />
+                    <span className="truncate text-[12px] font-semibold text-[#1D1D1F] dark:text-white">
+                      {opt.label}
+                    </span>
+                    <span className="shrink-0 rounded bg-[#767680]/14 px-1.5 py-0.5 text-[9.5px] font-semibold text-[#6E6E73] dark:bg-[#767680]/28 dark:text-[#AEAEB2]">
+                      {opt.badge}
+                    </span>
+                  </div>
+                  <span
+                    className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9.5px] font-bold ${
+                      schemeReady
+                        ? 'bg-[#34C759]/14 text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]'
+                        : 'bg-[#FF9500]/14 text-[#C93400] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]'
+                    }`}
+                  >
+                    {statusText}
+                  </span>
+                </div>
+                <p className="mt-1 pl-3.5 text-[10.5px] leading-snug text-[#6E6E73] dark:text-[#AEAEB2]">
+                  {opt.summary}
+                </p>
               </button>
             );
           })}
         </div>
-        <p className="text-[10.5px] text-[#8E8E93]">{activeModeDesc}</p>
+
+        {/* 即時顯示目前實際分流順序 */}
+        <div className="rounded-xl bg-[#F2F2F7]/85 px-3 py-2 dark:bg-[#1C1C1E]">
+          <p className="text-[10px] font-semibold text-[#6E6E73] dark:text-[#98989D]">
+            目前實際分流順序
+          </p>
+          <ol className="mt-1 space-y-0.5 text-[10.5px] text-[#1D1D1F] dark:text-[#EBEBF5]">
+            {routingPlan.steps.map((step, idx) => (
+              <li key={`${routingMode}-${idx}`} className="flex items-start gap-1.5">
+                <span className="mt-0.5 inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-[#007AFF]/14 text-[9px] font-bold text-[#007AFF] dark:bg-[#0A84FF]/22 dark:text-[#64D2FF]">
+                  {idx + 1}
+                </span>
+                <span>{step}</span>
+              </li>
+            ))}
+          </ol>
+          {routingPlan.missingHint && (
+            <p className="mt-1.5 rounded-lg bg-[#FF9500]/12 px-2 py-1 text-[10px] font-medium text-[#C93400] dark:bg-[#FF9F0A]/18 dark:text-[#FF9F0A]">
+              {routingPlan.missingHint}
+            </p>
+          )}
+        </div>
       </div>
 
       {/* 即時統計 */}
@@ -753,15 +850,6 @@ export function SettingsOcrLearningPanel() {
             />
           </label>
           <label className="flex items-center justify-between gap-2 text-[10.5px] text-[#6E6E73] dark:text-[#AEAEB2]">
-            <span>屋企 GPU 視覺優先（電腦開住直接讀圖，免跑手機舊版識字）</span>
-            <input
-              type="checkbox"
-              checked={gpuPreferFirst}
-              onChange={(e) => setGpuPreferFirst(e.target.checked)}
-              className="h-3.5 w-3.5 shrink-0 accent-[#007AFF]"
-            />
-          </label>
-          <label className="flex items-center justify-between gap-2 text-[10.5px] text-[#6E6E73] dark:text-[#AEAEB2]">
             <span>信任自己屋企電腦處理含八達通／帳號收據（第三方雲端仍 100% 封鎖）</span>
             <input
               type="checkbox"
@@ -770,6 +858,9 @@ export function SettingsOcrLearningPanel() {
               className="h-3.5 w-3.5 shrink-0 accent-[#007AFF]"
             />
           </label>
+          <p className="text-[10px] text-[#8E8E93]">
+            提示：想每次優先用屋企電腦直讀，請於上方分流方案選擇「屋企 GPU 優先」。
+          </p>
           <div className="flex gap-2">
             <button
               type="button"

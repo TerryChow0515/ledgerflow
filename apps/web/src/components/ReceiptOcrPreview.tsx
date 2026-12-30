@@ -13,6 +13,7 @@ import {
   type ReceiptOcrDraftDto,
 } from '@ledgerflow/shared';
 import { findFpsPassThroughMatches } from '../lib/fps-passthrough';
+import { OCR_ROUTING_SCHEMES, type OcrRoutingMode } from '../lib/ocr-template-learning';
 import { displayHkd, maskAmountsInText, usePrivacyMode } from '../lib/privacy';
 
 interface ReceiptOcrPreviewProps {
@@ -35,10 +36,14 @@ interface ReceiptOcrPreviewProps {
   ) => void;
   onUpgradeExistingFps?: (targetEntryId: string, draft: ReceiptOcrDraftDto) => void;
   onOpenAiKeySetup?: () => void;
+  onRetryLocal?: () => void;
   onRetryWithAiText?: () => void;
+  onRetryWithCloudVision?: () => void;
   hasByokKey?: boolean;
   hasHomeGpu?: boolean;
   onRetryWithHomeGpu?: () => void;
+  activeRoutingMode?: OcrRoutingMode;
+  onChangeRoutingMode?: (mode: OcrRoutingMode) => void;
   onDismiss: () => void;
 }
 
@@ -128,10 +133,14 @@ export function ReceiptOcrPreview({
   onConfirmBatchPost,
   onUpgradeExistingFps,
   onOpenAiKeySetup,
+  onRetryLocal,
   onRetryWithAiText,
+  onRetryWithCloudVision,
   hasByokKey = false,
   hasHomeGpu = false,
   onRetryWithHomeGpu,
+  activeRoutingMode,
+  onChangeRoutingMode,
   onDismiss,
 }: ReceiptOcrPreviewProps) {
   const [hideAmounts] = usePrivacyMode();
@@ -342,26 +351,6 @@ export function ReceiptOcrPreview({
               已學版式「{draft.matchedTemplateRuleName}」· 0 Token
             </span>
           )}
-          {isLocalOcr && hasHomeGpu && onRetryWithHomeGpu && (
-            <button
-              type="button"
-              disabled={posting}
-              onClick={onRetryWithHomeGpu}
-              className="rounded-full bg-[#007AFF]/14 px-2 py-0.5 text-[10px] font-semibold text-[#007AFF] disabled:opacity-50 dark:bg-[#0A84FF]/22 dark:text-[#64D2FF]"
-            >
-              用屋企 GPU 重讀
-            </button>
-          )}
-          {isLocalOcr && hasByokKey && onRetryWithAiText && (
-            <button
-              type="button"
-              disabled={posting}
-              onClick={onRetryWithAiText}
-              className="rounded-full bg-[#5856D6]/14 px-2 py-0.5 text-[10px] font-semibold text-[#5856D6] disabled:opacity-50 dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]"
-            >
-              用 AI 去敏文字重讀（不傳原圖）
-            </button>
-          )}
           {isLocalOcr && !hasByokKey && onOpenAiKeySetup && !hasPrivacyShieldBlock && (
             <button
               type="button"
@@ -388,6 +377,74 @@ export function ReceiptOcrPreview({
           <X className="h-3.5 w-3.5" />
         </button>
       </div>
+
+      {/* 快捷切換分流方案／改用其他引擎重讀同一張單 */}
+      {(onChangeRoutingMode || onRetryLocal || (hasHomeGpu && onRetryWithHomeGpu) || (hasByokKey && (onRetryWithAiText || onRetryWithCloudVision))) && (
+        <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-[#F2F2F7]/75 px-2.5 py-1.5 dark:bg-[#1C1C1E]/85">
+          {activeRoutingMode && onChangeRoutingMode && (
+            <select
+              aria-label="選擇 OCR 分流方案"
+              value={activeRoutingMode}
+              disabled={posting}
+              onChange={(e) => onChangeRoutingMode(e.target.value as OcrRoutingMode)}
+              className="rounded-lg bg-white px-2 py-0.5 text-[10px] font-semibold text-[#1D1D1F] outline-none disabled:opacity-50 dark:bg-[#2C2C2E] dark:text-white"
+            >
+              {OCR_ROUTING_SCHEMES.map((s) => (
+                <option key={s.value} value={s.value}>
+                  方案：{s.shortLabel}
+                </option>
+              ))}
+            </select>
+          )}
+          <span className="text-[9.5px] font-medium text-[#8E8E93]">重讀：</span>
+          {!isLocalOcr && onRetryLocal && (
+            <button
+              type="button"
+              disabled={posting}
+              onClick={onRetryLocal}
+              className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-[#6E6E73] disabled:opacity-50 dark:bg-[#2C2C2E] dark:text-[#AEAEB2]"
+            >
+              本機離線
+            </button>
+          )}
+          {hasHomeGpu &&
+            onRetryWithHomeGpu &&
+            draft.ocrTier !== 'home_gpu_vision' &&
+            draft.ocrTier !== 'home_gpu_text' && (
+              <button
+                type="button"
+                disabled={posting}
+                onClick={onRetryWithHomeGpu}
+                className="rounded-full bg-[#007AFF]/14 px-2 py-0.5 text-[10px] font-semibold text-[#007AFF] disabled:opacity-50 dark:bg-[#0A84FF]/22 dark:text-[#64D2FF]"
+              >
+                屋企 GPU
+              </button>
+            )}
+          {hasByokKey && onRetryWithAiText && draft.ocrTier !== 'ai_redacted_text' && (
+            <button
+              type="button"
+              disabled={posting}
+              onClick={onRetryWithAiText}
+              className="rounded-full bg-[#5856D6]/14 px-2 py-0.5 text-[10px] font-semibold text-[#5856D6] disabled:opacity-50 dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]"
+            >
+              AI 去敏文字
+            </button>
+          )}
+          {hasByokKey &&
+            !hasPrivacyShieldBlock &&
+            onRetryWithCloudVision &&
+            draft.ocrTier !== 'ai_vision' && (
+              <button
+                type="button"
+                disabled={posting}
+                onClick={onRetryWithCloudVision}
+                className="rounded-full bg-[#FF9500]/14 px-2 py-0.5 text-[10px] font-semibold text-[#C93400] disabled:opacity-50 dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]"
+              >
+                AI 視覺
+              </button>
+            )}
+        </div>
+      )}
 
       {isLocalOcr && draft.confidence !== 'high' && onOpenAiKeySetup && !hasPrivacyShieldBlock && (
         <div className="flex items-center gap-1.5 rounded-xl bg-[#5856D6]/10 px-2.5 py-1.5 text-[10px] font-medium text-[#5856D6] dark:bg-[#5E5CE6]/18 dark:text-[#A5A4FF]">

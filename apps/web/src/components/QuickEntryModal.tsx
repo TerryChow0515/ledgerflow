@@ -49,7 +49,13 @@ import { rankCreditCardsByGracePeriod } from '../lib/card-grace-period';
 import { findPotentialDuplicateForDraft } from '../lib/duplicate-entries';
 import { findFpsPassThroughMatches } from '../lib/fps-passthrough';
 import { readHomeGpuOcrConfig } from '../lib/home-gpu-ocr';
-import { learnOcrRuleFromUserCorrection } from '../lib/ocr-template-learning';
+import {
+  getOcrRoutingMode,
+  learnOcrRuleFromUserCorrection,
+  OCR_ROUTING_SCHEMES,
+  setOcrRoutingMode,
+  type OcrRoutingMode,
+} from '../lib/ocr-template-learning';
 import { suggestFromMerchantHistory } from '../lib/merchant-history-suggest';
 import {
   BYOK_PROVIDER_PRESETS,
@@ -207,6 +213,9 @@ export function QuickEntryModal({
   const [parsingOcr, setParsingOcr] = useState(false);
   const [ocrProgressText, setOcrProgressText] = useState<string | null>(null);
   const [ocrDraft, setOcrDraft] = useState<ReceiptOcrDraftDto | null>(null);
+  const [ocrRoutingMode, setOcrRoutingModeState] = useState<OcrRoutingMode>(() =>
+    getOcrRoutingMode(),
+  );
   const appliedOcrDraftRef = useRef<ReceiptOcrDraftDto | null>(null);
   const appliedOcrBaselineRef = useRef<{
     rawMerchantName: string;
@@ -908,12 +917,14 @@ export function QuickEntryModal({
     await processSelectedReceiptFile(file);
   }
 
-  async function runOcrForReceiptKey(targetKey: string) {
+  async function runOcrForReceiptKey(targetKey: string, overrideMode?: OcrRoutingMode) {
     setError(null);
     setParsingOcr(true);
     setOcrProgressText('正在準備讀單...');
     try {
+      const activeMode = overrideMode ?? ocrRoutingMode;
       const draft = await api.parseReceiptOcr(targetKey, {
+        routingMode: activeMode,
         onProgress: (msg) => setOcrProgressText(msg),
       });
       setOcrDraft(draft);
@@ -2807,6 +2818,26 @@ export function QuickEntryModal({
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
+                <select
+                  aria-label="讀單分流方案"
+                  value={ocrRoutingMode}
+                  disabled={parsingOcr || uploadingReceipt}
+                  onChange={(e) => {
+                    const next = e.target.value as OcrRoutingMode;
+                    setOcrRoutingMode(next);
+                    setOcrRoutingModeState(next);
+                    if (receiptKey && ocrDraft) {
+                      void runOcrForReceiptKey(receiptKey, next);
+                    }
+                  }}
+                  className="max-w-[92px] rounded-full bg-[#F2F2F7] px-2 py-1 text-[10.5px] font-semibold text-[#1D1D1F] outline-none disabled:opacity-50 dark:bg-[#1C1C1E] dark:text-white"
+                >
+                  {OCR_ROUTING_SCHEMES.map((s) => (
+                    <option key={s.value} value={s.value}>
+                      {s.shortLabel}
+                    </option>
+                  ))}
+                </select>
                 <button
                   type="button"
                   disabled={parsingOcr || uploadingReceipt}
@@ -2861,6 +2892,37 @@ export function QuickEntryModal({
               onOpenAiKeySetup={() => setShowInlineByokSetup(true)}
               hasByokKey={Boolean(readByokAiSettingsSync()?.apiKey)}
               hasHomeGpu={Boolean(readHomeGpuOcrConfig()?.enabled && readHomeGpuOcrConfig()?.baseUrl)}
+              activeRoutingMode={ocrRoutingMode}
+              onChangeRoutingMode={(next) => {
+                setOcrRoutingMode(next);
+                setOcrRoutingModeState(next);
+                if (ocrDraft?.receiptKey && !parsingOcr) {
+                  void runOcrForReceiptKey(ocrDraft.receiptKey, next);
+                }
+              }}
+              onRetryLocal={() => {
+                if (!ocrDraft?.receiptKey || parsingOcr) return;
+                const targetKey = ocrDraft.receiptKey;
+                setError(null);
+                setParsingOcr(true);
+                setOcrProgressText('正在純本機離線重讀...');
+                void api
+                  .parseReceiptOcr(targetKey, {
+                    preferLocal: true,
+                    onProgress: (msg) => setOcrProgressText(msg),
+                  })
+                  .then((nextDraft) => {
+                    setOcrDraft(nextDraft);
+                    showBriefToast('已完成本機離線重讀');
+                  })
+                  .catch((err) => {
+                    setError(err instanceof Error ? err.message : '本機離線重讀失敗');
+                  })
+                  .finally(() => {
+                    setParsingOcr(false);
+                    setOcrProgressText(null);
+                  });
+              }}
               onRetryWithHomeGpu={() => {
                 if (!ocrDraft?.receiptKey || parsingOcr) return;
                 const targetKey = ocrDraft.receiptKey;
@@ -2901,6 +2963,29 @@ export function QuickEntryModal({
                   })
                   .catch((err) => {
                     setError(err instanceof Error ? err.message : 'AI 去敏文字重讀失敗');
+                  })
+                  .finally(() => {
+                    setParsingOcr(false);
+                    setOcrProgressText(null);
+                  });
+              }}
+              onRetryWithCloudVision={() => {
+                if (!ocrDraft?.receiptKey || parsingOcr) return;
+                const targetKey = ocrDraft.receiptKey;
+                setError(null);
+                setParsingOcr(true);
+                setOcrProgressText('正在以個人 AI 視覺重讀收據圖片...');
+                void api
+                  .parseReceiptOcr(targetKey, {
+                    forceCloudVision: true,
+                    onProgress: (msg) => setOcrProgressText(msg),
+                  })
+                  .then((nextDraft) => {
+                    setOcrDraft(nextDraft);
+                    showBriefToast('已完成 AI 視覺重讀');
+                  })
+                  .catch((err) => {
+                    setError(err instanceof Error ? err.message : 'AI 視覺重讀失敗');
                   })
                   .finally(() => {
                     setParsingOcr(false);

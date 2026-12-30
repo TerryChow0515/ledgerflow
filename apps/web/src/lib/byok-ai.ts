@@ -1602,10 +1602,7 @@ export async function parseReceiptWithByokAi(
         model: homeGpuCfg.model || 'qwen2.5vl:7b',
         baseUrl: `${homeGpuCfg.baseUrl}/v1/chat/completions`,
       };
-      const useVisionOnGpu =
-        !isSensitive &&
-        homeGpuCfg.allowVisionForNonSensitive &&
-        (redactedText.trim().length < 24 || Boolean(options?.forceHomeGpu));
+      const useVisionOnGpu = !isSensitive && homeGpuCfg.allowVisionForNonSensitive;
 
       try {
         let gpuRaw: Record<string, unknown>;

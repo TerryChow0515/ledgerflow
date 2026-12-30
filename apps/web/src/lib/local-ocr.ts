@@ -55,6 +55,9 @@ const RECEIPT_NOISE_HEADER_RE =
 const TOTAL_KEYWORD_RE =
   /(?:實付|實際支付|應付金額|應付|總計|合計|總額|結帳金額|付款金額|消費金額|total\s*amount|grand\s*total|amount\s*paid|net\s*total|\btotal\b|\bpaid\b)/i;
 
+const PAYMENT_TENDER_LINE_RE =
+  /^(?:master(?:card)?|visa|unionpay|amex|eps|octopus|alipayhk|payme|wechat\s*pay|apple\s*pay|google\s*pay)\b/i;
+
 const IGNORE_AMOUNT_LINE_RE =
   /(?:找贖|找零|change|現金\s*cash|tendered|可用餘額|帳戶餘額|錢包餘額|available\s*balance|\bbalance\s*[:：]|credit\s*limit|信用額度|最低還款|minimum\s*payment|優惠券?|折扣券?|禮券|現金券|消費券|穩定幣券?|消費賺回贈|至抵優惠|即慳|兼賺|\brchkd\b|策劃人生|wep?points|內地團購外賣|拼多多|限時推廣|優惠專區|搭車碼|滴滴出行|立減金|可領取補貼|領取補貼|尚未領取|未領取補貼|補貼金額|好賞嘟積分|獎賞錢|reward\s*cash|\+fun\s*dollars?|fun\s*dollars?|萬應錢|分期萬應錢|易達錢|中銀分期易|卡數一筆清|za\s*coin|百萬勁抽|加息券|推薦獎賞|開戶獎賞|現金套現|可借高達|coupon|voucher|用戶專屬|立即領取|倍分|返現|立減|狂歡減|推廣|獎賞|中移動|昨日收益|今日收益|累計收益|a\.?\s*point|a\+\s*rewards|信用卡還款|繳費服務|北上消費|為你推薦|交通|折扣|discount|積分|points|單號|order\s*no|invoice\s*no|tel\b|電話)/i;
 
@@ -715,7 +718,13 @@ export function parseHkReceiptOrScreenshotOcrText(
       !/\d/.test(prevLine) &&
       (TOTAL_KEYWORD_RE.test(prevLine) || prevIsRuleTotalLabel);
     const ruleHasTotalKw = ruleHitTotalSelf || prevIsRuleTotalLabel;
-    const hasTotalKw = TOTAL_KEYWORD_RE.test(line) || prevIsStandaloneTotalLabel || ruleHasTotalKw;
+    const isPaymentTenderTotal =
+      looksLikePaperReceipt &&
+      PAYMENT_TENDER_LINE_RE.test(line) &&
+      !/(?:card\s*no|xxxx|\*{4})/i.test(line);
+    const hasExplicitTotalKw =
+      TOTAL_KEYWORD_RE.test(line) || prevIsStandaloneTotalLabel || ruleHasTotalKw;
+    const hasTotalKw = hasExplicitTotalKw || isPaymentTenderTotal;
     const templateBonus = ruleHasTotalKw ? 40 : 0;
     const bottomBonus = idx >= Math.floor(lines.length * 0.5) ? 12 : 0;
 
@@ -729,7 +738,8 @@ export function parseHkReceiptOrScreenshotOcrText(
       try {
         const cents = parseHkdStringToCents(rawTok.replace(/,/g, ''));
         let score = 10 + bottomBonus + templateBonus;
-        if (hasTotalKw) score += 120;
+        if (hasExplicitTotalKw) score += 120;
+        else if (isPaymentTenderTotal) score += 110;
         if (isUnitPrice) score -= 60;
         if (isRightAfterBalanceHeader && cents > 0) score += 140;
         if (isBalanceScreen && WALLET_BALANCE_SCREEN_RE.test(line) && cents > 0) score += 140;
@@ -752,7 +762,8 @@ export function parseHkReceiptOrScreenshotOcrText(
       try {
         const cents = parseHkdStringToCents(rawTok.replace(/,/g, ''));
         let score = 15 + 35 + bottomBonus + templateBonus;
-        if (hasTotalKw) score += 120;
+        if (hasExplicitTotalKw) score += 120;
+        else if (isPaymentTenderTotal) score += 110;
         if (isUnitPrice) score -= 60;
         if (isBalanceScreen && PROMO_BANNER_NEAR_RE.test(line)) continue;
         if (lineItemCount >= 2 && lineItemSumCents > 0) {
@@ -887,6 +898,20 @@ export function parseHkReceiptOrScreenshotOcrText(
     if (alnumCjk < 2) return false;
     const noiseChars = (trimmed.match(/[^A-Za-z0-9\u4e00-\u9fff\s&'.()\-/]/g) ?? []).length;
     if (noiseChars / trimmed.length > 0.35) return false;
+    if (/^[=~^|_<>\\/+*•·`]/.test(trimmed)) return false;
+    if (!/[\u4e00-\u9fff]/.test(trimmed)) {
+      const tokens = trimmed.split(/\s+/).filter(Boolean);
+      const hasRealWord = /[A-Za-z]{3,}/.test(trimmed);
+      if (!hasRealWord && tokens.length >= 3) return false;
+      const shortNoiseTokens = tokens.filter((t) => t.length <= 2).length;
+      if (
+        tokens.length >= 4 &&
+        shortNoiseTokens / tokens.length >= 0.7 &&
+        !/[A-Za-z]{4,}/.test(trimmed)
+      ) {
+        return false;
+      }
+    }
     return true;
   };
 
@@ -913,6 +938,7 @@ export function parseHkReceiptOrScreenshotOcrText(
   }
 
   if (!extractedMerchant) {
+    const candidatesTop: string[] = [];
     for (const line of lines.slice(0, 12)) {
       if (!isPlausibleMerchantLine(line)) continue;
       if (accountHint && line.toLowerCase() === accountHint.toLowerCase()) continue;
@@ -920,10 +946,17 @@ export function parseHkReceiptOrScreenshotOcrText(
         .replace(/\s*(?:港元|HKD|HK\$|\$)\s*\d[\d,.]*.*$/i, '')
         .trim();
       if (isPlausibleMerchantLine(cleanedName)) {
-        extractedMerchant = cleanedName;
-        break;
+        candidatesTop.push(cleanedName);
       }
     }
+    const activeRules = merchantRules.filter((r) => r.isActive);
+    const knownMatch = candidatesTop.find((cand) => {
+      if (matchedRule && matchesAnyLabel(cand, matchedRule.brandKeywords)) return true;
+      const normCand = normalizeMerchantName(cand);
+      if (activeRules.some((r) => normCand.includes(normalizeMerchantName(r.keyword)))) return true;
+      return LOCAL_HK_CATEGORY_HINTS.some((h) => h.re.test(cand));
+    });
+    extractedMerchant = knownMatch ?? candidatesTop[0] ?? '';
   }
 
   const merchantLowConfidence = !extractedMerchant && !matchedRule?.canonicalMerchant;

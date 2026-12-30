@@ -168,6 +168,11 @@ export function redactPiiText(input: string): { text: string; redactions: number
   );
 
   // 5. 完整與部分遮罩信用卡號碼（13–19 位、**** **** **** 1234、4123-45**-****-2345、尾號 1234）
+  replaceCount(
+    /((?:card\s*(?:no\.?|number)|卡號)\s*[:：]?\s*)(?:[*Xx\s-]{3,}[\d*Xx\s-]*\d{4}|\d{4}[*Xx\s-]{3,}\d{4})/gi,
+    (_m, prefix) => `${prefix}[CARD]`,
+    '[CARD]',
+  );
   replaceCount(/(?<!\d)(?:\d{4}[\s-]){3}\d{1,7}(?!\d)/g, '[CARD]', '[CARD]');
   replaceCount(
     /(?<![\d*X])(?=[*\dX\s-]*[*X])(?=[*\dX\s-]*\d{2,})(?:[\d*Xx]{4}[\s-]?){3}[\d*Xx]{4}(?![\d*X])/g,
@@ -322,21 +327,34 @@ const UNMASKED_FULL_CARD_RE = /(?<!\d)(?:\d{4}[\s-]){3}\d{4}(?!\d)|(?<!\d)\d{13,
 const BANK_OVERVIEW_RE =
   /(?:總結餘|總餘額|可用餘額|戶口結餘|帳戶結餘|賬戶結餘|我的餘額|綜合理財總值|存款結餘|可用信用額|總信用額|信用限額|八達通(?:卡)?號碼|儲蓄戶口|往來戶口|total\s+balance|available\s+balance|available\s+credit|credit\s+limit)/i;
 
+const LABELED_MASKED_CARD_RE =
+  /((?:card\s*(?:no\.?|number)|卡號)\s*[:：]?\s*)(?:[*Xx\s-]{3,}[\d*Xx\s-]*\d{4}|\d{4}[*Xx\s-]{3,}\d{4})/gi;
+
+const FORMATTED_HK_BANK_ACCOUNT_RE =
+  /(?<!\d)\d{3}[\s-]\d{3}[\s-]\d[\s-]\d{6}[\s-]\d(?!\d)|(?<!\d)\d{3}[\s-]\d{3}[\s-]\d{7,9}(?!\d)|(?<!\d)\d{3}-\d{6,9}-\d{2,3}(?!\d)|(?<!\d)\d{3}-\d{2,4}-\d{5,8}(?!\d)|(?<![\d*Xx])(?=[0-9*Xx\s-]*[*Xx])(?=[0-9*Xx\s-]*\d{2,})(?:\d{3}|[*Xx]{3})[\s-](?:\d{3}|[*Xx]{2,4})[\s-](?:[\d*Xx][\s-])?[\d*Xx]{5,9}(?:[\s-][\d*Xx]{1,3})?(?![\d*Xx])|(?:戶口號碼|銀行帳號|帳號|帳戶號碼|賬戶號碼|account\s*(?:no\.?|number))\s*[:：]?\s*[\d*Xx\s-]{8,20}/i;
+
 const POS_RECEIPT_RE =
-  /(?:找續|實收|小計|subtotal|change\s+due|tax\s+invoice|單號|發票編號|收銀|cashier)/i;
+  /(?:找續|找贖|實收|小計|合計|服務費|桌號|機號|總人數|購買件數|subtotal|change\s+due|tax\s+invoice|單號|發票編號|收銀|cashier|tid\s*[:：]|batch\s*code|trace\s*code|approval\s*code|device\s*no)/i;
 
 /**
  * 在任何圖片傳送至雲端 BYOK AI 前，先於本機文字層自動判斷是否為含敏感資料之銀行／電子錢包截圖。
- * 普通零售收據（例如含商戶電話、信用卡遮罩尾號 **** 1234 與小計／找續）不會觸發誤報攔截。
+ * 普通零售收據（例如含商戶電話、信用卡遮罩尾號 **** 1234 與小計／找續／POS 追蹤碼）不會觸發誤報攔截。
  */
 export function inspectTextForSensitiveBankScreenshot(
   rawText: string,
 ): SensitiveScreenshotInspection {
   const redacted = redactPiiText(rawText);
   const reasons: string[] = [];
+  const textWithoutMaskedCards = rawText.replace(LABELED_MASKED_CARD_RE, '$1[CARD]');
+  const hasExplicitBankAccount = FORMATTED_HK_BANK_ACCOUNT_RE.test(textWithoutMaskedCards);
+  const isLikelyPosReceiptWithoutBankOverview =
+    POS_RECEIPT_RE.test(rawText) && !BANK_OVERVIEW_RE.test(rawText);
 
   for (const tag of HIGH_RISK_CLOUD_BLOCK_TAGS) {
     if (redacted.tags.includes(tag)) {
+      if (tag === '[ACCT]' && isLikelyPosReceiptWithoutBankOverview && !hasExplicitBankAccount) {
+        continue;
+      }
       reasons.push(`含${formatPiiTagLabel(tag)}`);
     }
   }

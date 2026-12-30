@@ -26,6 +26,7 @@ services:
       - OCR_API_TOKEN=${OCR_API_TOKEN}
       - OCR_MODEL=${OCR_MODEL:-qwen2.5vl:7b}
       - OLLAMA_BASE_URL=http://ollama:11434
+      - RELAY_WS_URL=${RELAY_WS_URL:-}
       - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-https://terrychow0515.github.io,http://localhost:5173,http://127.0.0.1:5173}
     ports:
       - "127.0.0.1:8787:8080"

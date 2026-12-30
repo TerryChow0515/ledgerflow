@@ -1,0 +1,29 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ledgerflow-ocr-relay",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-30",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "OCR_RELAY",
+        "class_name": "OcrRelayDO"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["OcrRelayDO"]
+    }
+  ],
+  "vars": {
+    "ALLOWED_ORIGINS": "https://terrychow0515.github.io,http://localhost:5173,http://127.0.0.1:5173"
+  }
+}

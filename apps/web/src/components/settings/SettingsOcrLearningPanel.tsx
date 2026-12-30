@@ -25,6 +25,7 @@ import {
   deleteOcrTemplateRule,
   exportOcrRulePackJson,
   fetchAndMergeCommunityOcrRules,
+  getGlobalOcrHints,
   getOcrLearningStats,
   getOcrRoutingMode,
   importOcrRulePackJson,
@@ -62,6 +63,7 @@ const SOURCE_BADGE: Record<OcrTemplateRuleSource, { label: string; cls: string }
 export function SettingsOcrLearningPanel() {
   const [routingMode, setRoutingModeState] = useState<OcrRoutingMode>(() => getOcrRoutingMode());
   const [stats, setStats] = useState(() => getOcrLearningStats());
+  const [globalHints, setGlobalHints] = useState(() => getGlobalOcrHints());
   const [rules, setRules] = useState<OcrTemplateRuleDto[]>(() => listOcrTemplateRules());
   const [expandedRules, setExpandedRules] = useState(false);
   const [showSharePreview, setShowSharePreview] = useState(false);
@@ -75,6 +77,12 @@ export function SettingsOcrLearningPanel() {
   const [gpuModel, setGpuModel] = useState(() => savedGpu?.model ?? 'qwen2.5vl:7b');
   const [gpuAllowVision, setGpuAllowVision] = useState(
     () => savedGpu?.allowVisionForNonSensitive ?? true,
+  );
+  const [gpuPreferFirst, setGpuPreferFirst] = useState(
+    () => savedGpu?.preferHomeGpuFirst ?? true,
+  );
+  const [gpuTrustSensitive, setGpuTrustSensitive] = useState(
+    () => savedGpu?.trustHomeGpuForSensitive ?? true,
   );
   const [gpuTesting, setGpuTesting] = useState(false);
   const [gpuStatus, setGpuStatus] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -97,6 +105,8 @@ export function SettingsOcrLearningPanel() {
         model: gpuModel,
         healthTimeoutMs: 2500,
         allowVisionForNonSensitive: gpuAllowVision,
+        preferHomeGpuFirst: gpuPreferFirst,
+        trustHomeGpuForSensitive: gpuTrustSensitive,
       });
       setGpuStatus({
         kind: 'ok',
@@ -122,6 +132,8 @@ export function SettingsOcrLearningPanel() {
       model: gpuModel.trim() || 'qwen2.5vl:7b',
       healthTimeoutMs: 2500,
       allowVisionForNonSensitive: gpuAllowVision,
+      preferHomeGpuFirst: gpuPreferFirst,
+      trustHomeGpuForSensitive: gpuTrustSensitive,
     };
     try {
       const res = await probeHomeGpuHealth(candidateConfig);
@@ -151,6 +163,7 @@ export function SettingsOcrLearningPanel() {
 
   function refreshState() {
     setStats(getOcrLearningStats());
+    setGlobalHints(getGlobalOcrHints());
     setRules(listOcrTemplateRules());
   }
 
@@ -245,7 +258,7 @@ export function SettingsOcrLearningPanel() {
               OCR 智慧分級與社群規則學習中心
             </h3>
             <p className="text-[11px] text-[#8E8E93]">
-              本機去敏規則庫 · 零伺服器升級與分享{stats.communityPackVersion ? ` · ${stats.communityPackVersion}` : ''}
+              本機去敏規則庫 · 零伺服器升級與分享{stats.communityPackVersion ? ` · ${stats.communityPackVersion}` : ''}{Object.keys(globalHints).length > 0 ? ' · 已同步熱更新通用規則' : ''}
             </p>
           </div>
         </div>
@@ -466,6 +479,24 @@ export function SettingsOcrLearningPanel() {
               type="checkbox"
               checked={gpuAllowVision}
               onChange={(e) => setGpuAllowVision(e.target.checked)}
+              className="h-3.5 w-3.5 shrink-0 accent-[#007AFF]"
+            />
+          </label>
+          <label className="flex items-center justify-between gap-2 text-[10.5px] text-[#6E6E73] dark:text-[#AEAEB2]">
+            <span>屋企 GPU 視覺優先（電腦開住直接讀圖，免跑手機舊版識字）</span>
+            <input
+              type="checkbox"
+              checked={gpuPreferFirst}
+              onChange={(e) => setGpuPreferFirst(e.target.checked)}
+              className="h-3.5 w-3.5 shrink-0 accent-[#007AFF]"
+            />
+          </label>
+          <label className="flex items-center justify-between gap-2 text-[10.5px] text-[#6E6E73] dark:text-[#AEAEB2]">
+            <span>信任自己屋企電腦處理含八達通／帳號收據（第三方雲端仍 100% 封鎖）</span>
+            <input
+              type="checkbox"
+              checked={gpuTrustSensitive}
+              onChange={(e) => setGpuTrustSensitive(e.target.checked)}
               className="h-3.5 w-3.5 shrink-0 accent-[#007AFF]"
             />
           </label>

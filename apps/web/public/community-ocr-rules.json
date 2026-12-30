@@ -1,8 +1,20 @@
 {
   "schemaVersion": 1,
-  "packVersion": "2026.12.30-v1",
-  "updatedAt": "2026-12-30T00:00:00.000Z",
+  "packVersion": "2026.12.31-v1",
+  "updatedAt": "2026-12-31T00:00:00.000Z",
   "maintainer": "TerryChow0515/ledgerflow",
+  "globalHints": {
+    "extraTotalLabels": ["折實總額", "應繳總額", "實付金額", "淨額", "Total Due", "Amount Due", "Grand Total"],
+    "extraIgnoreLabels": ["餘額", "儲值餘額", "積分餘額", "印花", "找零", "找贖", "優惠折扣", "折扣總額", "Member Points", "Balance"],
+    "extraHeadcountKeywords": ["大人", "小孩", "兒童", "人數", "位數", "客數", "購買件數", "總件數", "件數", "人數合計", "Guests", "Pax"],
+    "extraPaymentTenders": ["Master", "Mastercard", "Visa", "UnionPay", "Amex", "EPS", "Octopus", "八達通", "AlipayHK", "PayMe", "WeChat Pay", "Apple Pay", "Google Pay"],
+    "extraCategoryHints": [
+      { "categoryToken": "餐飲", "keywords": ["茶餐廳", "冰室", "壽司郎", "スシロー", "薩莉亞", "譚仔", "大家樂", "大快活", "美心", "元氣", "爭鮮", "喜茶", "瑞幸", "星巴克", "Bakehouse", "Keeta", "foodpanda", "Deliveroo"], "receiptType": "restaurant" },
+      { "categoryToken": "日常", "keywords": ["百佳", "惠康", "PARKnSHOP", "Wellcome", "DONKI", "驚安", "AEON", "一田", "HKTVmall", "7-Eleven", "Circle K", "無印良品", "MUJI", "IKEA", "宜家"], "receiptType": "supermarket" },
+      { "categoryToken": "醫療", "keywords": ["萬寧", "Mannings", "屈臣氏", "Watsons", "診所", "藥房", "牙醫", "獸醫"] },
+      { "categoryToken": "交通", "keywords": ["港鐵", "MTR", "九巴", "城巴", "的士", "Uber", "易通行", "快易通", "停車場"] }
+    ]
+  },
   "rules": [
     {
       "id": "comm-sushiro-hk",

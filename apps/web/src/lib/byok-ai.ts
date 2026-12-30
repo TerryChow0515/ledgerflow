@@ -1505,6 +1505,127 @@ export async function parseReceiptWithByokAi(
     .filter((a) => a.kind === 'expense' && a.isActive)
     .map((a) => ({ id: a.id, name: a.name }));
 
+  const mode = options?.routingMode ?? getOcrRoutingMode();
+  const preferHomeGpuVisionFirst =
+    hasHomeGpu &&
+    Boolean(homeGpuCfg?.preferHomeGpuFirst) &&
+    Boolean(homeGpuCfg?.allowVisionForNonSensitive) &&
+    !options?.preferLocal &&
+    !options?.forceAiRedactedText &&
+    mode !== 'local_only';
+
+  const invokeHomeGpuOcr = async (
+    useVision: boolean,
+    redactedForNote: string,
+    customNotePrefix?: string,
+  ): Promise<ReceiptOcrDraftDto> => {
+    const gpuSettings: ByokAiSettings = {
+      provider: 'custom',
+      apiKey: homeGpuCfg!.apiToken || 'home-gpu-local',
+      model: homeGpuCfg!.model || 'qwen2.5vl:7b',
+      baseUrl: `${homeGpuCfg!.baseUrl}/v1/chat/completions`,
+    };
+    let gpuRaw: Record<string, unknown>;
+    if (useVision) {
+      options?.onProgress?.('屋企 GPU 在線，正在高速視覺解析收據...');
+      const compressed = await compressImageBlobForAi(record.blob);
+      const base64 = await blobToBase64(compressed.blob);
+      const { systemPrompt, userPrompt } = buildReceiptOcrPrompt(
+        categories,
+        hk,
+        vault.learningMemory,
+      );
+      gpuRaw = await callByokJson<Record<string, unknown>>(
+        gpuSettings,
+        systemPrompt,
+        userPrompt,
+        { mimeType: compressed.mimeType, base64 },
+        { timeoutMs: 60_000, signal: options?.signal },
+      );
+    } else {
+      const safeTextForGpu = redactedForNote.trim();
+      if (!safeTextForGpu) {
+        throw new Error('本機未能抽出可供屋企 GPU 解析的去敏文字');
+      }
+      options?.onProgress?.('屋企 GPU 在線，正在解析去敏文字（不傳原圖）...');
+      const { systemPrompt, userPrompt } = buildRedactedTextReceiptPrompt(
+        safeTextForGpu,
+        categories,
+        hk,
+        vault.learningMemory,
+      );
+      gpuRaw = await callByokJson<Record<string, unknown>>(
+        gpuSettings,
+        systemPrompt,
+        userPrompt,
+        undefined,
+        { timeoutMs: 60_000, signal: options?.signal },
+      );
+    }
+
+    const parsedGpu = parseReceiptOcrResponsePayload(
+      gpuRaw,
+      receiptKey,
+      categories,
+      new Date().toISOString(),
+      vault.learningMemory,
+    );
+    let learnedRule = null;
+    if (parsedGpu.suggestedTemplateRule) {
+      learnedRule = saveOcrTemplateRule(parsedGpu.suggestedTemplateRule, 'ai_distilled');
+    }
+    recordOcrTelemetry(useVision ? 'ai_vision_hit' : 'ai_text_hit');
+    const baseNote =
+      customNotePrefix ??
+      (useVision ? '屋企 GPU 視覺解析（$0）' : '屋企 GPU 去敏解析（$0 · 不傳原圖）');
+    return {
+      ...parsedGpu,
+      ocrEngine: 'byok_ai',
+      ocrTier: useVision ? 'home_gpu_vision' : 'home_gpu_text',
+      ocrScore: 96,
+      matchedTemplateRuleId: learnedRule?.id ?? null,
+      matchedTemplateRuleName: learnedRule?.name ?? null,
+      redactedOcrText: redactedForNote.slice(0, 3000) || null,
+      note: [
+        baseNote,
+        learnedRule ? `已自動學習「${learnedRule.name}」本機版式規則` : null,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    };
+  };
+
+  let homeGpuOfflineNote: string | null = null;
+  let homeGpuAlreadyTried = false;
+
+  // 快速通道：屋企 GPU 視覺優先 ＋ 信任自家電腦（電腦開住完全跳過舊版 Tesseract，0 Token 直讀任何新版式收據）
+  if (preferHomeGpuVisionFirst && Boolean(homeGpuCfg?.trustHomeGpuForSensitive) && homeGpuCfg) {
+    homeGpuAlreadyTried = true;
+    options?.onProgress?.('正在連接屋企電腦 GPU 伺服器（視覺優先）...');
+    const fastHealth = await probeHomeGpuHealth(homeGpuCfg);
+    if (fastHealth.online) {
+      try {
+        return await invokeHomeGpuOcr(
+          true,
+          '',
+          '屋企 GPU 視覺優先解析（$0 · 直連自家電腦）',
+        );
+      } catch (gpuErr) {
+        if (options?.signal?.aborted) {
+          throw new Error('已取消 GPU 辨識');
+        }
+        if (options?.forceHomeGpu) {
+          throw gpuErr instanceof Error ? gpuErr : new Error('屋企 GPU 伺服器推論失敗');
+        }
+        homeGpuOfflineNote = '屋企 GPU 推論逾時或失敗，已自動切換本機離線備援。';
+      }
+    } else if (options?.forceHomeGpu) {
+      throw new Error('屋企電腦 GPU 伺服器目前離線（請確認電腦已開機及 Docker 運行中）');
+    } else {
+      homeGpuOfflineNote = '屋企電腦目前離線，已自動切換本機離線辨識。';
+    }
+  }
+
   // Tier 0：先於本機抽字＋自動去敏掃描（帳號／八達通號／完整卡號／銀行總覽）
   const shouldAutoPreScan =
     Boolean(options?.preScanTextExtractor) ||
@@ -1535,8 +1656,39 @@ export async function parseReceiptWithByokAi(
     }
   }
 
-  // 自動私隱防護盾：敏感銀行／八達通／卡號截圖預設零呼叫 fetch，全程本機離線辨識
+  // 自動私隱防護盾：敏感銀行／八達通／卡號截圖絕不傳送至第三方雲端 AI；
+  // 僅當用戶明確開啟「信任自己屋企電腦」且自家 GPU 尚未嘗試時，才允許交由自家 PC 處理
   if (isSensitive && !options?.forceAiRedactedText && !options?.forceHomeGpu) {
+    if (
+      hasHomeGpu &&
+      homeGpuCfg &&
+      Boolean(homeGpuCfg.trustHomeGpuForSensitive) &&
+      !homeGpuAlreadyTried &&
+      mode !== 'local_only'
+    ) {
+      homeGpuAlreadyTried = true;
+      options?.onProgress?.('偵測到敏感號碼，正在探測自家屋企 GPU 處理...');
+      const trustedHealth = await probeHomeGpuHealth(homeGpuCfg);
+      if (trustedHealth.online) {
+        try {
+          return await invokeHomeGpuOcr(
+            Boolean(homeGpuCfg.allowVisionForNonSensitive),
+            redactedText || preScannedText,
+            homeGpuCfg.allowVisionForNonSensitive
+              ? '屋企 GPU 視覺解析（自家電腦 · 未傳第三方雲端）'
+              : '屋企 GPU 去敏解析（自家電腦 · 不傳原圖）',
+          );
+        } catch (gpuErr) {
+          if (options?.signal?.aborted) {
+            throw new Error('已取消 GPU 辨識');
+          }
+          homeGpuOfflineNote = '屋企 GPU 推論失敗，已改用 100% 本機離線辨識。';
+        }
+      } else {
+        homeGpuOfflineNote = '屋企電腦目前離線，敏感收據已於本機離線辨識（未傳第三方雲端）。';
+      }
+    }
+
     const localDraft = parseHkReceiptOrScreenshotOcrText(redactedText || preScannedText, {
       receiptKey,
       categories,
@@ -1551,6 +1703,7 @@ export async function parseReceiptWithByokAi(
       redactedOcrText: localDraft.redactedOcrText ?? redactedText,
       note: '自動私隱防護：已攔截敏感截圖傳送至雲端 AI，全程純本機離線辨識（可手動按「用 AI 去敏文字重讀」不傳原圖）',
       warnings: [
+        ...(homeGpuOfflineNote ? [homeGpuOfflineNote] : []),
         `自動私隱防護已攔截雲端傳圖（${sensitiveReasons.join('、')}）：已自動改用 100% 本機離線辨識，圖片未有傳送至雲端 AI。`,
         ...localDraft.warnings,
       ],
@@ -1568,7 +1721,6 @@ export async function parseReceiptWithByokAi(
       })
     : null;
 
-  const mode = options?.routingMode ?? getOcrRoutingMode();
   if (!options?.forceAiRedactedText && !options?.forceHomeGpu && localDraft) {
     if (mode === 'local_only') {
       recordOcrTelemetry('local_hit');
@@ -1576,6 +1728,7 @@ export async function parseReceiptWithByokAi(
     }
     if (
       mode === 'smart_cascade' &&
+      !(preferHomeGpuVisionFirst && !homeGpuAlreadyTried) &&
       (localDraft.ocrScore ?? 0) >= 85 &&
       localDraft.amountCents > 0 &&
       localDraft.warnings.length === 0
@@ -1591,85 +1744,16 @@ export async function parseReceiptWithByokAi(
   }
 
   // Tier 1.5：屋企電腦 GPU OCR 伺服器（C3 · 2.5 秒極速探測，關機即無縫降級不卡機）
-  let homeGpuOfflineNote: string | null = null;
-  if (hasHomeGpu && homeGpuCfg && !options?.forceAiRedactedText) {
+  if (hasHomeGpu && homeGpuCfg && !homeGpuAlreadyTried && !options?.forceAiRedactedText) {
+    homeGpuAlreadyTried = true;
     options?.onProgress?.('正在探測屋企電腦 GPU 伺服器...');
     const health = await probeHomeGpuHealth(homeGpuCfg);
     if (health.online) {
-      const gpuSettings: ByokAiSettings = {
-        provider: 'custom',
-        apiKey: homeGpuCfg.apiToken || 'home-gpu-local',
-        model: homeGpuCfg.model || 'qwen2.5vl:7b',
-        baseUrl: `${homeGpuCfg.baseUrl}/v1/chat/completions`,
-      };
-      const useVisionOnGpu = !isSensitive && homeGpuCfg.allowVisionForNonSensitive;
-
+      const useVisionOnGpu =
+        (!isSensitive || Boolean(homeGpuCfg.trustHomeGpuForSensitive)) &&
+        homeGpuCfg.allowVisionForNonSensitive;
       try {
-        let gpuRaw: Record<string, unknown>;
-        if (useVisionOnGpu) {
-          options?.onProgress?.('屋企 GPU 在線，正在高速視覺解析收據...');
-          const compressed = await compressImageBlobForAi(record.blob);
-          const base64 = await blobToBase64(compressed.blob);
-          const { systemPrompt, userPrompt } = buildReceiptOcrPrompt(
-            categories,
-            hk,
-            vault.learningMemory,
-          );
-          gpuRaw = await callByokJson<Record<string, unknown>>(
-            gpuSettings,
-            systemPrompt,
-            userPrompt,
-            { mimeType: compressed.mimeType, base64 },
-            { timeoutMs: 60_000, signal: options?.signal },
-          );
-        } else {
-          const safeTextForGpu = (redactedText || preScannedText).trim();
-          if (!safeTextForGpu) {
-            throw new Error('本機未能抽出可供屋企 GPU 解析的去敏文字');
-          }
-          options?.onProgress?.('屋企 GPU 在線，正在解析去敏文字（不傳原圖）...');
-          const { systemPrompt, userPrompt } = buildRedactedTextReceiptPrompt(
-            safeTextForGpu,
-            categories,
-            hk,
-            vault.learningMemory,
-          );
-          gpuRaw = await callByokJson<Record<string, unknown>>(
-            gpuSettings,
-            systemPrompt,
-            userPrompt,
-            undefined,
-            { timeoutMs: 60_000, signal: options?.signal },
-          );
-        }
-
-        const parsedGpu = parseReceiptOcrResponsePayload(
-          gpuRaw,
-          receiptKey,
-          categories,
-          new Date().toISOString(),
-          vault.learningMemory,
-        );
-        let learnedRule = null;
-        if (parsedGpu.suggestedTemplateRule) {
-          learnedRule = saveOcrTemplateRule(parsedGpu.suggestedTemplateRule, 'ai_distilled');
-        }
-        recordOcrTelemetry(useVisionOnGpu ? 'ai_vision_hit' : 'ai_text_hit');
-        return {
-          ...parsedGpu,
-          ocrEngine: 'byok_ai',
-          ocrTier: useVisionOnGpu ? 'home_gpu_vision' : 'home_gpu_text',
-          ocrScore: 96,
-          matchedTemplateRuleId: learnedRule?.id ?? null,
-          matchedTemplateRuleName: learnedRule?.name ?? null,
-          redactedOcrText: redactedText.slice(0, 3000) || null,
-          note: [
-            useVisionOnGpu ? '屋企 GPU 視覺解析（$0）' : '屋企 GPU 去敏解析（$0 · 不傳原圖）',
-            learnedRule ? `已自動學習「${learnedRule.name}」本機版式規則` : null,
-          ]
-            .filter(Boolean)
-            .join(' · '),
-        };
+        return await invokeHomeGpuOcr(useVisionOnGpu, redactedText || preScannedText);
       } catch (gpuErr) {
         if (options?.signal?.aborted) {
           throw new Error('已取消 GPU 辨識');

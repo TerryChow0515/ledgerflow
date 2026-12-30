@@ -7,6 +7,7 @@ import {
   normalizeMerchantName,
   parseHkdStringToCents,
   type AccountDto,
+  type GlobalOcrHintsDto,
   type LocalLearningMemoryDto,
   type MerchantRuleDto,
   type ReceiptOcrBatchItemDto,
@@ -15,6 +16,7 @@ import {
 import { lookupLearningSuggestion } from './learning-memory';
 import { getLocalReceipt, loadVault, SYSTEM_UNCAT_NAME } from './local-engine/vault-store';
 import {
+  getGlobalOcrHints,
   listOcrTemplateRules,
   matchOcrTemplateRule,
   recordOcrTemplateHit,
@@ -270,6 +272,23 @@ function resolveCategoryForMerchant(
           receiptType: hint.receiptType ?? detectedType,
         };
       }
+    }
+  }
+
+  const globalHints = getGlobalOcrHints();
+  const lowerMerchant = merchantName.toLowerCase();
+  for (const extHint of globalHints.extraCategoryHints ?? []) {
+    if (!extHint.keywords.some((kw) => lowerMerchant.includes(kw.toLowerCase()))) continue;
+    const hit = categories.find(
+      (c) =>
+        c.name.includes(extHint.categoryToken) || extHint.categoryToken.includes(c.name),
+    );
+    if (hit) {
+      return {
+        categoryId: hit.id,
+        categoryName: hit.name,
+        receiptType: extHint.receiptType ?? detectedType,
+      };
     }
   }
 
@@ -595,8 +614,34 @@ export function parseHkReceiptOrScreenshotOcrText(
     /(?:總計|合計|總額|實付|應付(?:金額)?|結帳金額|付款金額|消費金額|grand\s*total|total\s*amount|amount\s*paid|net\s*total|\btotal\b|\bpaid\b)\s*[:：]?\s*(?:(港元|港幣|\bHKD\b|HK\$|\$|¥|\bJPY\b)\s*)?(\d{1,3}(?:,\d{3})+|\d+)(?![.\d人位件份張筆])/gi;
   const trailingItemIntPattern = /\s(\d{1,4})\s*$/;
 
+  const globalHints = getGlobalOcrHints();
+  const matchesAnyLabel = (text: string, labels: string[] | undefined): boolean => {
+    if (!labels || labels.length === 0) return false;
+    const lower = text.toLowerCase();
+    return labels.some((lbl) => {
+      const k = lbl.trim().toLowerCase();
+      return k.length >= 2 && lower.includes(k);
+    });
+  };
+  const isTotalLabelLine = (line: string): boolean =>
+    TOTAL_KEYWORD_RE.test(line) || matchesAnyLabel(line, globalHints.extraTotalLabels);
+  const isIgnoreLabelLine = (line: string): boolean =>
+    IGNORE_AMOUNT_LINE_RE.test(line) || matchesAnyLabel(line, globalHints.extraIgnoreLabels);
+  const isHeadcountLine = (line: string): boolean =>
+    HEADCOUNT_OR_QTY_LINE_RE.test(line) ||
+    matchesAnyLabel(line, globalHints.extraHeadcountKeywords);
+  const isExtraTenderLine = (line: string): boolean => {
+    const lower = line.trim().toLowerCase();
+    return Boolean(
+      globalHints.extraPaymentTenders?.some((t) => {
+        const k = t.trim().toLowerCase();
+        return k.length >= 2 && lower.startsWith(k);
+      }),
+    );
+  };
+
   const firstTotalIdx = lines.findIndex(
-    (l) => TOTAL_KEYWORD_RE.test(l) && !HEADCOUNT_OR_QTY_LINE_RE.test(l),
+    (l) => isTotalLabelLine(l) && !isHeadcountLine(l),
   );
   let lineItemSumCents = 0;
   let lineItemCount = 0;
@@ -604,8 +649,9 @@ export function parseHkReceiptOrScreenshotOcrText(
   for (let i = 0; i < itemLimitIdx; i++) {
     const rawLine = lines[i]!;
     if (
-      TOTAL_KEYWORD_RE.test(rawLine) ||
-      IGNORE_AMOUNT_LINE_RE.test(rawLine) ||
+      isTotalLabelLine(rawLine) ||
+      isIgnoreLabelLine(rawLine) ||
+      isHeadcountLine(rawLine) ||
       RECEIPT_NOISE_HEADER_RE.test(rawLine) ||
       /^(?:小計|sub\s*-?\s*total)\b/i.test(rawLine)
     ) {
@@ -660,7 +706,7 @@ export function parseHkReceiptOrScreenshotOcrText(
     candidates.push({ cents, score, hasTotalKw, rawToken, isIntegerMatch });
   };
 
-  const hasTotalKeywordAnywhere = lines.some((l) => TOTAL_KEYWORD_RE.test(l));
+  const hasTotalKeywordAnywhere = lines.some((l) => isTotalLabelLine(l) && !isHeadcountLine(l));
   const isBalanceScreen =
     !hasTotalKeywordAnywhere && lines.some((l) => WALLET_BALANCE_SCREEN_RE.test(l));
 
@@ -684,26 +730,18 @@ export function parseHkReceiptOrScreenshotOcrText(
     return false;
   };
 
-  const matchesAnyLabel = (text: string, labels: string[] | undefined): boolean => {
-    if (!labels || labels.length === 0) return false;
-    const lower = text.toLowerCase();
-    return labels.some((lbl) => {
-      const k = lbl.trim().toLowerCase();
-      return k.length >= 2 && lower.includes(k);
-    });
-  };
-
   lines.forEach((line, idx) => {
-    if (HEADCOUNT_OR_QTY_LINE_RE.test(line)) return;
+    if (isHeadcountLine(line)) return;
     if (isCompactPromoAmountNearBanner(idx, line)) return;
     const ruleHitTotalSelf = matchedRule ? matchesAnyLabel(line, matchedRule.totalLabels) : false;
     const ruleHitIgnore = matchedRule ? matchesAnyLabel(line, matchedRule.ignoreLabels) : false;
-    if (ruleHitIgnore && !ruleHitTotalSelf && !TOTAL_KEYWORD_RE.test(line)) {
+    const extraHitTotalSelf = matchesAnyLabel(line, globalHints.extraTotalLabels);
+    if (ruleHitIgnore && !ruleHitTotalSelf && !isTotalLabelLine(line)) {
       return;
     }
     if (
-      IGNORE_AMOUNT_LINE_RE.test(line) &&
-      !TOTAL_KEYWORD_RE.test(line) &&
+      isIgnoreLabelLine(line) &&
+      !isTotalLabelLine(line) &&
       !ruleHitTotalSelf &&
       !(isBalanceScreen && (WALLET_BALANCE_SCREEN_RE.test(line) || /餘額/.test(line)))
     ) {
@@ -722,14 +760,17 @@ export function parseHkReceiptOrScreenshotOcrText(
     const prevIsStandaloneTotalLabel =
       Boolean(prevLine) &&
       !/\d/.test(prevLine) &&
-      (TOTAL_KEYWORD_RE.test(prevLine) || prevIsRuleTotalLabel);
+      (isTotalLabelLine(prevLine) || prevIsRuleTotalLabel);
     const ruleHasTotalKw = ruleHitTotalSelf || prevIsRuleTotalLabel;
     const isPaymentTenderTotal =
       looksLikePaperReceipt &&
-      PAYMENT_TENDER_LINE_RE.test(line) &&
+      (PAYMENT_TENDER_LINE_RE.test(line) || isExtraTenderLine(line)) &&
       !/(?:card\s*no|xxxx|\*{4})/i.test(line);
     const hasExplicitTotalKw =
-      TOTAL_KEYWORD_RE.test(line) || prevIsStandaloneTotalLabel || ruleHasTotalKw;
+      TOTAL_KEYWORD_RE.test(line) ||
+      extraHitTotalSelf ||
+      prevIsStandaloneTotalLabel ||
+      ruleHasTotalKw;
     const hasTotalKw = hasExplicitTotalKw || isPaymentTenderTotal;
     const templateBonus = ruleHasTotalKw ? 40 : 0;
     const bottomBonus = idx >= Math.floor(lines.length * 0.5) ? 12 : 0;
@@ -960,7 +1001,13 @@ export function parseHkReceiptOrScreenshotOcrText(
       if (matchedRule && matchesAnyLabel(cand, matchedRule.brandKeywords)) return true;
       const normCand = normalizeMerchantName(cand);
       if (activeRules.some((r) => normCand.includes(normalizeMerchantName(r.keyword)))) return true;
-      return LOCAL_HK_CATEGORY_HINTS.some((h) => h.re.test(cand));
+      if (LOCAL_HK_CATEGORY_HINTS.some((h) => h.re.test(cand))) return true;
+      const lowerCand = cand.toLowerCase();
+      return Boolean(
+        globalHints.extraCategoryHints?.some((h) =>
+          h.keywords.some((kw) => lowerCand.includes(kw.toLowerCase())),
+        ),
+      );
     });
     extractedMerchant = knownMatch ?? candidatesTop[0] ?? '';
   }

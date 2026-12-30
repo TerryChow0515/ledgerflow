@@ -462,12 +462,27 @@ export interface OcrTemplateRuleDto {
   updatedAt: string;
 }
 
+export interface GlobalOcrCategoryHintDto {
+  categoryToken: string;
+  keywords: string[];
+  receiptType?: 'restaurant' | 'supermarket' | 'travel' | 'general';
+}
+
+export interface GlobalOcrHintsDto {
+  extraTotalLabels?: string[];
+  extraIgnoreLabels?: string[];
+  extraHeadcountKeywords?: string[];
+  extraPaymentTenders?: string[];
+  extraCategoryHints?: GlobalOcrCategoryHintDto[];
+}
+
 export interface CommunityOcrRulePackDto {
   schemaVersion: 1;
   packVersion: string;
   updatedAt: string;
   maintainer: string;
   rules: OcrTemplateRuleDto[];
+  globalHints?: GlobalOcrHintsDto;
 }
 
 export interface ReceiptOcrDraftDto {

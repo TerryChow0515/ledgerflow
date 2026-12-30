@@ -244,6 +244,7 @@ export function mergeCommunityRulePack(existingPack, incomingRules, nowDate = ne
       packVersion,
       updatedAt: changed ? nowDate.toISOString() : (existingPack?.updatedAt ?? nowDate.toISOString()),
       maintainer: existingPack?.maintainer ?? 'TerryChow0515/ledgerflow',
+      ...(existingPack?.globalHints ? { globalHints: existingPack.globalHints } : {}),
       rules: nextRules,
     },
   };

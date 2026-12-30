@@ -1,5 +1,7 @@
 import type {
   CommunityOcrRulePackDto,
+  GlobalOcrCategoryHintDto,
+  GlobalOcrHintsDto,
   OcrTemplateRuleDto,
   OcrTemplateRuleSource,
   ReceiptOcrDraftDto,
@@ -9,6 +11,7 @@ import { redactPiiText } from './pii-redact';
 export const OCR_TEMPLATE_RULES_STORAGE_KEY = 'ledgerflow-ocr-template-rules-v1';
 export const OCR_ROUTING_MODE_STORAGE_KEY = 'ledgerflow-ocr-routing-mode-v1';
 export const OCR_STATS_STORAGE_KEY = 'ledgerflow-ocr-stats-v1';
+export const OCR_GLOBAL_HINTS_STORAGE_KEY = 'ledgerflow-ocr-global-hints-v1';
 
 export const DEFAULT_COMMUNITY_OCR_PACK_URL =
   'https://raw.githubusercontent.com/TerryChow0515/ledgerflow/main/apps/web/public/community-ocr-rules.json';
@@ -254,6 +257,7 @@ export const BUILTIN_HK_OCR_TEMPLATES: OcrTemplateRuleDto[] = [
 ];
 
 let memoryRulesFallback: OcrTemplateRuleDto[] = [];
+let memoryGlobalHintsFallback: GlobalOcrHintsDto = {};
 let memoryModeFallback: OcrRoutingMode = 'smart_cascade';
 let memoryStatsFallback: OcrLearningStats = {
   localHits: 0,
@@ -651,8 +655,116 @@ export function deleteOcrTemplateRule(ruleId: string): void {
   writeCustomRulesRaw(next);
 }
 
+function sanitizeGlobalKeywordList(rawList: unknown, maxItems = 40): string[] {
+  if (!Array.isArray(rawList)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of rawList) {
+    if (typeof item !== 'string') continue;
+    if (RESIDUAL_PII_CHECK_RE.test(item) || PII_PLACEHOLDER_RE.test(item)) continue;
+    const cleaned = scrubPiiText(item, 32);
+    if (cleaned.length < 2 || /^\d+$/.test(cleaned)) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(cleaned);
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
+
+/**
+ * 嚴格 PII 防火牆：淨化從遠端規則包熱更新嘅通用 OCR 詞彙提示（不含任何個資或長數字）。
+ */
+export function sanitizeGlobalOcrHints(raw: unknown): GlobalOcrHintsDto {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return {};
+  }
+  const obj = raw as Record<string, unknown>;
+  const extraTotalLabels = sanitizeGlobalKeywordList(obj.extraTotalLabels, 40);
+  const extraIgnoreLabels = sanitizeGlobalKeywordList(obj.extraIgnoreLabels, 40);
+  const extraHeadcountKeywords = sanitizeGlobalKeywordList(obj.extraHeadcountKeywords, 40);
+  const extraPaymentTenders = sanitizeGlobalKeywordList(obj.extraPaymentTenders, 40);
+
+  const extraCategoryHints: GlobalOcrCategoryHintDto[] = [];
+  if (Array.isArray(obj.extraCategoryHints)) {
+    const seenCat = new Set<string>();
+    for (const item of obj.extraCategoryHints) {
+      if (!item || typeof item !== 'object') continue;
+      const entry = item as Record<string, unknown>;
+      if (typeof entry.categoryToken !== 'string') continue;
+      if (RESIDUAL_PII_CHECK_RE.test(entry.categoryToken)) continue;
+      const categoryToken = scrubPiiText(entry.categoryToken, 24);
+      const keywords = sanitizeGlobalKeywordList(entry.keywords, 30);
+      if (categoryToken.length < 2 || keywords.length === 0) continue;
+      const key = categoryToken.toLowerCase();
+      if (seenCat.has(key)) continue;
+      seenCat.add(key);
+      const receiptType =
+        entry.receiptType === 'restaurant' ||
+        entry.receiptType === 'supermarket' ||
+        entry.receiptType === 'travel' ||
+        entry.receiptType === 'general'
+          ? entry.receiptType
+          : undefined;
+      extraCategoryHints.push({
+        categoryToken,
+        keywords,
+        ...(receiptType ? { receiptType } : {}),
+      });
+      if (extraCategoryHints.length >= 30) break;
+    }
+  }
+
+  return {
+    ...(extraTotalLabels.length > 0 ? { extraTotalLabels } : {}),
+    ...(extraIgnoreLabels.length > 0 ? { extraIgnoreLabels } : {}),
+    ...(extraHeadcountKeywords.length > 0 ? { extraHeadcountKeywords } : {}),
+    ...(extraPaymentTenders.length > 0 ? { extraPaymentTenders } : {}),
+    ...(extraCategoryHints.length > 0 ? { extraCategoryHints } : {}),
+  };
+}
+
+export function getGlobalOcrHints(): GlobalOcrHintsDto {
+  const storage = getStorage();
+  if (!storage) return { ...memoryGlobalHintsFallback };
+  try {
+    const raw = storage.getItem(OCR_GLOBAL_HINTS_STORAGE_KEY);
+    if (!raw) return {};
+    return sanitizeGlobalOcrHints(JSON.parse(raw));
+  } catch {
+    return {};
+  }
+}
+
+export function saveGlobalOcrHints(hints: GlobalOcrHintsDto | null): GlobalOcrHintsDto {
+  if (!hints) {
+    memoryGlobalHintsFallback = {};
+    const storage = getStorage();
+    if (storage) {
+      try {
+        storage.removeItem(OCR_GLOBAL_HINTS_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
+    }
+    return {};
+  }
+  const clean = sanitizeGlobalOcrHints(hints);
+  memoryGlobalHintsFallback = { ...clean };
+  const storage = getStorage();
+  if (!storage) return clean;
+  try {
+    storage.setItem(OCR_GLOBAL_HINTS_STORAGE_KEY, JSON.stringify(clean));
+  } catch {
+    // ignore
+  }
+  return clean;
+}
+
 export function clearOcrTemplateLearningForTesting(): void {
   memoryRulesFallback = [];
+  memoryGlobalHintsFallback = {};
   memoryModeFallback = 'smart_cascade';
   memoryStatsFallback = {
     localHits: 0,
@@ -666,6 +778,7 @@ export function clearOcrTemplateLearningForTesting(): void {
   if (!storage) return;
   try {
     storage.removeItem(OCR_TEMPLATE_RULES_STORAGE_KEY);
+    storage.removeItem(OCR_GLOBAL_HINTS_STORAGE_KEY);
     storage.removeItem(OCR_ROUTING_MODE_STORAGE_KEY);
     storage.removeItem(OCR_STATS_STORAGE_KEY);
   } catch {
@@ -930,6 +1043,9 @@ export async function fetchAndMergeCommunityOcrRules(customUrl?: string): Promis
         continue;
       }
       const merged = mergeCommunityRulesIntoLocal(data.rules);
+      if (data.globalHints && typeof data.globalHints === 'object') {
+        saveGlobalOcrHints(data.globalHints);
+      }
       const packVersion =
         typeof data.packVersion === 'string' && data.packVersion.trim()
           ? data.packVersion.trim()
@@ -1012,6 +1128,14 @@ export function importOcrRulePackJson(jsonText: string): {
     throw new Error('找不到 rules 陣列，請使用標準 OCR 規則包格式');
   }
   const res = mergeCommunityRulesIntoLocal(rulesArr);
+  if (
+    parsed &&
+    typeof parsed === 'object' &&
+    !Array.isArray(parsed) &&
+    (parsed as { globalHints?: unknown }).globalHints
+  ) {
+    saveGlobalOcrHints((parsed as { globalHints: GlobalOcrHintsDto }).globalHints);
+  }
   return { added: res.added, updated: res.updated, skipped: res.skipped };
 }
 

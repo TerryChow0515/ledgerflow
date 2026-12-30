@@ -7,6 +7,8 @@ export interface HomeGpuOcrConfig {
   model: string;
   healthTimeoutMs: number;
   allowVisionForNonSensitive: boolean;
+  preferHomeGpuFirst?: boolean;
+  trustHomeGpuForSensitive?: boolean;
 }
 
 export interface HomeGpuHealthResult {
@@ -97,6 +99,8 @@ export function readHomeGpuOcrConfig(): HomeGpuOcrConfig | null {
         p.allowVisionForNonSensitive !== undefined
           ? Boolean(p.allowVisionForNonSensitive)
           : true,
+      preferHomeGpuFirst: Boolean(p.preferHomeGpuFirst),
+      trustHomeGpuForSensitive: Boolean(p.trustHomeGpuForSensitive),
     };
   } catch {
     return null;
@@ -126,6 +130,8 @@ export function saveHomeGpuOcrConfig(cfg: HomeGpuOcrConfig | null): void {
       Math.min(10_000, Math.round(cfg.healthTimeoutMs || DEFAULT_HEALTH_TIMEOUT_MS)),
     ),
     allowVisionForNonSensitive: Boolean(cfg.allowVisionForNonSensitive),
+    preferHomeGpuFirst: Boolean(cfg.preferHomeGpuFirst),
+    trustHomeGpuForSensitive: Boolean(cfg.trustHomeGpuForSensitive),
   };
   memoryConfigFallback = { ...normalized };
   const storage = getStorage();

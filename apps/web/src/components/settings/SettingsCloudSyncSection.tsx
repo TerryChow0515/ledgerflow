@@ -38,6 +38,7 @@ import {
   type ByokKeyStorageMode,
   type ByokModelOption,
 } from '../../lib/byok-ai';
+import { readHomeGpuOcrConfig } from '../../lib/home-gpu-ocr';
 import {
   disableDriveE2ee,
   enableDriveE2ee,
@@ -166,12 +167,33 @@ export function SettingsCloudSyncSection({
     };
   }, []);
 
+  function syncFromHomeGpuOcrConfig(showMessage = false) {
+    const gpuCfg = readHomeGpuOcrConfig();
+    if (!gpuCfg) return false;
+    const clean = gpuCfg.baseUrl.replace(/\/+$/, '');
+    const normalizedEndpoint = clean.endsWith('/chat/completions')
+      ? clean
+      : clean.endsWith('/v1')
+        ? `${clean}/chat/completions`
+        : `${clean}/v1/chat/completions`;
+    setAiBaseUrl(normalizedEndpoint);
+    if (gpuCfg.apiToken) setAiApiKey(gpuCfg.apiToken);
+    if (gpuCfg.model) setAiModel(gpuCfg.model);
+    if (showMessage) {
+      showToast('已從「屋企 GPU 讀單」同步網址、權杖與模型');
+    }
+    return true;
+  }
+
   function handleSelectAiProvider(next: ByokAiProvider) {
     setAiProvider(next);
     const preset = BYOK_PROVIDER_PRESETS[next];
     setAiModel(preset.defaultModel);
     setAiBaseUrl(preset.defaultBaseUrl);
     setCustomModelMode(false);
+    if (next === 'home_gpu') {
+      syncFromHomeGpuOcrConfig(false);
+    }
   }
 
   async function handleFetchModels() {
@@ -287,7 +309,9 @@ export function SettingsCloudSyncSection({
     }
     const preset = BYOK_PROVIDER_PRESETS[aiProvider];
     try {
-      const safeBaseUrl = validateByokAiBaseUrl(aiBaseUrl.trim() || preset.defaultBaseUrl);
+      const safeBaseUrl = validateByokAiBaseUrl(aiBaseUrl.trim() || preset.defaultBaseUrl, {
+        allowLan: aiProvider === 'home_gpu',
+      });
       await saveByokAiSettings({
         provider: aiProvider,
         apiKey: trimmedKey,
@@ -319,7 +343,9 @@ export function SettingsCloudSyncSection({
     const preset = BYOK_PROVIDER_PRESETS[aiProvider];
     setAiTesting(true);
     try {
-      const safeBaseUrl = validateByokAiBaseUrl(aiBaseUrl.trim() || preset.defaultBaseUrl);
+      const safeBaseUrl = validateByokAiBaseUrl(aiBaseUrl.trim() || preset.defaultBaseUrl, {
+        allowLan: aiProvider === 'home_gpu',
+      });
       const reply = await testByokAiConnection({
         provider: aiProvider,
         apiKey: trimmedKey,
@@ -836,11 +862,12 @@ export function SettingsCloudSyncSection({
 
         {aiExpanded && (
         <form onSubmit={(e) => void handleSaveAiSettings(e)} className="space-y-2.5 animate-fade-in">
-          <div className="ios-segmented grid grid-cols-3">
+          <div className="ios-segmented grid grid-cols-2 gap-0.5 sm:grid-cols-4">
             {(
               [
                 { id: 'openrouter', label: 'OpenRouter' },
                 { id: 'gemini', label: 'Gemini' },
+                { id: 'home_gpu', label: '屋企 GPU' },
                 { id: 'custom', label: '自訂端點' },
               ] as const
             ).map((opt) => (
@@ -870,18 +897,33 @@ export function SettingsCloudSyncSection({
             <span className="mt-1 block opacity-85">
               私隱與傳送範圍披露：僅於你主動提問 AI 助手時，瀏覽器會經 HTTPS 直連所選供應商，傳送「本週期收支摘要＋最近 20 筆日期、金額、分類與本機去敏商戶名（預設不傳備註）」。你可於 AI 助手視窗內隨時預覽傳送內容並勾選剔除商戶名或備註。
             </span>
+            <span className="mt-1 block opacity-80">
+              Apple AI（Apple Intelligence）提示：Safari／PWA 瀏覽器無法直接呼叫 Apple 原生模型；待封版轉成 SideStore 原生 .ipa 後可免 Key 接入。
+            </span>
           </p>
 
           <div className="space-y-2">
+            {aiProvider === 'home_gpu' && readHomeGpuOcrConfig() && (
+              <button
+                type="button"
+                onClick={() => syncFromHomeGpuOcrConfig(true)}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#007AFF]/10 px-3 py-2 text-[11px] font-semibold text-[#007AFF] transition active:opacity-80 dark:bg-[#0A84FF]/18 dark:text-[#64D2FF]"
+              >
+                <RefreshCw className="h-3 w-3" />
+                同步自「屋企 GPU 讀單」設定
+              </button>
+            )}
             <div>
               <label className="mb-1 block text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
-                {isNativeApp()
-                  ? 'API Key（存於系統鑰匙圈 Keychain，不會同步或匯出）'
-                  : localEncOn
-                    ? 'API Key（已由本機 PIN AES-GCM 靜態加密封裝，不會同步或匯出）'
-                    : aiSessionOnly
-                      ? 'API Key（僅存於本次分頁記憶體，關閉後自動清除）'
-                      : 'API Key（存於本機瀏覽器，不會同步或匯出；建議勾選下方工作階段模式或啟用本機 PIN 加密）'}
+                {aiProvider === 'home_gpu'
+                  ? '屋企 GPU 存取權杖 OCR_API_TOKEN（只存於本機）'
+                  : isNativeApp()
+                    ? 'API Key（存於系統鑰匙圈 Keychain，不會同步或匯出）'
+                    : localEncOn
+                      ? 'API Key（已由本機 PIN AES-GCM 靜態加密封裝，不會同步或匯出）'
+                      : aiSessionOnly
+                        ? 'API Key（僅存於本次分頁記憶體，關閉後自動清除）'
+                        : 'API Key（存於本機瀏覽器，不會同步或匯出；建議勾選下方工作階段模式或啟用本機 PIN 加密）'}
               </label>
               <input
                 type="password"
@@ -892,7 +934,9 @@ export function SettingsCloudSyncSection({
                     ? '貼入 Google AI Studio API Key (AIza... 或 AQ...)'
                     : aiProvider === 'openrouter'
                       ? '貼入 OpenRouter API Key (sk-or-v1-...)'
-                      : '貼入 API Key (sk-...)'
+                      : aiProvider === 'home_gpu'
+                        ? '貼入屋企 GPU OCR_API_TOKEN'
+                        : '貼入 API Key (sk-...)'
                 }
                 autoComplete="off"
                 className="w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7]/60 px-3 py-2 font-mono text-[12px] text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white dark:focus:border-[#0A84FF]"
@@ -982,16 +1026,22 @@ export function SettingsCloudSyncSection({
                 );
               })()}
 
-              {aiProvider === 'custom' && (
+              {(aiProvider === 'custom' || aiProvider === 'home_gpu') && (
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">
-                    Base URL（OpenAI Chat Completions 相容）
+                    {aiProvider === 'home_gpu'
+                      ? '屋企 GPU 端點網址（Cloudflare 通道或區網）'
+                      : 'Base URL（OpenAI Chat Completions 相容）'}
                   </label>
                   <input
                     type="url"
                     value={aiBaseUrl}
                     onChange={(e) => setAiBaseUrl(e.target.value)}
-                    placeholder="https://api.openai.com/v1/chat/completions"
+                    placeholder={
+                      aiProvider === 'home_gpu'
+                        ? 'https://ledgerflow-ocr-relay.terry-hk-app.workers.dev/v1/chat/completions'
+                        : 'https://api.openai.com/v1/chat/completions'
+                    }
                     className="w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7]/60 px-3 py-1.5 font-mono text-[12px] text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#2C2C2E] dark:text-white"
                   />
                 </div>

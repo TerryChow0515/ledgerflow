@@ -1283,6 +1283,187 @@ export async function localDeleteCategoryAccount(
   return { deleted: true, mode: 'reassigned', usageCount, reassignToAccountId: target.id };
 }
 
+export async function localGetPaymentAccountUsage(id: string): Promise<{
+  usageCount: number;
+  activeEntryCount: number;
+  trashEntryCount: number;
+}> {
+  const vault = await loadVault();
+  const activeEntryCount = vault.entries.filter((e) =>
+    e.lines.some((l) => l.accountId === id),
+  ).length;
+  const trashEntryCount = (vault.trashedEntries ?? []).filter((r) =>
+    r.entry.lines.some((l) => l.accountId === id),
+  ).length;
+  return {
+    usageCount: activeEntryCount + trashEntryCount,
+    activeEntryCount,
+    trashEntryCount,
+  };
+}
+
+export type DeletePaymentAccountMode = 'archive' | 'reassign' | 'purge';
+
+export interface DeletePaymentAccountResult {
+  deleted: boolean;
+  mode: 'hard_delete' | 'archived' | 'reassigned' | 'purged';
+  usageCount: number;
+  reassignToAccountId?: string;
+}
+
+function clearAccountMetadata(vault: Awaited<ReturnType<typeof loadVault>>, id: string): void {
+  if (vault.cardRewardRules && id in vault.cardRewardRules) {
+    delete vault.cardRewardRules[id];
+  }
+  if (vault.assetMeta && id in vault.assetMeta) {
+    delete vault.assetMeta[id];
+  }
+  if (vault.balanceAnchors && id in vault.balanceAnchors) {
+    delete vault.balanceAnchors[id];
+  }
+}
+
+export async function localDeletePaymentAccount(
+  id: string,
+  opts?: { mode?: DeletePaymentAccountMode; reassignToAccountId?: string },
+): Promise<DeletePaymentAccountResult> {
+  return runVaultTransaction(async () => {
+    const vault = await loadVault();
+    const acc = vault.accounts.find(
+      (a) => a.id === id && (a.kind === 'asset' || a.kind === 'liability'),
+    );
+    if (!acc) throw new LocalEngineError('找不到指定的帳戶', 404);
+
+    if (acc.isActive) {
+      const otherActiveCount = vault.accounts.filter(
+        (a) => (a.kind === 'asset' || a.kind === 'liability') && a.isActive && a.id !== id,
+      ).length;
+      if (otherActiveCount === 0) {
+        throw new LocalEngineError('至少須保留 1 個使用中帳戶，不可全部刪除', 400);
+      }
+    }
+
+    const activeEntryIds = vault.entries
+      .filter((e) => e.lines.some((l) => l.accountId === id))
+      .map((e) => e.id);
+    const trashEntryIds = (vault.trashedEntries ?? [])
+      .filter((r) => r.entry.lines.some((l) => l.accountId === id))
+      .map((r) => r.entry.id);
+    const usageCount = activeEntryIds.length + trashEntryIds.length;
+
+    if (usageCount === 0) {
+      vault.accounts = vault.accounts.filter((a) => a.id !== id);
+      for (const tpl of vault.quickTemplates) {
+        if (tpl.accountId === id) tpl.accountId = null;
+        if (tpl.counterAccountId === id) tpl.counterAccountId = null;
+      }
+      for (const rr of vault.recurringRules) {
+        if (rr.accountId === id) rr.accountId = null;
+      }
+      vault.installmentPlans = (vault.installmentPlans ?? []).filter((p) => p.accountId !== id);
+      clearAccountMetadata(vault, id);
+      vault.learningMemory = pruneDeletedAccountFromLearningMemory(vault.learningMemory, id);
+      await saveVault(vault);
+      return { deleted: true, mode: 'hard_delete', usageCount: 0 };
+    }
+
+    if (!opts?.mode) {
+      throw new LocalEngineError(
+        `此帳戶已有 ${usageCount} 筆歷史交易紀錄，請選擇封存、轉移交易後刪除或連同交易一併刪除`,
+        409,
+        { usageCount, requiresResolution: true },
+      );
+    }
+
+    if (opts.mode === 'archive') {
+      acc.isActive = false;
+      await saveVault(vault);
+      return { deleted: false, mode: 'archived', usageCount };
+    }
+
+    if (opts.mode === 'reassign') {
+      const target = vault.accounts.find(
+        (a) => a.id === opts.reassignToAccountId && a.kind === acc.kind && a.id !== id,
+      );
+      if (!target) {
+        throw new LocalEngineError('請選擇有效的同類型目標帳戶', 400);
+      }
+
+      for (const e of vault.entries) {
+        for (const l of e.lines) {
+          if (l.accountId === id) {
+            l.accountId = target.id;
+            l.accountName = target.name;
+          }
+        }
+      }
+      for (const rec of vault.trashedEntries ?? []) {
+        for (const l of rec.entry.lines) {
+          if (l.accountId === id) {
+            l.accountId = target.id;
+            l.accountName = target.name;
+          }
+        }
+      }
+      for (const tpl of vault.quickTemplates) {
+        if (tpl.accountId === id) tpl.accountId = target.id;
+        if (tpl.counterAccountId === id) tpl.counterAccountId = target.id;
+      }
+      for (const rr of vault.recurringRules) {
+        if (rr.accountId === id) rr.accountId = target.id;
+      }
+      for (const plan of vault.installmentPlans ?? []) {
+        if (plan.accountId === id) plan.accountId = target.id;
+      }
+      clearAccountMetadata(vault, id);
+      vault.learningMemory = pruneDeletedAccountFromLearningMemory(
+        vault.learningMemory,
+        id,
+        target.id,
+        target.name,
+      );
+      vault.accounts = vault.accounts.filter((a) => a.id !== id);
+      recomputeAllAccountBalances(vault);
+      await saveVault(vault);
+      return {
+        deleted: true,
+        mode: 'reassigned',
+        usageCount,
+        reassignToAccountId: target.id,
+      };
+    }
+
+    // mode === 'purge'
+    const removedIds = new Set<string>([...activeEntryIds, ...trashEntryIds]);
+    vault.entries = vault.entries.filter((e) => !removedIds.has(e.id));
+    if (vault.trashedEntries) {
+      vault.trashedEntries = vault.trashedEntries.filter((r) => !removedIds.has(r.entry.id));
+    }
+    if (vault.warranties) {
+      for (const eid of removedIds) {
+        delete vault.warranties[eid];
+      }
+    }
+    vault.aaReceivables = vault.aaReceivables.filter(
+      (r) => !r.sourceEntryId || !removedIds.has(r.sourceEntryId),
+    );
+    for (const tpl of vault.quickTemplates) {
+      if (tpl.accountId === id) tpl.accountId = null;
+      if (tpl.counterAccountId === id) tpl.counterAccountId = null;
+    }
+    for (const rr of vault.recurringRules) {
+      if (rr.accountId === id) rr.accountId = null;
+    }
+    vault.installmentPlans = (vault.installmentPlans ?? []).filter((p) => p.accountId !== id);
+    clearAccountMetadata(vault, id);
+    vault.learningMemory = pruneDeletedAccountFromLearningMemory(vault.learningMemory, id);
+    vault.accounts = vault.accounts.filter((a) => a.id !== id);
+    recomputeAllAccountBalances(vault);
+    await saveVault(vault);
+    return { deleted: true, mode: 'purged', usageCount };
+  });
+}
+
 export async function localReconcileAccount(
   id: string,
   payload: ReconcileAccountInput,

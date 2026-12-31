@@ -85,10 +85,14 @@ import {
   localDeleteAaReceivable,
   localDeleteCategoryAccount,
   localDeleteLearningRule,
+  localDeletePaymentAccount,
   localDeleteSinkingFund,
   localDeleteTemplate,
   localDeleteTransaction,
   localGetAaReceivables,
+  localGetPaymentAccountUsage,
+  type DeletePaymentAccountMode,
+  type DeletePaymentAccountResult,
   localGetLearningMemory,
   localGetSettings,
   localGetSinkingFunds,
@@ -302,6 +306,21 @@ export const api = {
     opts?: { mode?: 'disable' | 'reassign'; reassignToAccountId?: string },
   ): Promise<DeleteCategoryResult> {
     return runLocal(() => localDeleteCategoryAccount(id, opts));
+  },
+
+  getAccountUsage(id: string): Promise<{
+    usageCount: number;
+    activeEntryCount: number;
+    trashEntryCount: number;
+  }> {
+    return runLocal(() => localGetPaymentAccountUsage(id));
+  },
+
+  deleteAccount(
+    id: string,
+    opts?: { mode?: DeletePaymentAccountMode; reassignToAccountId?: string },
+  ): Promise<DeletePaymentAccountResult> {
+    return runLocal(() => localDeletePaymentAccount(id, opts));
   },
 
   reconcileAccount(

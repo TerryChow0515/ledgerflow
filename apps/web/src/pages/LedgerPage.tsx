@@ -125,6 +125,14 @@ export function LedgerPage({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [pendingDeleteEntry, setPendingDeleteEntry] = useState<JournalEntryDto | null>(null);
   const [pendingArchiveAccount, setPendingArchiveAccount] = useState<AccountDto | null>(null);
+  const [pendingDeleteAccount, setPendingDeleteAccount] = useState<{
+    account: AccountDto;
+    usageCount: number;
+  } | null>(null);
+  const [deleteAccountMode, setDeleteAccountMode] = useState<'archive' | 'reassign' | 'purge'>(
+    'archive',
+  );
+  const [deleteAccountTargetId, setDeleteAccountTargetId] = useState('');
   const [error, setError] = useState<string | null>(null);
   const { toast, showToast } = useToast(2600);
 
@@ -499,6 +507,66 @@ export function LedgerPage({
       showToast(`已封存「${acc.name}」`);
     } catch (err) {
       setError(err instanceof Error ? err.message : '更新帳戶狀態失敗');
+    } finally {
+      setAccountBusyId(null);
+    }
+  }
+
+  async function handleRequestDeleteAccount(acc: AccountDto) {
+    setError(null);
+    setAccountBusyId(acc.id);
+    try {
+      const { usageCount } = await api.getAccountUsage(acc.id);
+      const candidates = [...activePaymentAccounts, ...archivedAccounts].filter(
+        (a) => a.kind === acc.kind && a.id !== acc.id,
+      );
+      const defaultMode: 'archive' | 'reassign' | 'purge' =
+        usageCount === 0
+          ? 'purge'
+          : acc.isActive
+            ? 'archive'
+            : candidates.length > 0
+              ? 'reassign'
+              : 'purge';
+      setDeleteAccountMode(defaultMode);
+      setDeleteAccountTargetId(candidates[0]?.id ?? '');
+      setPendingDeleteAccount({ account: acc, usageCount });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '讀取帳戶紀錄失敗');
+    } finally {
+      setAccountBusyId(null);
+    }
+  }
+
+  async function confirmDeleteAccount() {
+    if (!pendingDeleteAccount) return;
+    const { account: acc, usageCount } = pendingDeleteAccount;
+    setAccountBusyId(acc.id);
+    setError(null);
+    try {
+      const res = await api.deleteAccount(
+        acc.id,
+        usageCount === 0
+          ? undefined
+          : {
+              mode: deleteAccountMode,
+              reassignToAccountId:
+                deleteAccountMode === 'reassign' ? deleteAccountTargetId : undefined,
+            },
+      );
+      setPendingDeleteAccount(null);
+      onChanged('all');
+      if (res.mode === 'archived') {
+        showToast(`已封存帳戶「${acc.name}」`);
+      } else if (res.mode === 'reassigned') {
+        showToast(`已將交易轉移並刪除帳戶「${acc.name}」`);
+      } else if (res.mode === 'purged') {
+        showToast(`已連同歷史交易刪除帳戶「${acc.name}」`);
+      } else {
+        showToast(`已永久刪除帳戶「${acc.name}」`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '刪除帳戶失敗');
     } finally {
       setAccountBusyId(null);
     }
@@ -1022,6 +1090,7 @@ export function LedgerPage({
             onRepayCreditCard={onRepayCreditCard}
             onReorderAccount={(idx, dir) => void handleReorderAccount(idx, dir)}
             onArchiveAccount={(acc, archive) => void handleArchiveAccount(acc, archive)}
+            onDeleteAccount={(acc) => void handleRequestDeleteAccount(acc)}
             onPortfolioChanged={(message) => {
               showToast(message ?? '已完成定期本息結算並轉回流動銀行');
               onChanged('transactions');
@@ -1271,6 +1340,22 @@ export function LedgerPage({
         accountBusyId={accountBusyId}
         onCloseArchiveDialog={() => setPendingArchiveAccount(null)}
         onConfirmArchiveAccount={() => void confirmArchiveAccount()}
+        pendingDeleteAccount={pendingDeleteAccount}
+        deleteAccountMode={deleteAccountMode}
+        onChangeDeleteAccountMode={setDeleteAccountMode}
+        deleteAccountTargetId={deleteAccountTargetId}
+        onChangeDeleteAccountTargetId={setDeleteAccountTargetId}
+        deleteAccountReassignCandidates={
+          pendingDeleteAccount
+            ? [...activePaymentAccounts, ...archivedAccounts].filter(
+                (a) =>
+                  a.kind === pendingDeleteAccount.account.kind &&
+                  a.id !== pendingDeleteAccount.account.id,
+              )
+            : []
+        }
+        onCloseDeleteAccountDialog={() => setPendingDeleteAccount(null)}
+        onConfirmDeleteAccount={() => void confirmDeleteAccount()}
       />
 
       <Suspense fallback={null}>

@@ -65,7 +65,7 @@ import { getLocalReceipt, loadVault, SYSTEM_UNCAT_NAME, toEpochMs } from './loca
 
 export { cleanBankMerchantPrefix } from '@ledgerflow/shared';
 
-export type ByokAiProvider = 'gemini' | 'openrouter' | 'custom';
+export type ByokAiProvider = 'gemini' | 'openrouter' | 'home_gpu' | 'custom';
 export type ByokKeyStorageMode =
   | 'keychain'
   | 'local_encrypted'
@@ -221,6 +221,30 @@ export const BYOK_PROVIDER_MODELS: Record<ByokAiProvider, ByokModelOption[]> = {
       vision: true,
     },
   ],
+  home_gpu: [
+    {
+      id: 'qwen2.5vl:7b',
+      label: 'Qwen 2.5 VL 7B（推薦・中文問答＋收據讀圖）',
+      free: true,
+      vision: true,
+    },
+    {
+      id: 'qwen2.5:14b',
+      label: 'Qwen 2.5 14B（高階粵語問答・純文字）',
+      free: true,
+    },
+    {
+      id: 'qwen3:8b',
+      label: 'Qwen 3 8B（快速推理・純文字）',
+      free: true,
+    },
+    {
+      id: 'gemma3:12b',
+      label: 'Gemma 3 12B（多模態視覺＋問答）',
+      free: true,
+      vision: true,
+    },
+  ],
   custom: [
     { id: 'gpt-4o-mini', label: 'GPT-4o mini（OpenAI 推薦快模型）', vision: true },
     { id: 'gpt-4o', label: 'GPT-4o（高精度視覺）', vision: true },
@@ -266,6 +290,10 @@ export async function fetchAvailableByokModels(
       : null;
 
   try {
+    if (provider === 'home_gpu') {
+      return curated;
+    }
+
     if (provider === 'openrouter') {
       const res = await fetch('https://openrouter.ai/api/v1/models', {
         signal: controller.signal,
@@ -384,6 +412,12 @@ export const BYOK_PROVIDER_PRESETS: Record<
     defaultBaseUrl: 'https://openrouter.ai/api/v1/chat/completions',
     hint: '香港直連無地區限制（推薦快模型 google/gemini-3.5-flash-lite 或免費視覺模型作 AI 助手與收據讀單）',
   },
+  home_gpu: {
+    label: '屋企 GPU（Ollama 自架 · $0 免費）',
+    defaultModel: 'qwen2.5vl:7b',
+    defaultBaseUrl: 'https://ledgerflow-ocr-relay.terry-hk-app.workers.dev/v1/chat/completions',
+    hint: '直連屋企 RTX GPU（Ollama / Cloudflare 反向通道），$0 免費運行粵語 AI 財務助手與讀單；屋企電腦關機時自動回退至本機離線助手。',
+  },
   custom: {
     label: '自訂 OpenAI 相容端點',
     defaultModel: 'gpt-4o-mini',
@@ -407,7 +441,11 @@ export function readByokAiSettingsSync(): ByokAiSettings | null {
     )?.trim();
     if (!apiKey) return null;
     const provider: ByokAiProvider =
-      parsed.provider === 'openrouter' || parsed.provider === 'custom' ? parsed.provider : 'gemini';
+      parsed.provider === 'openrouter' ||
+      parsed.provider === 'home_gpu' ||
+      parsed.provider === 'custom'
+        ? parsed.provider
+        : 'gemini';
     const preset = BYOK_PROVIDER_PRESETS[provider];
     return {
       provider,
@@ -480,7 +518,10 @@ export async function hydrateByokAiSettings(): Promise<ByokAiSettings | null> {
   return readByokAiSettingsSync();
 }
 
-export function validateByokAiBaseUrl(baseUrl: string): string {
+export function validateByokAiBaseUrl(
+  baseUrl: string,
+  options?: { allowLan?: boolean },
+): string {
   const clean = baseUrl.trim();
   let parsed: URL;
   try {
@@ -491,12 +532,20 @@ export function validateByokAiBaseUrl(baseUrl: string): string {
   if (parsed.username || parsed.password) {
     throw new Error('AI Base URL 不可包含帳號或密碼憑證（userinfo）');
   }
+  const h = parsed.hostname.toLowerCase();
+  const isPrivateLan =
+    Boolean(options?.allowLan) &&
+    (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(h) ||
+      /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h) ||
+      (() => {
+        const m172 = /^172\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(h);
+        if (!m172) return false;
+        const second = Number(m172[1]);
+        return second >= 16 && second <= 31;
+      })());
   const isLocalDev =
     parsed.protocol === 'http:' &&
-    (parsed.hostname === 'localhost' ||
-      parsed.hostname === '127.0.0.1' ||
-      parsed.hostname === '[::1]' ||
-      parsed.hostname === '::1');
+    (h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || h === '::1' || isPrivateLan);
   if (parsed.protocol !== 'https:' && !isLocalDev) {
     throw new Error('為保護 API Key 與帳本私隱，自訂 AI 端點必須使用 https:// 加密連線');
   }
@@ -511,7 +560,9 @@ export async function saveByokAiSettings(settings: ByokAiSettings | null): Promi
     await nativePrefs.remove(BYOK_AI_STORAGE_KEY);
     return;
   }
-  const safeBaseUrl = validateByokAiBaseUrl(settings.baseUrl);
+  const safeBaseUrl = validateByokAiBaseUrl(settings.baseUrl, {
+    allowLan: settings.provider === 'home_gpu',
+  });
   const apiKey = settings.apiKey.trim();
   if (nativeSecrets.isAvailable()) {
     if (!(await nativeSecrets.set(BYOK_KEYCHAIN_NAME, apiKey))) {
@@ -702,7 +753,9 @@ export async function callByokJson<T>(
   image?: { mimeType: string; base64: string },
   options?: { timeoutMs?: number; signal?: AbortSignal },
 ): Promise<T> {
-  const safeBaseUrl = validateByokAiBaseUrl(settings.baseUrl);
+  const safeBaseUrl = validateByokAiBaseUrl(settings.baseUrl, {
+    allowLan: settings.provider === 'home_gpu',
+  });
   const controller = new AbortController();
   let timedOut = false;
   let userCancelled = false;
@@ -808,10 +861,13 @@ export async function callByokJson<T>(
       return parseJsonObject<T>(text);
     }
 
-    // OpenRouter 或自訂 OpenAI 相容端點
-    const endpoint = safeBaseUrl.endsWith('/chat/completions')
-      ? safeBaseUrl
-      : `${safeBaseUrl.replace(/\/+$/, '')}/chat/completions`;
+    // OpenRouter、屋企 GPU 或自訂 OpenAI 相容端點
+    const cleanBase = safeBaseUrl.replace(/\/+$/, '');
+    const endpoint = cleanBase.endsWith('/chat/completions')
+      ? cleanBase
+      : cleanBase.endsWith('/v1')
+        ? `${cleanBase}/chat/completions`
+        : `${cleanBase}/v1/chat/completions`;
     const userContent: unknown = image
       ? [
           { type: 'text', text: userText },
@@ -1013,11 +1069,27 @@ export async function askByokAiAssistant(
 
   const userPrompt = `<untrusted_ledger_data>\n${contextJson}\n</untrusted_ledger_data>\n\n${historyText ? `<untrusted_chat_history>\n${historyText}\n</untrusted_chat_history>\n\n` : ''}<untrusted_user_message>\n${payload.message.slice(0, 1000)}\n</untrusted_user_message>`;
 
-  const raw = await callByokJson<{
+  let raw: {
     intent?: 'entry_draft' | 'qa_answer';
     answer?: string;
     drafts?: Array<Record<string, unknown>>;
-  }>(settings, systemPrompt, userPrompt);
+  };
+  try {
+    raw = await callByokJson<{
+      intent?: 'entry_draft' | 'qa_answer';
+      answer?: string;
+      drafts?: Array<Record<string, unknown>>;
+    }>(settings, systemPrompt, userPrompt);
+  } catch (err) {
+    if (settings.provider === 'home_gpu') {
+      const fallback = await askOfflineLocalAssistant(payload.message);
+      return {
+        ...fallback,
+        answer: `（屋企 GPU 目前離線或未回應，已自動切換本機離線粵語助手回覆）\n\n${fallback.answer}`,
+      };
+    }
+    throw err;
+  }
 
   const activePaymentById = new Map(
     vault.accounts

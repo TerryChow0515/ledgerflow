@@ -38,6 +38,14 @@ interface LedgerDialogsProps {
   accountBusyId: string | null;
   onCloseArchiveDialog: () => void;
   onConfirmArchiveAccount: () => void;
+  pendingDeleteAccount: { account: AccountDto; usageCount: number } | null;
+  deleteAccountMode: 'archive' | 'reassign' | 'purge';
+  onChangeDeleteAccountMode: (mode: 'archive' | 'reassign' | 'purge') => void;
+  deleteAccountTargetId: string;
+  onChangeDeleteAccountTargetId: (id: string) => void;
+  deleteAccountReassignCandidates: AccountDto[];
+  onCloseDeleteAccountDialog: () => void;
+  onConfirmDeleteAccount: () => void;
 }
 
 export function LedgerDialogs({
@@ -67,6 +75,14 @@ export function LedgerDialogs({
   accountBusyId,
   onCloseArchiveDialog,
   onConfirmArchiveAccount,
+  pendingDeleteAccount,
+  deleteAccountMode,
+  onChangeDeleteAccountMode,
+  deleteAccountTargetId,
+  onChangeDeleteAccountTargetId,
+  deleteAccountReassignCandidates,
+  onCloseDeleteAccountDialog,
+  onConfirmDeleteAccount,
 }: LedgerDialogsProps) {
   const [hideAmounts] = usePrivacyMode();
   return (
@@ -318,6 +334,171 @@ export function LedgerDialogs({
                 className="min-h-[44px] rounded-[14px] bg-[#FF9500] py-2.5 text-[14px] font-semibold text-white transition active:opacity-80 disabled:opacity-50 dark:bg-[#FF9F0A]"
               >
                 {accountBusyId === pendingArchiveAccount.id ? '處理中...' : '確認封存'}
+              </button>
+            </div>
+          </>
+        )}
+      </ModalSheet>
+
+      {/* 帳戶刪除確認視窗 */}
+      <ModalSheet
+        open={Boolean(pendingDeleteAccount)}
+        onClose={() => {
+          if (!accountBusyId) onCloseDeleteAccountDialog();
+        }}
+        ariaLabel="確認刪除帳戶"
+        panelClassName="p-5 pt-2.5 sm:pt-5 safe-bottom"
+      >
+        {pendingDeleteAccount && (
+          <>
+            <div className="mb-3 flex items-center justify-between">
+              <div className="flex items-center gap-2 text-[#FF3B30] dark:text-[#FF453A]">
+                <Trash2 className="h-5 w-5" />
+                <h3 className="text-[17px] font-bold text-[#1D1D1F] dark:text-white">
+                  確認刪除帳戶
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={Boolean(accountBusyId)}
+                onClick={onCloseDeleteAccountDialog}
+                aria-label="關閉"
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-[#767680]/14 text-[#6E6E73] transition active:scale-95 dark:bg-[#767680]/28 dark:text-[#AEAEB2]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {pendingDeleteAccount.usageCount === 0 ? (
+              <p className="mb-4 text-[13px] leading-relaxed text-[#6E6E73] dark:text-[#AEAEB2]">
+                此帳戶目前沒有任何交易紀錄，確定永久刪除「
+                <strong className="text-[#1D1D1F] dark:text-white">
+                  {pendingDeleteAccount.account.name}
+                </strong>
+                」？刪除後無法還原。
+              </p>
+            ) : (
+              <div className="mb-4 space-y-2.5">
+                <p className="text-[13px] leading-relaxed text-[#6E6E73] dark:text-[#AEAEB2]">
+                  帳戶「
+                  <strong className="text-[#1D1D1F] dark:text-white">
+                    {pendingDeleteAccount.account.name}
+                  </strong>
+                  」有{' '}
+                  <strong className="tabular-nums text-[#1D1D1F] dark:text-white">
+                    {pendingDeleteAccount.usageCount}
+                  </strong>{' '}
+                  筆歷史交易紀錄，請選擇處理方式：
+                </p>
+
+                {pendingDeleteAccount.account.isActive && (
+                  <button
+                    type="button"
+                    onClick={() => onChangeDeleteAccountMode('archive')}
+                    className={`w-full rounded-xl border p-3 text-left transition ${
+                      deleteAccountMode === 'archive'
+                        ? 'border-[#007AFF] bg-[#007AFF]/10 dark:border-[#0A84FF] dark:bg-[#0A84FF]/18'
+                        : 'border-black/[0.08] bg-white dark:border-white/[0.1] dark:bg-[#2C2C2E]'
+                    }`}
+                  >
+                    <p className="text-[13px] font-semibold text-[#1D1D1F] dark:text-white">
+                      改為封存（推薦・保留歷史對數）
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[#8E8E93]">
+                      從日常選單隱藏，但完整保留所有歷史交易與結餘紀錄，隨時可解除封存。
+                    </p>
+                  </button>
+                )}
+
+                {deleteAccountReassignCandidates.length > 0 && (
+                  <div
+                    className={`rounded-xl border p-3 transition ${
+                      deleteAccountMode === 'reassign'
+                        ? 'border-[#007AFF] bg-[#007AFF]/10 dark:border-[#0A84FF] dark:bg-[#0A84FF]/18'
+                        : 'border-black/[0.08] bg-white dark:border-white/[0.1] dark:bg-[#2C2C2E]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onChangeDeleteAccountMode('reassign')}
+                      className="w-full text-left"
+                    >
+                      <p className="text-[13px] font-semibold text-[#1D1D1F] dark:text-white">
+                        轉移歷史交易到其他帳戶後刪除
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-[#8E8E93]">
+                        把 {pendingDeleteAccount.usageCount} 筆交易無損搬去同類型帳戶，再永久刪除此帳戶。
+                      </p>
+                    </button>
+                    {deleteAccountMode === 'reassign' && (
+                      <select
+                        value={deleteAccountTargetId}
+                        onChange={(e) => onChangeDeleteAccountTargetId(e.target.value)}
+                        className="mt-2.5 w-full rounded-lg border border-black/[0.08] bg-white px-2.5 py-2 text-[12px] font-medium text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#1C1C1E] dark:text-white"
+                      >
+                        {deleteAccountReassignCandidates.map((cand) => (
+                          <option key={cand.id} value={cand.id}>
+                            {cand.name}
+                            {!cand.isActive ? '（已封存）' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => onChangeDeleteAccountMode('purge')}
+                  className={`w-full rounded-xl border p-3 text-left transition ${
+                    deleteAccountMode === 'purge'
+                      ? 'border-[#FF3B30] bg-[#FF3B30]/10 dark:border-[#FF453A] dark:bg-[#FF453A]/18'
+                      : 'border-black/[0.08] bg-white dark:border-white/[0.1] dark:bg-[#2C2C2E]'
+                  }`}
+                >
+                  <p className="text-[13px] font-semibold text-[#FF3B30] dark:text-[#FF453A]">
+                    連同 {pendingDeleteAccount.usageCount} 筆歷史交易一併永久刪除
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[#8E8E93]">
+                    不可還原，並會自動重算其他受影響帳戶的結餘。
+                  </p>
+                </button>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                disabled={Boolean(accountBusyId)}
+                onClick={onCloseDeleteAccountDialog}
+                className="min-h-[44px] rounded-[14px] bg-[#767680]/14 py-2.5 text-[14px] font-semibold text-[#1D1D1F] transition active:opacity-75 dark:bg-[#767680]/28 dark:text-white"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={
+                  Boolean(accountBusyId) ||
+                  (pendingDeleteAccount.usageCount > 0 &&
+                    deleteAccountMode === 'reassign' &&
+                    !deleteAccountTargetId)
+                }
+                onClick={onConfirmDeleteAccount}
+                className={`min-h-[44px] rounded-[14px] py-2.5 text-[14px] font-semibold text-white transition active:opacity-80 disabled:opacity-50 ${
+                  pendingDeleteAccount.usageCount > 0 && deleteAccountMode === 'archive'
+                    ? 'bg-[#FF9500] dark:bg-[#FF9F0A]'
+                    : 'bg-[#FF3B30] dark:bg-[#FF453A]'
+                }`}
+              >
+                {accountBusyId === pendingDeleteAccount.account.id
+                  ? '處理中...'
+                  : pendingDeleteAccount.usageCount === 0
+                    ? '確認永久刪除'
+                    : deleteAccountMode === 'archive'
+                      ? '確認封存'
+                      : deleteAccountMode === 'reassign'
+                        ? '轉移並刪除'
+                        : '確認一併刪除'}
               </button>
             </div>
           </>

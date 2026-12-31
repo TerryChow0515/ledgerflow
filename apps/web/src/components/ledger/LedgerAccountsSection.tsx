@@ -13,6 +13,7 @@ import {
   Scale,
   Sparkles,
   Star,
+  Trash2,
   TrendingUp,
   X,
 } from 'lucide-react';
@@ -54,6 +55,7 @@ interface LedgerAccountsSectionProps {
   onRepayCreditCard?: (accountId: string, amountCents: number) => void;
   onReorderAccount: (index: number, direction: -1 | 1) => void;
   onArchiveAccount: (account: AccountDto, archive: boolean) => void;
+  onDeleteAccount: (account: AccountDto) => void;
   onPortfolioChanged?: (message?: string) => void;
 }
 
@@ -72,6 +74,7 @@ export function LedgerAccountsSection({
   onRepayCreditCard,
   onReorderAccount,
   onArchiveAccount,
+  onDeleteAccount,
   onPortfolioChanged,
 }: LedgerAccountsSectionProps) {
   const [vaultSnap, setVaultSnap] = useState<LedgerVaultData | null>(null);
@@ -746,6 +749,16 @@ export function LedgerAccountsSection({
                     <Archive className="h-3 w-3" />
                     封存
                   </button>
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => onDeleteAccount(acc)}
+                    title="刪除帳戶"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#FF3B30]/25 bg-white px-2 py-1 text-[11px] font-medium text-[#FF3B30] transition hover:bg-[#FF3B30]/10 dark:border-[#FF453A]/30 dark:bg-[#2C2C2E] dark:text-[#FF453A] dark:hover:bg-[#FF453A]/18"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    刪除
+                  </button>
                 </div>
               )}
             </div>
@@ -781,15 +794,27 @@ export function LedgerAccountsSection({
                       結餘：{displayHkd(acc.balanceCents, hideAmounts)}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    disabled={accountBusyId === acc.id}
-                    onClick={() => onArchiveAccount(acc, false)}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-[#007AFF] ring-1 ring-black/[0.08] transition active:opacity-75 dark:bg-[#1C1C1E] dark:text-[#0A84FF] dark:ring-white/[0.1]"
-                  >
-                    <ArchiveRestore className="h-3 w-3" />
-                    解除封存
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={accountBusyId === acc.id}
+                      onClick={() => onArchiveAccount(acc, false)}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-[#007AFF] ring-1 ring-black/[0.08] transition active:opacity-75 dark:bg-[#1C1C1E] dark:text-[#0A84FF] dark:ring-white/[0.1]"
+                    >
+                      <ArchiveRestore className="h-3 w-3" />
+                      解除封存
+                    </button>
+                    <button
+                      type="button"
+                      disabled={accountBusyId === acc.id}
+                      onClick={() => onDeleteAccount(acc)}
+                      aria-label={`刪除 ${acc.name}`}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-semibold text-[#FF3B30] ring-1 ring-[#FF3B30]/25 transition active:opacity-75 dark:bg-[#1C1C1E] dark:text-[#FF453A] dark:ring-[#FF453A]/30"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      刪除
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>

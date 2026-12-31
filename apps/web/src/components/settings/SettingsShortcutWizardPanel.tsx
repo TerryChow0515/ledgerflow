@@ -4,6 +4,9 @@ import type { QuickTemplateDto } from '@ledgerflow/shared';
 import { displayHkd, usePrivacyMode } from '../../lib/privacy';
 import { IconBadge } from '../EntityIcon';
 import {
+  APPLE_INTELLIGENCE_SHORTCUT_FIELDS,
+  buildAppleIntelligenceShortcutPrompt,
+  buildAppleIntelligenceShortcutUrlTemplate,
   buildSiriAiManualReviewRulePrompt,
   getOrCreateShortcutToken,
   processShortcutAutoEntryUrl,
@@ -46,6 +49,9 @@ export function SettingsShortcutWizardPanel({
   const [copied, setCopied] = useState(false);
   const [copiedSms, setCopiedSms] = useState(false);
   const [copiedSiriRule, setCopiedSiriRule] = useState(false);
+  const [copiedAiDictPrompt, setCopiedAiDictPrompt] = useState(false);
+  const [copiedAiDictUrl, setCopiedAiDictUrl] = useState(false);
+  const [siriGuideTab, setSiriGuideTab] = useState<'apple_intel' | 'generic'>('apple_intel');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
   const [testingSms, setTestingSms] = useState(false);
@@ -72,6 +78,20 @@ export function SettingsShortcutWizardPanel({
     [appBaseUrl, accountNames, categoryNames],
   );
 
+  const appleIntelPrompt = useMemo(
+    () =>
+      buildAppleIntelligenceShortcutPrompt({
+        accountNames,
+        categoryNames,
+      }),
+    [accountNames, categoryNames],
+  );
+
+  const appleIntelUrlTemplate = useMemo(
+    () => buildAppleIntelligenceShortcutUrlTemplate(appBaseUrl),
+    [appBaseUrl],
+  );
+
   async function handleCopySiriRule() {
     try {
       await navigator.clipboard.writeText(siriReviewPrompt);
@@ -81,6 +101,30 @@ export function SettingsShortcutWizardPanel({
       showToast('已複製 Siri / AI 人手核對記帳規則');
     } catch {
       setError('無法自動複製，請手動長按複製下方規則');
+    }
+  }
+
+  async function handleCopyAppleIntelPrompt() {
+    try {
+      await navigator.clipboard.writeText(appleIntelPrompt);
+      setCopiedAiDictPrompt(true);
+      triggerHaptic('success');
+      window.setTimeout(() => setCopiedAiDictPrompt(false), 2000);
+      showToast('已複製 Apple Intelligence 字典提示詞');
+    } catch {
+      setError('無法自動複製，請手動長按複製提示詞');
+    }
+  }
+
+  async function handleCopyAppleIntelUrl() {
+    try {
+      await navigator.clipboard.writeText(appleIntelUrlTemplate);
+      setCopiedAiDictUrl(true);
+      triggerHaptic('success');
+      window.setTimeout(() => setCopiedAiDictUrl(false), 2000);
+      showToast('已複製「打開 URL」單行範本');
+    } catch {
+      setError('無法自動複製，請手動長按複製範本');
     }
   }
 
@@ -217,26 +261,112 @@ export function SettingsShortcutWizardPanel({
           </button>
         </div>
 
-        <div className="rounded-2xl bg-[#1C1C1E] p-3 text-[11px] text-[#F2F2F7] dark:bg-black">
-          <pre className="select-text max-h-56 overflow-auto whitespace-pre-wrap break-all font-mono leading-relaxed">
-            {siriReviewPrompt}
-          </pre>
+        <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#F2F2F7] p-1 dark:bg-[#1C1C1E]">
+          <button
+            type="button"
+            onClick={() => setSiriGuideTab('apple_intel')}
+            className={`rounded-lg py-1.5 text-[11px] font-semibold transition-colors ${
+              siriGuideTab === 'apple_intel'
+                ? 'bg-white text-[#1D1D1F] shadow-xs dark:bg-[#3A3A3C] dark:text-white'
+                : 'text-[#6E6E73] dark:text-[#98989D]'
+            }`}
+          >
+            Apple Intelligence 捷徑（字典）
+          </button>
+          <button
+            type="button"
+            onClick={() => setSiriGuideTab('generic')}
+            className={`rounded-lg py-1.5 text-[11px] font-semibold transition-colors ${
+              siriGuideTab === 'generic'
+                ? 'bg-white text-[#1D1D1F] shadow-xs dark:bg-[#3A3A3C] dark:text-white'
+                : 'text-[#6E6E73] dark:text-[#98989D]'
+            }`}
+          >
+            通用 Siri / ChatGPT / Gemini
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void handleCopySiriRule()}
-          className="flex w-full items-center justify-center gap-1.5 rounded-[14px] bg-[#5856D6] py-3 text-[13px] font-semibold text-white transition active:opacity-80 dark:bg-[#5E5CE6]"
-        >
-          {copiedSiriRule ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-          {copiedSiriRule ? '已複製 Siri / AI 規則' : '一鍵複製 Siri / AI 記帳規則'}
-        </button>
+        {siriGuideTab === 'apple_intel' ? (
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="text-[10px] font-semibold text-[#6E6E73] dark:text-[#98989D]">
+                9 個字典欄位：
+              </span>
+              {APPLE_INTELLIGENCE_SHORTCUT_FIELDS.map((field) => (
+                <code
+                  key={field}
+                  className="rounded bg-[#5856D6]/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]"
+                >
+                  {field}
+                </code>
+              ))}
+            </div>
 
-        <ol className="list-decimal space-y-1 rounded-2xl bg-[#F2F2F7]/85 p-3 pl-7 text-[11px] leading-relaxed text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]">
-          <li>複製上方規則，貼入 iPhone 捷徑「詢問 ChatGPT／Siri AI」或自訂指令。</li>
-          <li>影收據／傳截圖或口述消費後，AI 會先輸出 3 行摘要＋一條安全草稿連結（<code className="font-mono">review=1</code>）。</li>
-          <li>撳開連結即會帶齊商戶、金額、外幣、帳戶、分類與日期，由你親眼核對後先撳「完成」入帳。</li>
-        </ol>
+            <div className="rounded-2xl bg-[#1C1C1E] p-3 text-[11px] text-[#F2F2F7] dark:bg-black">
+              <div className="mb-1.5 flex items-center justify-between gap-2 text-[#98989D]">
+                <span>1.「使用 Cloud 模型」提示詞</span>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyAppleIntelPrompt()}
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-semibold text-[#30D158]"
+                >
+                  {copiedAiDictPrompt ? <Check className="h-3 w-3 shrink-0" /> : <Copy className="h-3 w-3 shrink-0" />}
+                  {copiedAiDictPrompt ? '已複製' : '複製提示詞'}
+                </button>
+              </div>
+              <pre className="select-text max-h-48 overflow-auto whitespace-pre-wrap break-all font-mono leading-relaxed">
+                {appleIntelPrompt}
+              </pre>
+            </div>
+
+            <div className="rounded-2xl bg-[#1C1C1E] p-3 text-[11px] text-[#F2F2F7] dark:bg-black">
+              <div className="mb-1.5 flex items-center justify-between gap-2 text-[#98989D]">
+                <span>2.「文字 → 打開 URL」單行網址範本</span>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyAppleIntelUrl()}
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-semibold text-[#30D158]"
+                >
+                  {copiedAiDictUrl ? <Check className="h-3 w-3 shrink-0" /> : <Copy className="h-3 w-3 shrink-0" />}
+                  {copiedAiDictUrl ? '已複製' : '複製網址'}
+                </button>
+              </div>
+              <code className="select-text block break-all font-mono leading-relaxed">
+                {appleIntelUrlTemplate}
+              </code>
+            </div>
+
+            <ol className="list-decimal space-y-1 rounded-2xl bg-[#F2F2F7]/85 p-3 pl-7 text-[11px] leading-relaxed text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]">
+              <li>於捷徑頂部設定「從共享工作表接收」，加入「<strong className="text-[#1D1D1F] dark:text-white">使用 Cloud 模型</strong>」並貼上提示詞及建立上述 9 個字典欄位。</li>
+              <li>分別加「<strong className="text-[#1D1D1F] dark:text-white">URL 編碼</strong>」處理 <code className="font-mono">merchant</code>、<code className="font-mono">category</code>、<code className="font-mono">card</code>、<code className="font-mono">to</code>、<code className="font-mono">date</code>、<code className="font-mono">note</code>（避免中文或空格令網址失效）。</li>
+              <li>想先預覽可加一個「顯示提示」顯示商戶／金額／日期摘要；接著加「<strong className="text-[#1D1D1F] dark:text-white">文字</strong>」只放純一條單行網址（不可夾摘要文字）。</li>
+              <li>最後一步必須用「<strong className="text-[#1D1D1F] dark:text-white">打開 URL</strong>」（唔好用「顯示」），先會自動跳入 LedgerFlow 彈出人工核對窗！</li>
+            </ol>
+          </div>
+        ) : (
+          <>
+            <div className="rounded-2xl bg-[#1C1C1E] p-3 text-[11px] text-[#F2F2F7] dark:bg-black">
+              <pre className="select-text max-h-56 overflow-auto whitespace-pre-wrap break-all font-mono leading-relaxed">
+                {siriReviewPrompt}
+              </pre>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handleCopySiriRule()}
+              className="flex w-full items-center justify-center gap-1.5 rounded-[14px] bg-[#5856D6] py-3 text-[13px] font-semibold text-white transition active:opacity-80 dark:bg-[#5E5CE6]"
+            >
+              {copiedSiriRule ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+              {copiedSiriRule ? '已複製 Siri / AI 規則' : '一鍵複製 Siri / AI 記帳規則'}
+            </button>
+
+            <ol className="list-decimal space-y-1 rounded-2xl bg-[#F2F2F7]/85 p-3 pl-7 text-[11px] leading-relaxed text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#AEAEB2]">
+              <li>複製上方規則，貼入 iPhone 捷徑「詢問 ChatGPT／Siri AI」或自訂指令。</li>
+              <li>影收據／傳截圖或口述消費後，AI 會先輸出 3 行摘要＋一條安全草稿連結（<code className="font-mono">review=1</code>）。</li>
+              <li>撳開連結即會帶齊商戶、金額、外幣、帳戶、分類與日期，由你親眼核對後先撳「完成」入帳。</li>
+            </ol>
+          </>
+        )}
       </section>
 
       <section className="ios-card space-y-3 p-4">

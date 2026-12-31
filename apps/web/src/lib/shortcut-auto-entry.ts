@@ -88,6 +88,80 @@ export function isShortcutTokenValid(candidate: string | null | undefined): bool
   }
 }
 
+function detectShortcutCurrencyFromAmount(raw: string): string | null {
+  if (/(?:HK\$|港元|港幣|\bHKD\b)/i.test(raw)) return 'HKD';
+  if (/(?:NT\$|新台幣|台幣|\bTWD\b)/i.test(raw)) return 'TWD';
+  if (/(?:CN¥|\bRMB\b|\bCNY\b|人民幣|人民币)/i.test(raw)) return 'CNY';
+  if (/(?:US\$|\bUSD\b)/i.test(raw)) return 'USD';
+  if (/(?:S\$|\bSGD\b)/i.test(raw)) return 'SGD';
+  if (/(?:A\$|\bAUD\b)/i.test(raw)) return 'AUD';
+  if (/(?:C\$|\bCAD\b)/i.test(raw)) return 'CAD';
+  if (/(?:₩|원|\bKRW\b)/i.test(raw)) return 'KRW';
+  if (/(?:฿|บาท|\bTHB\b)/i.test(raw)) return 'THB';
+  if (/(?:€|\bEUR\b)/i.test(raw)) return 'EUR';
+  if (/(?:£|\bGBP\b)/i.test(raw)) return 'GBP';
+  if (/(?:[¥￥円]|\bJPY\b)/i.test(raw)) return 'JPY';
+  return null;
+}
+
+function normalizeShortcutAmountAndCurrency(
+  rawAmount: string,
+  rawCurrency: string,
+): { cents: number; currency: string } | null {
+  const inferred = detectShortcutCurrencyFromAmount(rawAmount);
+  const cleanedNumeric = rawAmount
+    .trim()
+    .replace(
+      /^(?:HK\$|US\$|NT\$|S\$|A\$|C\$|CN¥|港元|港幣|新台幣|台幣|人民幣|人民币|\b(?:HKD|JPY|TWD|KRW|USD|EUR|GBP|CNY|RMB|THB|SGD|AUD|CAD)\b|[¥￥$€£₩฿])\s*/i,
+      '',
+    )
+    .replace(/\s*(?:円|원|บาท|\b(?:HKD|JPY|TWD|KRW|USD|EUR|GBP|CNY|RMB|THB|SGD|AUD|CAD)\b)\s*$/i, '')
+    .replace(/[,\s]/g, '');
+  if (!cleanedNumeric) return null;
+  let cents: number;
+  try {
+    cents = parseHkdStringToCents(cleanedNumeric);
+  } catch {
+    return null;
+  }
+  if (cents <= 0) return null;
+  const cleanRawCur = rawCurrency.trim().toUpperCase();
+  const hasExplicitForeignRawCur = /^[A-Z]{3}$/.test(cleanRawCur) && cleanRawCur !== 'HKD';
+  const currency = hasExplicitForeignRawCur
+    ? cleanRawCur
+    : inferred && inferred !== 'HKD'
+      ? inferred
+      : /^[A-Z]{3}$/.test(cleanRawCur)
+        ? cleanRawCur
+        : 'HKD';
+  return { cents, currency };
+}
+
+function parseShortcutDateToIso(rawDate: string): string | null {
+  const trimmed = rawDate.trim();
+  if (!trimmed) return null;
+  const flexMatch = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(
+    trimmed,
+  );
+  if (flexMatch) {
+    const year = flexMatch[1]!;
+    const month = flexMatch[2]!.padStart(2, '0');
+    const day = flexMatch[3]!.padStart(2, '0');
+    const hour = (flexMatch[4] ?? '12').padStart(2, '0');
+    const minute = flexMatch[5] ?? '00';
+    const second = flexMatch[6] ?? '00';
+    const candidate = `${year}-${month}-${day}T${hour}:${minute}:${second}+08:00`;
+    if (Number.isFinite(Date.parse(candidate))) {
+      return candidate;
+    }
+  }
+  const parsedMs = Date.parse(trimmed);
+  if (Number.isFinite(parsedMs)) {
+    return new Date(parsedMs).toISOString();
+  }
+  return null;
+}
+
 async function resolveShortcutDraft(search: string): Promise<{
   txKind: 'expense' | 'income' | 'refund' | 'transfer';
   merchantName: string;
@@ -121,8 +195,11 @@ async function resolveShortcutDraft(search: string): Promise<{
   const rawDate = (params.get('date') ?? params.get('occurredAt') ?? '').trim();
   const rawSms = (params.get('sms') ?? params.get('text') ?? params.get('msg') ?? '').trim();
   const rawMerchant = (params.get('merchant') ?? params.get('merchantName') ?? '').trim();
-  const rawCard = (params.get('card') ?? params.get('account') ?? params.get('accountName') ?? '').trim();
-  const rawToCard = (params.get('to') ?? params.get('counterAccount') ?? '').trim();
+  const rawCardOriginal = (params.get('card') ?? params.get('account') ?? params.get('accountName') ?? '').trim();
+  const rawToCardOriginal = (params.get('to') ?? params.get('counterAccount') ?? '').trim();
+  const embeddedToMatch = /^(.*?)&to=([^&]*)(?:&.*)?$/i.exec(rawCardOriginal);
+  const rawCard = embeddedToMatch ? embeddedToMatch[1]!.trim() : rawCardOriginal;
+  const rawToCard = rawToCardOriginal || (embeddedToMatch ? embeddedToMatch[2]!.trim() : '');
   const rawCategory = (params.get('category') ?? params.get('cat') ?? '').trim();
   const rawPreset = (params.get('preset') ?? params.get('template') ?? '').trim();
   const rawKind = (params.get('kind') ?? params.get('txKind') ?? 'expense').toLowerCase();
@@ -190,12 +267,12 @@ async function resolveShortcutDraft(search: string): Promise<{
     : null;
 
   let originalAmountCents: number;
+  let inferredCurrency = /^[A-Z]{3}$/.test(rawCurrency) ? rawCurrency : 'HKD';
   if (rawAmount) {
-    try {
-      originalAmountCents = parseHkdStringToCents(rawAmount);
-    } catch {
-      return null;
-    }
+    const normalizedAmt = normalizeShortcutAmountAndCurrency(rawAmount, rawCurrency);
+    if (!normalizedAmt) return null;
+    originalAmountCents = normalizedAmt.cents;
+    inferredCurrency = normalizedAmt.currency;
   } else if (matchedPreset?.amountCents && matchedPreset.amountCents > 0) {
     originalAmountCents = matchedPreset.amountCents;
   } else {
@@ -203,7 +280,7 @@ async function resolveShortcutDraft(search: string): Promise<{
   }
   if (originalAmountCents <= 0) return null;
 
-  const originalCurrency = /^[A-Z]{3}$/.test(rawCurrency) ? rawCurrency : 'HKD';
+  const originalCurrency = inferredCurrency;
   const currencyInfo = getCurrencyInfo(originalCurrency);
   const fxRate = originalCurrency !== 'HKD' ? currencyInfo.defaultRateToHkd : 1;
   const amountCents =
@@ -211,19 +288,7 @@ async function resolveShortcutDraft(search: string): Promise<{
       ? convertForeignCentsToHkdCents(originalAmountCents, fxRate)
       : originalAmountCents;
 
-  let occurredAt = new Date().toISOString();
-  if (rawDate) {
-    const ymdhm = /^(\d{4}-\d{2}-\d{2})(?:[T\s](\d{2}:\d{2})(?::(\d{2}))?)?$/.exec(rawDate);
-    if (ymdhm) {
-      const timePart = ymdhm[2] ? `${ymdhm[2]}:${ymdhm[3] ?? '00'}` : '12:00:00';
-      const candidate = `${ymdhm[1]}T${timePart}+08:00`;
-      if (Number.isFinite(Date.parse(candidate))) {
-        occurredAt = candidate;
-      }
-    } else if (Number.isFinite(Date.parse(rawDate))) {
-      occurredAt = new Date(Date.parse(rawDate)).toISOString();
-    }
-  }
+  const occurredAt = parseShortcutDateToIso(rawDate) ?? new Date().toISOString();
 
   const merchantName = (rawMerchant || matchedPreset?.merchantName || 'Apple Pay 消費')
     .trim()
@@ -398,15 +463,68 @@ export function buildSiriAiManualReviewRulePrompt(options: {
   return [
     '你係我嘅香港記帳助手。當我俾你收據相、轉帳截圖、短訊或口述消費時，請嚴格跟隨以下規則：',
     '1. 私隱保護：絕對唔好輸出任何銀行帳號、八達通卡號、完整信用卡號、身份證號、電話或住址。',
-    '2. 正確金額：只抽「最終實付總額」；忽略「小計」、「找贖／找零」、「餘額／Balance」、「人數（例如 合計:2人）」、「折扣／積分」。',
+    '2. 正確金額：只抽「最終實付總額」；amount 只填純數字（例如 9400 或 289.06，唔好加 $、¥ 或逗號）；忽略「小計」、「找贖／找零」、「餘額／Balance」、「人數（例如 合計:2人）」、「折扣／積分」。',
     '3. 種類判斷（kind）：一般消費填 expense、收入填 income、退款填 refund、自己帳戶互轉／還卡數／增值八達通填 transfer。',
     '4. 幣種（currency）：港幣填 HKD；外幣填 3 位代碼（如 JPY、TWD、KRW、EUR、GBP、USD、CNY、THB）。',
     `5. 帳戶（card）：優先從我嘅帳戶揀：${accountsLine}（如係 transfer，另用 &to= 填收款帳戶）。`,
     `6. 分類（category）：優先從我嘅分類揀：${categoriesLine}（如唔肯定留空）。`,
-    '7. 日期（date）：用 YYYY-MM-DDTHH:mm（香港時間）；見唔到時間就用 12:00；見唔到日期就留空。',
+    '7. 日期（date）：用 YYYY-MM-DD（或 YYYY-MM-DDTHH:mm 香港時間，切勿留空白）；見唔到日期就留空。',
     '8. 輸出格式：先用 3 行簡短列畀我人手核對（商戶／金額／日期＋帳戶＋分類），再輸出 1 條可點擊連結（必須保留 review=1，所有中文及空白做 URL 編碼，絕對唔好自己改寫網址結構）：',
     `${cleanBase}?auto=1&review=1&merchant=<商戶>&amount=<實付數字>&currency=<幣種>&kind=<種類>&category=<分類>&card=<帳戶>&date=<YYYY-MM-DDTHH:mm>&note=<簡短無敏感備註>`,
   ].join('\n');
+}
+
+export const APPLE_INTELLIGENCE_SHORTCUT_FIELDS = [
+  'merchant',
+  'amount',
+  'currency',
+  'kind',
+  'category',
+  'card',
+  'to',
+  'date',
+  'note',
+] as const;
+
+/**
+ * 專為 iPhone Apple Intelligence「使用 Cloud 模型」＋ 結構化字典輸出（Structured Output）
+ * 設計的零權杖提示詞（強制純數字金額、無空白日期與獨立 to 轉帳欄）。
+ */
+export function buildAppleIntelligenceShortcutPrompt(options: {
+  accountNames?: string[];
+  categoryNames?: string[];
+}): string {
+  const accountsLine =
+    options.accountNames && options.accountNames.length > 0
+      ? options.accountNames.slice(0, 16).join(' / ')
+      : '銀行戶口 / 信用卡 / 八達通 / 現金 / PayMe / AlipayHK';
+  const categoriesLine =
+    options.categoryNames && options.categoryNames.length > 0
+      ? options.categoryNames.slice(0, 16).join(' / ')
+      : '餐飲 / 交通 / 日常雜費 / 娛樂購物 / 固定訂閱 / 醫療保健';
+
+  return [
+    '你係香港記帳助手。請分析輸入內容，只填寫以下結構化字典欄位：',
+    '嚴格規則：',
+    '1. 私隱保護：絕對唔好輸出任何銀行帳號、八達通卡號、完整信用卡號、身份證號、電話或住址。',
+    '2. merchant：商戶或交易簡稱（移除開頭 ## 或多餘符號）。',
+    '3. amount：只填「最終實付總額」的純數字（例如 9400 或 289.06），切勿加 $、¥ 或逗號；忽略小計、找贖、餘額、人數、折扣。',
+    '4. currency：港幣填 HKD；外幣填 3 位代碼（如 JPY、TWD、KRW、EUR、GBP、USD、CNY、THB）。',
+    '5. kind：只可填 expense / income / refund / transfer。',
+    `6. card：只填付款帳戶名（優先從以下揀：${accountsLine}），切勿將 &to= 寫入 card 欄。`,
+    '7. to：僅當 kind 為 transfer 時填寫收款帳戶名；否則留空。',
+    `8. category：優先從以下揀：${categoriesLine}（唔肯定留空）。`,
+    '9. date：嚴格用 YYYY-MM-DD（唔好帶空格時間）；見唔到日期留空。',
+    '10. note：簡短無敏感備註（最多 20 字）。',
+  ].join('\n');
+}
+
+/**
+ * 回傳配合 iPhone 捷徑「文字」＋「打開 URL」動作使用的純一條單行網址範本（不含 token，強制 review=1）。
+ */
+export function buildAppleIntelligenceShortcutUrlTemplate(baseUrl: string): string {
+  const cleanBase = baseUrl.trim() || 'https://terrychow0515.github.io/ledgerflow/';
+  return `${cleanBase}?auto=1&review=1&merchant=<已編碼 merchant>&amount=<amount>&currency=<currency>&kind=<kind>&category=<已編碼 category>&card=<已編碼 card>&to=<已編碼 to>&date=<已編碼 date>&note=<已編碼 note>`;
 }
 
 /**

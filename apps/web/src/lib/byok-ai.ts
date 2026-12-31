@@ -930,6 +930,11 @@ export async function buildAiAssistantContextObject(options?: {
     cycleLabel: summary.cycleLabel,
     dailyAllowanceHkd: formatHkd(summary.safeToSpend.dailyAllowanceCents),
     safeToSpendHkd: formatHkd(summary.safeToSpend.safeToSpendCents),
+    remainingBudgetHkd:
+      typeof summary.safeToSpend.remainingBudgetCents === 'number'
+        ? formatHkd(summary.safeToSpend.remainingBudgetCents)
+        : null,
+    allowanceBasis: summary.safeToSpend.allowanceBasis ?? 'cash_only',
     liquidAssetsHkd: formatHkd(summary.safeToSpend.liquidAssetsCents),
     creditDebtHkd: formatHkd(summary.safeToSpend.creditDebtCents),
     freeLiquidHkd: formatHkd(freedom.freeLiquidCents),

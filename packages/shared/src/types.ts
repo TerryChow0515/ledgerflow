@@ -198,6 +198,8 @@ export interface ForeignCurrencySummaryItemDto {
 
 export type PacingStatus = 'healthy' | 'caution' | 'fast';
 
+export type SafeToSpendAllowanceBasis = 'budget' | 'cash_limit' | 'cash_only';
+
 export interface DashboardSummaryDto {
   monthKey: string;
   cycleLabel: string;
@@ -215,6 +217,9 @@ export interface DashboardSummaryDto {
     monthlySavingsGoalCents: number;
     reservedFundCents: number;
     safeToSpendCents: number;
+    remainingBudgetCents?: number | null;
+    effectiveSpendableCents?: number;
+    allowanceBasis?: SafeToSpendAllowanceBasis;
     daysUntilNextPayday: number;
     dailyAllowanceCents: number;
   };

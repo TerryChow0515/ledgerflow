@@ -1422,6 +1422,10 @@ export function App() {
                 onOpenQuickDraft={handleOpenQuickDraft}
                 onInstantTemplateLog={handleInstantTemplateLog}
                 onSinkingFundsChanged={() => void refreshCore('sinking_funds')}
+                onOpenBudgetSettings={() => {
+                  setSettingsSubViewReq('budget');
+                  setActiveTab('settings');
+                }}
               />
             )}
 

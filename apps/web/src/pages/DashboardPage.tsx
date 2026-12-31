@@ -98,6 +98,7 @@ interface DashboardPageProps {
   onOpenQuickDraft?: (draft: AiTransactionDraftItemDto | null) => void;
   onInstantTemplateLog?: (template: QuickTemplateDto) => Promise<void>;
   onSinkingFundsChanged?: () => void;
+  onOpenBudgetSettings?: () => void;
 }
 
 export function DashboardPage({
@@ -115,6 +116,7 @@ export function DashboardPage({
   onOpenQuickDraft,
   onInstantTemplateLog,
   onSinkingFundsChanged,
+  onOpenBudgetSettings,
 }: DashboardPageProps) {
   const [featureModules] = useFeatureModules();
   const [showBreakdown, setShowBreakdown] = useState(false);
@@ -301,6 +303,8 @@ export function DashboardPage({
 
   const { safeToSpend, pacing, envelopes, upcomingBills, alerts, pendingReviewCount } = summary;
   const isNegativeAllowance = safeToSpend.dailyAllowanceCents < 0;
+  const allowanceBasis = safeToSpend.allowanceBasis ?? 'cash_only';
+  const remainingBudgetCents = safeToSpend.remainingBudgetCents ?? null;
 
   const visibleEnvelopes = envelopes.filter((e) => e.allocatedCents > 0 || e.spentCents !== 0);
   const displayedEnvelopes = showAllEnvelopes ? visibleEnvelopes : visibleEnvelopes.slice(0, 4);
@@ -496,17 +500,62 @@ export function DashboardPage({
         </div>
 
         {/* 安全餘額 ＋ 展開詳細算式 */}
-        <div className="mt-3 flex items-center justify-between border-t border-black/[0.06] pt-3 text-[13px] dark:border-white/[0.08]">
-          <span className="text-[#6E6E73] dark:text-[#98989D]">
-            本期安全餘額
-            <strong className="ml-1.5 font-semibold tabular-nums text-[#1D1D1F] dark:text-white">
-              {displayHkd(safeToSpend.safeToSpendCents, hideAmounts)}
-            </strong>
-          </span>
+        <div className="mt-3 flex items-center justify-between gap-2 border-t border-black/[0.06] pt-3 text-[13px] dark:border-white/[0.08]">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            {allowanceBasis === 'budget' && remainingBudgetCents !== null ? (
+              <>
+                <span className="text-[#6E6E73] dark:text-[#98989D]">
+                  本期預算剩餘
+                  <strong
+                    className={`ml-1.5 font-semibold tabular-nums ${
+                      remainingBudgetCents < 0 && !hideAmounts
+                        ? 'text-[#FF3B30] dark:text-[#FF453A]'
+                        : 'text-[#1D1D1F] dark:text-white'
+                    }`}
+                  >
+                    {displayHkd(remainingBudgetCents, hideAmounts)}
+                  </strong>
+                </span>
+                <span className="rounded-full bg-[#007AFF]/10 px-2 py-0.5 text-[10px] font-semibold text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#64D2FF]">
+                  按預算上限
+                </span>
+              </>
+            ) : allowanceBasis === 'cash_limit' ? (
+              <>
+                <span className="text-[#6E6E73] dark:text-[#98989D]">
+                  現金安全餘額
+                  <strong className="ml-1.5 font-semibold tabular-nums text-[#1D1D1F] dark:text-white">
+                    {displayHkd(safeToSpend.safeToSpendCents, hideAmounts)}
+                  </strong>
+                </span>
+                <span className="rounded-full bg-[#FF9500]/14 px-2 py-0.5 text-[10px] font-semibold text-[#C93400] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]">
+                  受現金上限約束
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="text-[#6E6E73] dark:text-[#98989D]">
+                  流動安全餘額
+                  <strong className="ml-1.5 font-semibold tabular-nums text-[#1D1D1F] dark:text-white">
+                    {displayHkd(safeToSpend.safeToSpendCents, hideAmounts)}
+                  </strong>
+                </span>
+                {onOpenBudgetSettings && (
+                  <button
+                    type="button"
+                    onClick={onOpenBudgetSettings}
+                    className="rounded-full bg-[#FF9500]/14 px-2 py-0.5 text-[10px] font-semibold text-[#C93400] active:opacity-70 dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]"
+                  >
+                    未設預算・去設定
+                  </button>
+                )}
+              </>
+            )}
+          </div>
           <button
             type="button"
             onClick={() => setShowBreakdown((v) => !v)}
-            className="inline-flex items-center gap-0.5 font-medium text-[#007AFF] active:opacity-60 dark:text-[#0A84FF]"
+            className="inline-flex shrink-0 items-center gap-0.5 font-medium text-[#007AFF] active:opacity-60 dark:text-[#0A84FF]"
           >
             {showBreakdown ? '收合' : '明細'}
             {showBreakdown ? (
@@ -519,6 +568,34 @@ export function DashboardPage({
 
         {showBreakdown && (
           <div className="mt-3 space-y-2 rounded-2xl bg-[#F2F2F7]/90 p-3.5 text-[12px] animate-fade-in dark:bg-black/40">
+            {remainingBudgetCents !== null && (
+              <>
+                <div className="flex justify-between">
+                  <span className="text-[#6E6E73] dark:text-[#98989D]">本期分類預算總額</span>
+                  <span className="font-semibold tabular-nums text-[#1D1D1F] dark:text-white">
+                    {displayHkd(pacing.variableBudgetTotalCents, hideAmounts)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#6E6E73] dark:text-[#98989D]">減：本期已計入預算淨支出</span>
+                  <span className="font-medium tabular-nums text-[#1D1D1F] dark:text-white">
+                    -{displayHkd(pacing.netVariableSpendCents, hideAmounts)}
+                  </span>
+                </div>
+                <div className="flex justify-between border-b border-black/[0.06] pb-2 font-semibold dark:border-white/[0.08]">
+                  <span className="text-[#1D1D1F] dark:text-white">＝ 本期預算剩餘</span>
+                  <span
+                    className={`tabular-nums ${
+                      remainingBudgetCents < 0 && !hideAmounts
+                        ? 'text-[#FF3B30] dark:text-[#FF453A]'
+                        : 'text-[#34C759] dark:text-[#30D158]'
+                    }`}
+                  >
+                    {displayHkd(remainingBudgetCents, hideAmounts)}
+                  </span>
+                </div>
+              </>
+            )}
             <div className="flex justify-between">
               <span className="text-[#6E6E73] dark:text-[#98989D]">流動資產總額</span>
               <span
@@ -555,12 +632,27 @@ export function DashboardPage({
                 -{displayHkd(safeToSpend.reservedFundCents, hideAmounts)}
               </span>
             </div>
+            <div className="flex justify-between font-semibold text-[#1D1D1F] dark:text-white">
+              <span>＝ 流動安全餘額</span>
+              <span className="tabular-nums">
+                {displayHkd(safeToSpend.safeToSpendCents, hideAmounts)}
+              </span>
+            </div>
             <div className="flex justify-between border-t border-black/[0.08] pt-2 font-semibold text-[#1D1D1F] dark:border-white/[0.1] dark:text-white">
-              <span>Safe-to-Spend ÷ {safeToSpend.daysUntilNextPayday} 天</span>
+              <span>
+                {allowanceBasis === 'budget'
+                  ? `取較低者（本期預算剩餘）÷ ${safeToSpend.daysUntilNextPayday} 天`
+                  : allowanceBasis === 'cash_limit'
+                    ? `取較低者（流動安全餘額）÷ ${safeToSpend.daysUntilNextPayday} 天`
+                    : `流動安全餘額 ÷ ${safeToSpend.daysUntilNextPayday} 天`}
+              </span>
               <span className="tabular-nums text-[#007AFF] dark:text-[#0A84FF]">
                 {displayHkd(safeToSpend.dailyAllowanceCents, hideAmounts)} / 日
               </span>
             </div>
+            <p className="text-[11px] leading-relaxed text-[#8E8E93]">
+              帳戶初始化餘額屬個人存款，不會直接當成本月花費；每日額度以「本期預算剩餘」與「流動安全餘額」較低者分攤。
+            </p>
             <div className="flex justify-between text-[11px] text-[#8E8E93]">
               <span>帳期 {summary.cycleLabel}</span>
               <span className="tabular-nums">

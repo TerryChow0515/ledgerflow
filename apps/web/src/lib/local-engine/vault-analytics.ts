@@ -22,6 +22,7 @@ import {
   type JournalEntryDto,
   type LedgerResponseDto,
   type PacingStatus,
+  type SafeToSpendAllowanceBasis,
   type TagBreakdownDto,
   type TransactionKind,
   type TransactionStatus,
@@ -358,8 +359,6 @@ export async function computeLocalDashboardSummary(now = new Date()): Promise<Da
 
   const safeToSpendCents =
     netLiquidAssetsCents - remainingFixedBillsCents - monthlySavingsGoalCents - reservedFundCents;
-  const daysUntilNextPayday = Math.max(1, cycle.daysUntilNextPayday);
-  const dailyAllowanceCents = Math.trunc(safeToSpendCents / daysUntilNextPayday);
 
   const envelopes = buildEnvelopeDtos(
     vault,
@@ -375,6 +374,21 @@ export async function computeLocalDashboardSummary(now = new Date()): Promise<Da
     if (e.txKind === 'refund') return sum - e.amountCents;
     return sum;
   }, 0);
+
+  const remainingBudgetCents =
+    variableBudgetTotalCents > 0 ? variableBudgetTotalCents - netVariableSpendCents : null;
+  const allowanceBasis: SafeToSpendAllowanceBasis =
+    remainingBudgetCents === null
+      ? 'cash_only'
+      : remainingBudgetCents <= safeToSpendCents
+        ? 'budget'
+        : 'cash_limit';
+  const effectiveSpendableCents =
+    remainingBudgetCents === null
+      ? safeToSpendCents
+      : Math.min(remainingBudgetCents, safeToSpendCents);
+  const daysUntilNextPayday = Math.max(1, cycle.daysUntilNextPayday);
+  const dailyAllowanceCents = Math.trunc(effectiveSpendableCents / daysUntilNextPayday);
 
   const spendProgress =
     variableBudgetTotalCents > 0 ? Math.max(0, netVariableSpendCents) / variableBudgetTotalCents : 0;
@@ -441,6 +455,9 @@ export async function computeLocalDashboardSummary(now = new Date()): Promise<Da
       monthlySavingsGoalCents,
       reservedFundCents,
       safeToSpendCents,
+      remainingBudgetCents,
+      effectiveSpendableCents,
+      allowanceBasis,
       daysUntilNextPayday,
       dailyAllowanceCents,
     },

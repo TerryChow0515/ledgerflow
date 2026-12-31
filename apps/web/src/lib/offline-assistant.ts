@@ -632,9 +632,14 @@ export async function askOfflineLocalAssistant(
         requiresConfirmation: false,
       };
     }
+    const allowanceSummaryLine =
+      summary.safeToSpend.allowanceBasis === 'budget' &&
+      typeof summary.safeToSpend.remainingBudgetCents === 'number'
+        ? `今日安全可支配：${formatHkd(summary.safeToSpend.dailyAllowanceCents)} / 日（本期預算剩餘 ${formatHkd(summary.safeToSpend.remainingBudgetCents)} · 流動安全餘額 ${formatHkd(summary.safeToSpend.safeToSpendCents)}）`
+        : `今日安全可支配：${formatHkd(summary.safeToSpend.dailyAllowanceCents)} / 日（流動安全餘額 ${formatHkd(summary.safeToSpend.safeToSpendCents)}）`;
     return {
       intent: 'qa_answer',
-      answer: `**本週期（${summary.cycleLabel}）收支速覽**\n• 今期總支出：${formatHkd(curAnalytics.totalExpenseCents)}（比上期${diffSign}）\n• 今期總收入：${formatHkd(curAnalytics.totalIncomeCents)}\n• 今日安全可支配：${formatHkd(summary.safeToSpend.dailyAllowanceCents)} / 日（本期安全餘額 ${formatHkd(summary.safeToSpend.safeToSpendCents)}）`,
+      answer: `**本週期（${summary.cycleLabel}）收支速覽**\n• 今期總支出：${formatHkd(curAnalytics.totalExpenseCents)}（比上期${diffSign}）\n• 今期總收入：${formatHkd(curAnalytics.totalIncomeCents)}\n• ${allowanceSummaryLine}`,
       drafts: [],
       requiresConfirmation: false,
     };

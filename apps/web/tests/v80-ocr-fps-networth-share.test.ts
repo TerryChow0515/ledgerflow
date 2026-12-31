@@ -90,7 +90,8 @@ describe('v8.0 Local OCR, FPS Pass-Through Pairing, Multi-File Share & Net Worth
     });
 
     expect(singleDraft.ocrEngine).toBe('local_ocr');
-    expect(singleDraft.merchantName).toBe('棋哥燒鵝 (寶文街)');
+    expect(singleDraft.merchantName).toBe('棋哥燒鵝');
+    expect(singleDraft.note).toContain('寶文街');
     expect(singleDraft.amountCents).toBe(9_470);
     expect(singleDraft.suggestedExpenseAccountName).toBe('餐飲');
   });

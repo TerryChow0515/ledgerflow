@@ -80,7 +80,8 @@ describe('v10.3 single-decimal HK paper receipt OCR', () => {
 
     expect(draft.batchItems).toBeUndefined();
     expect(draft.amountCents).toBe(37800);
-    expect(draft.merchantName).toBe('壽司郎(Quarry Bay)');
+    expect(draft.merchantName).toBe('壽司郎');
+    expect(draft.note).toContain('Quarry Bay');
     expect(draft.suggestedExpenseAccountName).toBe('餐飲');
     expect(draft.occurredAt).toBe('2026-12-29T20:19:41+08:00');
     expect(draft.confidence).toBe('high');
@@ -95,7 +96,8 @@ describe('v10.3 single-decimal HK paper receipt OCR', () => {
 
     expect(draft.batchItems).toBeUndefined();
     expect(draft.amountCents).toBe(37800);
-    expect(draft.merchantName).toBe('壽司郎(Quarry Bay)');
+    expect(draft.merchantName).toBe('壽司郎');
+    expect(draft.note).toContain('Quarry Bay');
     expect(draft.suggestedExpenseAccountName).toBe('餐飲');
     expect(draft.occurredAt).toBe('2026-12-29T20:19:41+08:00');
   });

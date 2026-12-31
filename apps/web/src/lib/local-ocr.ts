@@ -6,8 +6,10 @@ import {
   getDaysInMonth,
   getHkDateParts,
   HK_INSTITUTIONS,
+  mergeBranchIntoNote,
   normalizeMerchantName,
   parseHkdStringToCents,
+  standardizeMerchantAndBranch,
   type AccountDto,
   type LocalLearningMemoryDto,
   type MerchantRuleDto,
@@ -402,8 +404,9 @@ function parseMultiLineBankAppCards(
           merchantDisplay = cat.canonicalMerchant || cleanName;
         }
 
+        const stdCard = standardizeMerchantAndBranch(merchantDisplay);
         items.push({
-          merchantName: merchantDisplay.slice(0, 120),
+          merchantName: stdCard.merchantName.slice(0, 120),
           occurredAt: txDateIso ?? postingDateIso ?? new Date().toISOString(),
           amountCents: pendingAmountCents,
           txKind,
@@ -412,7 +415,7 @@ function parseMultiLineBankAppCards(
           isP2pTransfer: isP2pTransfer || undefined,
           isPaymentNotice,
           receiptKey: receiptKey ?? null,
-          note: '本機離線截圖讀單',
+          note: mergeBranchIntoNote('本機離線截圖讀單', stdCard.branch) ?? '本機離線截圖讀單',
         });
       }
     }
@@ -1135,11 +1138,40 @@ export function parseHkReceiptOrScreenshotOcrText(
     ? convertForeignCentsToHkdCents(bestAmountCents, fxRate)
     : Math.max(0, bestAmountCents);
 
+  const rawMerchantForStd = catInfo.canonicalMerchant || finalMerchant;
+  const preferredCanonical =
+    catInfo.canonicalMerchant || matchedRule?.canonicalMerchant?.trim() || null;
+  const standardizedPrimary = standardizeMerchantAndBranch(rawMerchantForStd, preferredCanonical);
+  let resolvedBranch = standardizedPrimary.branch;
+
+  // 雙語收據（如「Sushiro Jordan JD Mall」+「壽司郎 佐敦薈店」）：優先取中文分店名，或於頂部行補回遺漏的分店名
+  if (matchedRule?.canonicalMerchant && (!resolvedBranch || !/[\u4e00-\u9fff]/.test(resolvedBranch))) {
+    for (const topLine of lines.slice(0, 12)) {
+      if (isIgnoreLabelLine(topLine) || TOTAL_KEYWORD_RE.test(topLine)) continue;
+      if (!matchesAnyLabel(topLine, matchedRule.brandKeywords)) continue;
+      const alt = standardizeMerchantAndBranch(topLine, preferredCanonical);
+      if (!alt.branch) continue;
+      if (/[\u4e00-\u9fff]/.test(alt.branch) && !/(?:購物商場|商場|廣場|大廈|樓|號舖|號鋪|英皇道|電話)/.test(alt.branch)) {
+        resolvedBranch = alt.branch;
+        break;
+      }
+      if (!resolvedBranch && !/(?:street|road|rd\b|mall\b.*floor|tel|phone|2\d{3})/i.test(alt.branch)) {
+        resolvedBranch = alt.branch;
+      }
+    }
+  }
+
+  const baseNote = isForeignCurrency
+    ? `外幣離線辨識（${detectedCurrency} 參考匯率 ${fxRate} 換算港幣，請確認實收匯率）`
+    : matchedRule
+      ? `命中已學版式「${matchedRule.name}」（本機 0 Token 秒速辨識）`
+      : '本機離線 OCR 讀單（免 API Key · 圖片未離開裝置）';
+
   return {
     receiptKey: options.receiptKey,
     receiptType:
       isForeignCurrency && catInfo.receiptType === 'general' ? 'travel' : catInfo.receiptType,
-    merchantName: catInfo.canonicalMerchant || finalMerchant,
+    merchantName: standardizedPrimary.merchantName || finalMerchant,
     occurredAt: detectedDateIso ?? bestBatch[0]?.occurredAt ?? fallbackIso,
     originalCurrency: detectedCurrency,
     originalAmountCents: Math.max(0, bestAmountCents),
@@ -1155,11 +1187,7 @@ export function parseHkReceiptOrScreenshotOcrText(
     matchedTemplateRuleId: matchedRule?.id ?? null,
     matchedTemplateRuleName: matchedRule?.name ?? null,
     redactedOcrText,
-    note: isForeignCurrency
-      ? `外幣離線辨識（${detectedCurrency} 參考匯率 ${fxRate} 換算港幣，請確認實收匯率）`
-      : matchedRule
-        ? `命中已學版式「${matchedRule.name}」（本機 0 Token 秒速辨識）`
-        : '本機離線 OCR 讀單（免 API Key · 圖片未離開裝置）',
+    note: mergeBranchIntoNote(baseNote, resolvedBranch),
     confidence,
     warnings,
   };

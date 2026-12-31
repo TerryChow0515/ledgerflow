@@ -9,6 +9,7 @@ import {
   isNonLiquidAssetSubType,
   normalizeMerchantName,
   parseHkdStringToCents,
+  standardizeMerchantAndBranch,
   type AccountDto,
 } from '@ledgerflow/shared';
 import { findFpsPassThroughMatches } from './fps-passthrough';
@@ -473,7 +474,9 @@ export function parseHkBankSmsMessage(
   const txKind = detectTxKind(normalized);
   const occurredAt = extractOccurredAt(normalized, now);
   const { bankHint, account, counterAccount } = matchAccountsForSms(normalized, txKind, vault);
-  const merchantName = extractMerchantName(normalized, txKind, bankHint);
+  const rawExtractedMerchant = extractMerchantName(normalized, txKind, bankHint);
+  const stdSmsMerchant = standardizeMerchantAndBranch(rawExtractedMerchant);
+  const merchantName = stdSmsMerchant.merchantName || rawExtractedMerchant;
 
   let expenseAccountId: string | null = null;
   let expenseAccountName: string | null = null;

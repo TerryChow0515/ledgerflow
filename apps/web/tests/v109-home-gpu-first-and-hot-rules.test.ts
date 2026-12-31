@@ -154,7 +154,8 @@ describe('v10.9 Home GPU Vision First, Trusted Home PC & Hot-Reload Global OCR R
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(sawImageUrl).toBe(true);
     expect(draft.ocrTier).toBe('home_gpu_vision');
-    expect(draft.merchantName).toBe('壽司郎 佐敦薈店');
+    expect(draft.merchantName).toBe('壽司郎');
+    expect(draft.note).toContain('佐敦薈店');
     expect(draft.amountCents).toBe(33100);
   });
 

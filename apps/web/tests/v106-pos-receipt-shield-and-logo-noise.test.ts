@@ -119,7 +119,8 @@ describe('v10.6 POS receipt privacy shield false-positive, logo noise & Home GPU
       receiptKey: 'receipts/v106-sushiro.jpg',
       categories: SAMPLE_CATEGORIES,
     });
-    expect(draft.merchantName).toBe('壽司郎(Quarry Bay)');
+    expect(draft.merchantName).toBe('壽司郎');
+    expect(draft.note).toContain('Quarry Bay');
     expect(draft.merchantName).not.toContain('=y we');
     expect(draft.amountCents).toBe(37800);
     expect(draft.suggestedExpenseAccountName).toBe('餐飲');
@@ -226,7 +227,8 @@ describe('v10.6 POS receipt privacy shield false-positive, logo noise & Home GPU
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(sawImageUrl).toBe(true);
     expect(draft.ocrTier).toBe('home_gpu_vision');
-    expect(draft.merchantName).toBe('壽司郎(Quarry Bay)');
+    expect(draft.merchantName).toBe('壽司郎');
+    expect(draft.note).toContain('Quarry Bay');
     expect(draft.amountCents).toBe(37800);
   });
 
@@ -248,7 +250,8 @@ describe('v10.6 POS receipt privacy shield false-positive, logo noise & Home GPU
 
     expect(fetchMock).toHaveBeenCalledTimes(0);
     expect(draft.ocrEngine).toBe('local_ocr');
-    expect(draft.merchantName).toBe('壽司郎(Quarry Bay)');
+    expect(draft.merchantName).toBe('壽司郎');
+    expect(draft.note).toContain('Quarry Bay');
     expect(draft.amountCents).toBe(37800);
     expect(draft.warnings.some((w) => w.includes('自動私隱防護'))).toBe(false);
   });

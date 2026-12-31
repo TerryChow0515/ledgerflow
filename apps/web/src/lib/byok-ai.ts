@@ -5,6 +5,8 @@ import {
   getDaysInMonth,
   getHkDateParts,
   inferInstitutionKeyFromText,
+  mergeBranchIntoNote,
+  standardizeMerchantAndBranch,
   type AccountDto,
   type AiAssistantRequestInput,
   type AiAssistantResponseDto,
@@ -1259,6 +1261,8 @@ export function normalizeOcrBatchItems(
       matchedCat = byId ?? byLearning ?? byNameOrKeyword ?? defaultCat;
     }
 
+    const stdBatch = standardizeMerchantAndBranch(merchant, learned?.canonicalMerchantName);
+    merchant = (stdBatch.merchantName || merchant).slice(0, 120);
     out.push({
       merchantName: merchant,
       occurredAt: sanitizeAiOccurredAt(obj.occurredAt, fallbackIso),
@@ -1268,7 +1272,7 @@ export function normalizeOcrBatchItems(
       suggestedExpenseAccountName: matchedCat?.name ?? SYSTEM_UNCAT_NAME,
       isP2pTransfer: isP2pTransfer || undefined,
       isPaymentNotice,
-      note: sanitizeAiText(obj.note, 240) || null,
+      note: mergeBranchIntoNote(sanitizeAiText(obj.note, 240) || null, stdBatch.branch),
     });
   }
   return out;
@@ -1286,7 +1290,7 @@ export function buildReceiptOcrPrompt(
 {
   "receiptType": "restaurant" | "supermarket" | "travel" | "general",
   "accountHint": "若圖片顯示支付工具或卡名（例：PayMe、AlipayHK、WeChat Pay HK、八達通、FPS 轉數快、中銀 Chill、HSBC Red、Mox Bank、ZA Bank），請填寫；否則 null",
-  "merchantName": "第一筆主要消費商戶名稱（移除開頭 ## 符號）",
+  "merchantName": "第一筆統一品牌名稱（有中文優先用中文，移除開頭 ## 及分店名；例：一律填「壽司郎」）",
   "occurredAt": "${hkDateParts.dateKey}T12:00:00+08:00",
   "originalCurrency": "HKD | JPY | TWD | KRW | USD | EUR | GBP | CNY | THB | SGD | AUD | CAD（依收據實際幣種填寫，海外收據／門票切勿一律填 HKD）",
   "originalAmount": 68.0,
@@ -1320,7 +1324,8 @@ export function buildReceiptOcrPrompt(
    - \`originalCurrency\`：依圖片實際貨幣符號／文字填寫 3 位 ISO 貨幣碼（如見 \`¥\`/\`￥\`/\`円\`/\`価格\`/\`税込\`/\`Japan\`/\`ユニバーサル\` 填 \`"JPY"\`；\`₩\`/\`원\` 填 \`"KRW"\`；\`NT$\`/\`台幣\` 填 \`"TWD"\`；\`€\` 填 \`"EUR"\`；\`£\` 填 \`"GBP"\`；\`US$\` 填 \`"USD"\`；\`HK$\`/\`港元\` 填 \`"HKD"\`）。
    - \`originalAmount\`：直接抄寫收據／門票上印出的**原幣票面數值**（切勿乘 100；例：HK$126.65 填 \`126.65\`；JPY ¥9,400 填 \`9400\`；KRW ₩25,000 填 \`25000\`）。
    - \`originalAmountCents\`：所有幣種（包括 \`JPY\`、\`KRW\`、\`TWD\` 等零小數貨幣）**一律統一為 \`originalAmount × 100\` 整數**（例：HK$126.65 = \`12665\`；JPY ¥9,400 = \`940000\`；KRW ₩25,000 = \`2500000\`）。
-   - 若屬海外旅遊門票／收據，\`receiptType\` 請填 \`"travel"\`。`;
+   - 若屬海外旅遊門票／收據，\`receiptType\` 請填 \`"travel"\`。
+6. **品牌與分店分離**：\`merchantName\` 只填統一品牌名（有中文優先用中文，例：\`壽司郎(Quarry Bay)\` 或 \`Sushiro Jordan JD Mall\` 一律填 \`"壽司郎"\`）；若印有分店名，請放入 \`note\`（例：\`"分店：Quarry Bay"\`）。`;
 
   const learnedHints =
     learningContext?.merchantRules
@@ -1426,8 +1431,12 @@ export function parseReceiptOcrResponsePayload(
   const learned = learningMemory
     ? lookupLearningSuggestion(learningMemory, cleanedMerchant, 'expense', validCatIds)
     : null;
-  if (learned?.canonicalMerchantName) {
-    cleanedMerchant = learned.canonicalMerchantName.slice(0, 120);
+  const stdPrimary = standardizeMerchantAndBranch(
+    cleanedMerchant,
+    learned?.canonicalMerchantName ?? null,
+  );
+  if (stdPrimary.merchantName) {
+    cleanedMerchant = stdPrimary.merchantName.slice(0, 120);
   }
 
   const matchedCat =
@@ -1465,7 +1474,7 @@ export function parseReceiptOcrResponsePayload(
         .filter(Boolean)
         .slice(0, 8)
     : [];
-  const cleanNote = sanitizeAiText(rawObj.note, 240);
+  const cleanNote = mergeBranchIntoNote(sanitizeAiText(rawObj.note, 240) || null, stdPrimary.branch);
   const accountHint = sanitizeAiText(rawObj.accountHint, 60) || null;
   const distilledClean = rawObj.suggestedTemplateRule
     ? sanitizeOcrTemplateRule(rawObj.suggestedTemplateRule, 'ai_distilled')
@@ -1670,6 +1679,7 @@ export async function parseReceiptWithByokAi(
       matchedTemplateRuleName: learnedRule?.name ?? null,
       redactedOcrText: redactedForNote.slice(0, 3000) || null,
       note: [
+        parsedGpu.note && parsedGpu.note.includes('分店：') ? parsedGpu.note : null,
         baseNote,
         learnedRule ? `已自動學習「${learnedRule.name}」本機版式規則` : null,
       ]
@@ -1831,7 +1841,9 @@ export async function parseReceiptWithByokAi(
       return {
         ...localDraft,
         note: localDraft.matchedTemplateRuleName
-          ? `命中已學版式「${localDraft.matchedTemplateRuleName}」（0 Token 秒速辨識）`
+          ? localDraft.note?.includes('分店：')
+            ? localDraft.note
+            : `命中已學版式「${localDraft.matchedTemplateRuleName}」（0 Token 秒速辨識）`
           : localDraft.note,
         warnings: prependNotes(localDraft.warnings),
       };

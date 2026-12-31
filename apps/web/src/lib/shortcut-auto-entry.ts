@@ -3,8 +3,10 @@ import {
   formatHkd,
   getCurrencyInfo,
   isNonLiquidAssetSubType,
+  mergeBranchIntoNote,
   normalizeMerchantName,
   parseHkdStringToCents,
+  standardizeMerchantAndBranch,
   type AiTransactionDraftItemDto,
 } from '@ledgerflow/shared';
 import { parseHkBankSmsMessage } from './hk-bank-sms';
@@ -290,9 +292,13 @@ async function resolveShortcutDraft(search: string): Promise<{
 
   const occurredAt = parseShortcutDateToIso(rawDate) ?? new Date().toISOString();
 
-  const merchantName = (rawMerchant || matchedPreset?.merchantName || 'Apple Pay 消費')
+  const rawMerchantFinal = (rawMerchant || matchedPreset?.merchantName || 'Apple Pay 消費')
     .trim()
     .slice(0, 120);
+  const stdShortcut = standardizeMerchantAndBranch(rawMerchantFinal);
+  const merchantName = (stdShortcut.merchantName || rawMerchantFinal).slice(0, 120);
+  const mergedShortcutNote =
+    mergeBranchIntoNote(rawNote || 'iOS 捷徑自動入帳', stdShortcut.branch) ?? 'iOS 捷徑自動入帳';
   const txKind: 'expense' | 'income' | 'refund' | 'transfer' =
     rawKind === 'income' || rawKind === 'refund' || rawKind === 'transfer'
       ? rawKind
@@ -434,7 +440,7 @@ async function resolveShortcutDraft(search: string): Promise<{
     expenseAccountName:
       txKind === 'expense' || txKind === 'refund' ? (matchedExpense?.name ?? null) : null,
     revenueAccountId: txKind === 'income' ? (revenueAcc?.id ?? null) : null,
-    note: (rawNote || 'iOS 捷徑自動入帳').trim().slice(0, 240),
+    note: mergedShortcutNote.slice(0, 240),
     clientDedupeKey,
     tokenProvided,
     forceReview,
@@ -507,7 +513,7 @@ export function buildAppleIntelligenceShortcutPrompt(options: {
     '你係香港記帳助手。請分析輸入內容，只填寫以下結構化字典欄位：',
     '嚴格規則：',
     '1. 私隱保護：絕對唔好輸出任何銀行帳號、八達通卡號、完整信用卡號、身份證號、電話或住址。',
-    '2. merchant：商戶或交易簡稱（移除開頭 ## 或多餘符號）。',
+    '2. merchant：只填統一品牌名或交易簡稱（有中文優先用中文，例：壽司郎；移除開頭 ## 及分店名）。',
     '3. amount：只填「最終實付總額」的純數字（例如 9400 或 289.06），切勿加 $、¥ 或逗號；忽略小計、找贖、餘額、人數、折扣。',
     '4. currency：港幣填 HKD；外幣填 3 位代碼（如 JPY、TWD、KRW、EUR、GBP、USD、CNY、THB）。',
     '5. kind：只可填 expense / income / refund / transfer。',
@@ -515,7 +521,7 @@ export function buildAppleIntelligenceShortcutPrompt(options: {
     '7. to：僅當 kind 為 transfer 時填寫收款帳戶名；否則留空。',
     `8. category：優先從以下揀：${categoriesLine}（唔肯定留空）。`,
     '9. date：嚴格用 YYYY-MM-DD（唔好帶空格時間）；見唔到日期留空。',
-    '10. note：簡短無敏感備註（最多 20 字）。',
+    '10. note：簡短無敏感備註（如有分店請寫「分店：XX」；最多 20 字）。',
   ].join('\n');
 }
 

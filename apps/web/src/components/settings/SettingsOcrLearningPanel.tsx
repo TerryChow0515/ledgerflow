@@ -40,11 +40,14 @@ import {
   getOcrLearningStats,
   getOcrRoutingMode,
   importOcrRulePackJson,
+  isOcrAdminModeUnlocked,
   listOcrTemplateRules,
   listUserLearnedOcrRules,
+  mapRoutingModeToSimplePreset,
   OCR_ROUTING_SCHEMES,
   rejectRuleAsAdmin,
   setOcrRoutingMode,
+  shouldShowOcrAdminQueue,
   submitRulesToCommunityHub,
   type ApprovedCommunityRuleItem,
   type OcrRoutingMode,
@@ -76,6 +79,7 @@ export function SettingsOcrLearningPanel() {
   const [globalHints, setGlobalHints] = useState(() => getGlobalOcrHints());
   const [rules, setRules] = useState<OcrTemplateRuleDto[]>(() => listOcrTemplateRules());
   const [expandedRules, setExpandedRules] = useState(false);
+  const [advancedOcrExpanded, setAdvancedOcrExpanded] = useState(false);
   const [showSharePreview, setShowSharePreview] = useState(false);
   const [upgrading, setUpgrading] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -420,6 +424,42 @@ export function SettingsOcrLearningPanel() {
     trustHomeGpuForSensitive: gpuTrustSensitive,
   });
 
+  const activeSchemeMeta =
+    OCR_ROUTING_SCHEMES.find((s) => s.value === routingMode) ?? OCR_ROUTING_SCHEMES[0]!;
+  const simplePreset = mapRoutingModeToSimplePreset(routingMode);
+  const isAdvancedSchemeActive =
+    routingMode === 'home_gpu_first' || routingMode === 'cloud_vision_first';
+  const showAdminQueue = shouldShowOcrAdminQueue({
+    hasHomeGpuUrl: Boolean(gpuBaseUrl.trim()),
+    adminModeUnlocked: isOcrAdminModeUnlocked(),
+  });
+
+  const SIMPLE_PRESETS: Array<{
+    key: 'auto' | 'offline' | 'ai';
+    title: string;
+    desc: string;
+    targetMode: OcrRoutingMode;
+  }> = [
+    {
+      key: 'auto',
+      title: '自動（推薦）',
+      desc: '本機秒讀，複雜單自動交 AI 幫手',
+      targetMode: 'smart_cascade',
+    },
+    {
+      key: 'offline',
+      title: '純離線',
+      desc: '全程唔上網，資料留喺電話',
+      targetMode: 'local_only',
+    },
+    {
+      key: 'ai',
+      title: '個人 AI',
+      desc: '自動遮卡號後用免費 AI 讀單',
+      targetMode: routingMode === 'cloud_vision_first' ? 'cloud_vision_first' : 'ai_text_first',
+    },
+  ];
+
   return (
     <section className="ios-card space-y-3 p-4">
       <div className="flex items-start justify-between gap-2">
@@ -428,128 +468,50 @@ export function SettingsOcrLearningPanel() {
             <Sparkles className="h-4 w-4" />
           </span>
           <div className="min-w-0">
-            <h3 className="text-[14px] font-bold text-[#1D1D1F] dark:text-white">
-              OCR 智慧分級與社群規則學習中心
-            </h3>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <h3 className="text-[14px] font-bold text-[#1D1D1F] dark:text-white">
+                收據讀單方式
+              </h3>
+              {isAdvancedSchemeActive && (
+                <span className="rounded-full bg-[#007AFF]/14 px-2 py-0.5 text-[9.5px] font-semibold text-[#007AFF] dark:bg-[#0A84FF]/22 dark:text-[#64D2FF]">
+                  進階：{activeSchemeMeta.shortLabel}
+                </span>
+              )}
+            </div>
             <p className="text-[11px] text-[#8E8E93]">
-              本機去敏規則庫 · 零伺服器升級與分享{stats.communityPackVersion ? ` · ${stats.communityPackVersion}` : ''}{Object.keys(globalHints).length > 0 ? ' · 已同步熱更新通用規則' : ''}
+              免設定開 App 即用 · 系統自動記住常用收據版式{stats.communityPackVersion ? ` · ${stats.communityPackVersion}` : ''}{Object.keys(globalHints).length > 0 ? ' · 已同步' : ''}
             </p>
           </div>
         </div>
       </div>
 
-      {/* 5 大可選 OCR 分流方案 */}
-      <div className="space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11.5px] font-semibold text-[#1D1D1F] dark:text-white">
-            選擇辨識分流方案（5 選 1）
-          </span>
-          <span className="rounded-full bg-[#767680]/12 px-2 py-0.5 text-[9.5px] font-semibold text-[#6E6E73] dark:bg-[#767680]/28 dark:text-[#AEAEB2]">
-            {routingPlan.ready ? '已就緒' : '需補設定'}
-          </span>
-        </div>
-        <div className="space-y-1.5">
-          {OCR_ROUTING_SCHEMES.map((opt) => {
-            const active = routingMode === opt.value;
-            const schemeReady =
-              (!opt.requiresHomeGpu || hasHomeGpuReady) &&
-              (!opt.requiresByokKey || hasByokKeyReady);
-            const statusText = opt.value === 'local_only'
-              ? '離線可用'
-              : opt.requiresHomeGpu && !hasHomeGpuReady
-                ? '未設 GPU'
-                : opt.requiresByokKey && !hasByokKeyReady
-                  ? '未設 AI Key'
-                  : '就緒';
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => handleSelectMode(opt.value)}
-                className={`w-full rounded-xl border px-3 py-2 text-left transition-colors ${
-                  active
-                    ? 'border-[#007AFF] bg-[#007AFF]/8 dark:border-[#0A84FF] dark:bg-[#0A84FF]/14'
-                    : 'border-black/[0.06] bg-[#F2F2F7]/75 dark:border-white/[0.08] dark:bg-[#1C1C1E]'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <span
-                      className={`h-2 w-2 shrink-0 rounded-full ${
-                        active ? 'bg-[#007AFF] dark:bg-[#0A84FF]' : 'bg-[#C7C7CC] dark:bg-[#48484A]'
-                      }`}
-                    />
-                    <span className="truncate text-[12px] font-semibold text-[#1D1D1F] dark:text-white">
-                      {opt.label}
-                    </span>
-                    <span className="shrink-0 rounded bg-[#767680]/14 px-1.5 py-0.5 text-[9.5px] font-semibold text-[#6E6E73] dark:bg-[#767680]/28 dark:text-[#AEAEB2]">
-                      {opt.badge}
-                    </span>
-                  </div>
-                  <span
-                    className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9.5px] font-bold ${
-                      schemeReady
-                        ? 'bg-[#34C759]/14 text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]'
-                        : 'bg-[#FF9500]/14 text-[#C93400] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]'
-                    }`}
-                  >
-                    {statusText}
-                  </span>
-                </div>
-                <p className="mt-1 pl-3.5 text-[10.5px] leading-snug text-[#6E6E73] dark:text-[#AEAEB2]">
-                  {opt.summary}
-                </p>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* 即時顯示目前實際分流順序 */}
-        <div className="rounded-xl bg-[#F2F2F7]/85 px-3 py-2 dark:bg-[#1C1C1E]">
-          <p className="text-[10px] font-semibold text-[#6E6E73] dark:text-[#98989D]">
-            目前實際分流順序
-          </p>
-          <ol className="mt-1 space-y-0.5 text-[10.5px] text-[#1D1D1F] dark:text-[#EBEBF5]">
-            {routingPlan.steps.map((step, idx) => (
-              <li key={`${routingMode}-${idx}`} className="flex items-start gap-1.5">
-                <span className="mt-0.5 inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-[#007AFF]/14 text-[9px] font-bold text-[#007AFF] dark:bg-[#0A84FF]/22 dark:text-[#64D2FF]">
-                  {idx + 1}
-                </span>
-                <span>{step}</span>
-              </li>
-            ))}
-          </ol>
-          {routingPlan.missingHint && (
-            <p className="mt-1.5 rounded-lg bg-[#FF9500]/12 px-2 py-1 text-[10px] font-medium text-[#C93400] dark:bg-[#FF9F0A]/18 dark:text-[#FF9F0A]">
-              {routingPlan.missingHint}
-            </p>
-          )}
-        </div>
+      {/* 普通用戶 3 個直覺選項（零術語） */}
+      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+        {SIMPLE_PRESETS.map((preset) => {
+          const active = simplePreset === preset.key;
+          return (
+            <button
+              key={preset.key}
+              type="button"
+              onClick={() => handleSelectMode(preset.targetMode)}
+              className={`rounded-xl border px-3 py-2 text-left transition-colors ${
+                active
+                  ? 'border-[#007AFF] bg-[#007AFF]/8 dark:border-[#0A84FF] dark:bg-[#0A84FF]/14'
+                  : 'border-black/[0.06] bg-[#F2F2F7]/75 dark:border-white/[0.08] dark:bg-[#1C1C1E]'
+              }`}
+            >
+              <p className="text-[12px] font-semibold text-[#1D1D1F] dark:text-white">
+                {preset.title}
+              </p>
+              <p className="mt-0.5 text-[10px] leading-snug text-[#6E6E73] dark:text-[#AEAEB2]">
+                {preset.desc}
+              </p>
+            </button>
+          );
+        })}
       </div>
 
-      {/* 即時統計 */}
-      <div className="grid grid-cols-3 gap-2">
-        <div className="rounded-xl bg-[#F2F2F7] px-2.5 py-2 text-center dark:bg-[#1C1C1E]">
-          <p className="text-[15px] font-bold tabular-nums text-[#248A3D] dark:text-[#30D158]">
-            {stats.localHits}
-          </p>
-          <p className="text-[10px] text-[#8E8E93]">本機免 Token 命中</p>
-        </div>
-        <div className="rounded-xl bg-[#F2F2F7] px-2.5 py-2 text-center dark:bg-[#1C1C1E]">
-          <p className="text-[15px] font-bold tabular-nums text-[#5856D6] dark:text-[#A5A4FF]">
-            {stats.aiTextHits + stats.aiVisionHits}
-          </p>
-          <p className="text-[10px] text-[#8E8E93]">AI 去敏解析</p>
-        </div>
-        <div className="rounded-xl bg-[#F2F2F7] px-2.5 py-2 text-center dark:bg-[#1C1C1E]">
-          <p className="text-[15px] font-bold tabular-nums text-[#007AFF] dark:text-[#64D2FF]">
-            {rules.length}
-          </p>
-          <p className="text-[10px] text-[#8E8E93]">已學版式規則</p>
-        </div>
-      </div>
-
-      {/* 一鍵社群升級與共享 */}
+      {/* 常用快捷操作（1 粒同步掣 + 睇已學版式清單） */}
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
@@ -558,41 +520,19 @@ export function SettingsOcrLearningPanel() {
           className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#007AFF] px-3 py-2 text-[11.5px] font-semibold text-white transition-opacity active:opacity-85 disabled:opacity-50 dark:bg-[#0A84FF]"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${upgrading ? 'animate-spin' : ''}`} />
-          {upgrading ? '更新中...' : '檢查並升級社群規則庫'}
+          {upgrading ? '同步中...' : '同步最新收據規則'}
         </button>
         <button
           type="button"
-          onClick={() => setShowSharePreview((v) => !v)}
-          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#5856D6]/14 px-3 py-2 text-[11.5px] font-semibold text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]"
+          onClick={() => setExpandedRules((v) => !v)}
+          className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#F2F2F7] px-3 py-2 text-[11.5px] font-semibold text-[#1D1D1F] dark:bg-[#1C1C1E] dark:text-white"
         >
-          <Upload className="h-3.5 w-3.5" />
-          上傳匿名規則俾社群{userLearned.length > 0 ? ` (${userLearned.length})` : ''}
-        </button>
-      </div>
-
-      <div className="flex gap-2">
-        <input
-          ref={fileRef}
-          type="file"
-          accept="application/json,.json"
-          className="hidden"
-          onChange={(e) => void handleImportJsonFile(e)}
-        />
-        <button
-          type="button"
-          onClick={() => fileRef.current?.click()}
-          className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-[#767680]/12 py-1.5 text-[11px] font-semibold text-[#1D1D1F] dark:bg-[#767680]/28 dark:text-white"
-        >
-          <Upload className="h-3 w-3" />
-          匯入規則包 (.json)
-        </button>
-        <button
-          type="button"
-          onClick={handleExportJson}
-          className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-[#767680]/12 py-1.5 text-[11px] font-semibold text-[#1D1D1F] dark:bg-[#767680]/28 dark:text-white"
-        >
-          <Download className="h-3 w-3" />
-          匯出規則包 (.json)
+          <span>已學版式（{rules.length}）</span>
+          {expandedRules ? (
+            <ChevronUp className="h-3.5 w-3.5 text-[#8E8E93]" />
+          ) : (
+            <ChevronDown className="h-3.5 w-3.5 text-[#8E8E93]" />
+          )}
         </button>
       </div>
 
@@ -608,6 +548,223 @@ export function SettingsOcrLearningPanel() {
           <span>{statusMsg.text}</span>
         </div>
       )}
+
+      {expandedRules && (
+        <div className="max-h-60 space-y-1.5 overflow-y-auto pr-0.5">
+          {rules.map((rule) => {
+            const badge = SOURCE_BADGE[rule.source];
+            return (
+              <div
+                key={rule.id}
+                className="flex items-start justify-between gap-2 rounded-xl bg-[#F2F2F7]/70 px-2.5 py-2 dark:bg-[#1C1C1E]"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="truncate text-[12px] font-semibold text-[#1D1D1F] dark:text-white">
+                      {rule.name}
+                    </span>
+                    <span className={`rounded px-1.5 py-0.5 text-[9.5px] font-bold ${badge.cls}`}>
+                      {badge.label}
+                    </span>
+                    {rule.hitCount > 0 && (
+                      <span className="text-[9.5px] tabular-nums text-[#8E8E93]">
+                        命中 {rule.hitCount} 次
+                      </span>
+                    )}
+                  </div>
+                  <p className="truncate text-[10px] text-[#8E8E93]">
+                    識別：{rule.brandKeywords.join('、')}
+                    {rule.totalLabels.length > 0 ? ` · 總額：${rule.totalLabels.join('/')}` : ''}
+                  </p>
+                </div>
+                {rule.source !== 'builtin' && (
+                  <button
+                    type="button"
+                    aria-label={`刪除規則 ${rule.name}`}
+                    onClick={() => handleDeleteRule(rule.id)}
+                    className="shrink-0 rounded-lg p-1 text-[#FF3B30] hover:bg-[#FF3B30]/10 dark:text-[#FF453A]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* 進階讀單與自架伺服器（預設收合，零干擾普通用戶） */}
+      <button
+        type="button"
+        onClick={() => setAdvancedOcrExpanded((v) => !v)}
+        aria-expanded={advancedOcrExpanded}
+        className="flex w-full items-center justify-between gap-2 rounded-xl bg-[#F2F2F7]/85 px-3 py-2.5 text-left dark:bg-[#1C1C1E]"
+      >
+        <div className="min-w-0">
+          <p className="text-[12px] font-semibold text-[#1D1D1F] dark:text-white">
+            進階讀單與自架伺服器
+          </p>
+          <p className="mt-0.5 truncate text-[10px] text-[#8E8E93]">
+            5 大詳細分流 · 屋企電腦 GPU · 離線高精度模型 · 規則投稿與匯出
+          </p>
+        </div>
+        {advancedOcrExpanded ? (
+          <ChevronUp className="h-4 w-4 shrink-0 text-[#8E8E93]" />
+        ) : (
+          <ChevronDown className="h-4 w-4 shrink-0 text-[#8E8E93]" />
+        )}
+      </button>
+
+      {advancedOcrExpanded && (
+        <div className="space-y-3 border-t border-black/[0.06] pt-3 dark:border-white/[0.08]">
+          {/* 5 大可選 OCR 分流方案 */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11.5px] font-semibold text-[#1D1D1F] dark:text-white">
+                細項辨識分流方案（5 選 1）
+              </span>
+              <span className="rounded-full bg-[#767680]/12 px-2 py-0.5 text-[9.5px] font-semibold text-[#6E6E73] dark:bg-[#767680]/28 dark:text-[#AEAEB2]">
+                {routingPlan.ready ? '已就緒' : '需補設定'}
+              </span>
+            </div>
+            <div className="space-y-1.5">
+              {OCR_ROUTING_SCHEMES.map((opt) => {
+                const active = routingMode === opt.value;
+                const schemeReady =
+                  (!opt.requiresHomeGpu || hasHomeGpuReady) &&
+                  (!opt.requiresByokKey || hasByokKeyReady);
+                const statusText = opt.value === 'local_only'
+                  ? '離線可用'
+                  : opt.requiresHomeGpu && !hasHomeGpuReady
+                    ? '未設 GPU'
+                    : opt.requiresByokKey && !hasByokKeyReady
+                      ? '未設 AI Key'
+                      : '就緒';
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => handleSelectMode(opt.value)}
+                    className={`w-full rounded-xl border px-3 py-2 text-left transition-colors ${
+                      active
+                        ? 'border-[#007AFF] bg-[#007AFF]/8 dark:border-[#0A84FF] dark:bg-[#0A84FF]/14'
+                        : 'border-black/[0.06] bg-[#F2F2F7]/75 dark:border-white/[0.08] dark:bg-[#1C1C1E]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span
+                          className={`h-2 w-2 shrink-0 rounded-full ${
+                            active ? 'bg-[#007AFF] dark:bg-[#0A84FF]' : 'bg-[#C7C7CC] dark:bg-[#48484A]'
+                          }`}
+                        />
+                        <span className="truncate text-[12px] font-semibold text-[#1D1D1F] dark:text-white">
+                          {opt.label}
+                        </span>
+                        <span className="shrink-0 rounded bg-[#767680]/14 px-1.5 py-0.5 text-[9.5px] font-semibold text-[#6E6E73] dark:bg-[#767680]/28 dark:text-[#AEAEB2]">
+                          {opt.badge}
+                        </span>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9.5px] font-bold ${
+                          schemeReady
+                            ? 'bg-[#34C759]/14 text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]'
+                            : 'bg-[#FF9500]/14 text-[#C93400] dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]'
+                        }`}
+                      >
+                        {statusText}
+                      </span>
+                    </div>
+                    <p className="mt-1 pl-3.5 text-[10.5px] leading-snug text-[#6E6E73] dark:text-[#AEAEB2]">
+                      {opt.summary}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* 即時顯示目前實際分流順序 */}
+            <div className="rounded-xl bg-[#F2F2F7]/85 px-3 py-2 dark:bg-[#1C1C1E]">
+              <p className="text-[10px] font-semibold text-[#6E6E73] dark:text-[#98989D]">
+                目前實際分流順序
+              </p>
+              <ol className="mt-1 space-y-0.5 text-[10.5px] text-[#1D1D1F] dark:text-[#EBEBF5]">
+                {routingPlan.steps.map((step, idx) => (
+                  <li key={`${routingMode}-${idx}`} className="flex items-start gap-1.5">
+                    <span className="mt-0.5 inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-[#007AFF]/14 text-[9px] font-bold text-[#007AFF] dark:bg-[#0A84FF]/22 dark:text-[#64D2FF]">
+                      {idx + 1}
+                    </span>
+                    <span>{step}</span>
+                  </li>
+                ))}
+              </ol>
+              {routingPlan.missingHint && (
+                <p className="mt-1.5 rounded-lg bg-[#FF9500]/12 px-2 py-1 text-[10px] font-medium text-[#C93400] dark:bg-[#FF9F0A]/18 dark:text-[#FF9F0A]">
+                  {routingPlan.missingHint}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* 即時統計 */}
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded-xl bg-[#F2F2F7] px-2.5 py-2 text-center dark:bg-[#1C1C1E]">
+              <p className="text-[15px] font-bold tabular-nums text-[#248A3D] dark:text-[#30D158]">
+                {stats.localHits}
+              </p>
+              <p className="text-[10px] text-[#8E8E93]">本機免 Token 命中</p>
+            </div>
+            <div className="rounded-xl bg-[#F2F2F7] px-2.5 py-2 text-center dark:bg-[#1C1C1E]">
+              <p className="text-[15px] font-bold tabular-nums text-[#5856D6] dark:text-[#A5A4FF]">
+                {stats.aiTextHits + stats.aiVisionHits}
+              </p>
+              <p className="text-[10px] text-[#8E8E93]">AI 去敏解析</p>
+            </div>
+            <div className="rounded-xl bg-[#F2F2F7] px-2.5 py-2 text-center dark:bg-[#1C1C1E]">
+              <p className="text-[15px] font-bold tabular-nums text-[#007AFF] dark:text-[#64D2FF]">
+                {rules.length}
+              </p>
+              <p className="text-[10px] text-[#8E8E93]">已學版式規則</p>
+            </div>
+          </div>
+
+          {/* 社群投稿與規則包匯入／匯出 */}
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setShowSharePreview((v) => !v)}
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#5856D6]/14 px-3 py-2 text-[11.5px] font-semibold text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              上傳匿名規則俾社群{userLearned.length > 0 ? ` (${userLearned.length})` : ''}
+            </button>
+          </div>
+
+          <div className="flex gap-2">
+            <input
+              ref={fileRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={(e) => void handleImportJsonFile(e)}
+            />
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-[#767680]/12 py-1.5 text-[11px] font-semibold text-[#1D1D1F] dark:bg-[#767680]/28 dark:text-white"
+            >
+              <Upload className="h-3 w-3" />
+              匯入規則包 (.json)
+            </button>
+            <button
+              type="button"
+              onClick={handleExportJson}
+              className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-[#767680]/12 py-1.5 text-[11px] font-semibold text-[#1D1D1F] dark:bg-[#767680]/28 dark:text-white"
+            >
+              <Download className="h-3 w-3" />
+              匯出規則包 (.json)
+            </button>
+          </div>
 
       {/* 上傳匿名規則預覽 */}
       {sharePreview && (
@@ -664,22 +821,24 @@ export function SettingsOcrLearningPanel() {
         </div>
       )}
 
-      {/* 24/7 規則站管理員審批（人工一鍵批准先公開，杜絕假數據） */}
-      <button
-        type="button"
-        onClick={() => setAdminExpanded((v) => !v)}
-        className="flex w-full items-center justify-between rounded-xl bg-[#F2F2F7] px-3 py-2 text-[11.5px] font-semibold text-[#1D1D1F] dark:bg-[#1C1C1E] dark:text-white"
-      >
-        <span className="inline-flex items-center gap-1.5">
-          <ShieldCheck className="h-3.5 w-3.5 text-[#34C759] dark:text-[#30D158]" />
-          24/7 規則站管理員審批（僅限站長 Token）
-        </span>
-        {adminExpanded ? (
-          <ChevronUp className="h-4 w-4 text-[#8E8E93]" />
-        ) : (
-          <ChevronDown className="h-4 w-4 text-[#8E8E93]" />
-        )}
-      </button>
+      {/* 24/7 規則站管理員審批（僅對已設屋企 GPU 或連按版本號 5 下開啟站長模式嘅用戶顯示） */}
+      {showAdminQueue && (
+        <>
+          <button
+            type="button"
+            onClick={() => setAdminExpanded((v) => !v)}
+            className="flex w-full items-center justify-between rounded-xl bg-[#F2F2F7] px-3 py-2 text-[11.5px] font-semibold text-[#1D1D1F] dark:bg-[#1C1C1E] dark:text-white"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <ShieldCheck className="h-3.5 w-3.5 text-[#34C759] dark:text-[#30D158]" />
+              24/7 規則站管理員審批（僅限站長 Token）
+            </span>
+            {adminExpanded ? (
+              <ChevronUp className="h-4 w-4 text-[#8E8E93]" />
+            ) : (
+              <ChevronDown className="h-4 w-4 text-[#8E8E93]" />
+            )}
+          </button>
 
       {adminExpanded && (
         <div className="space-y-2.5 rounded-xl bg-[#F2F2F7]/80 p-3 dark:bg-[#1C1C1E]">
@@ -779,6 +938,8 @@ export function SettingsOcrLearningPanel() {
             </div>
           )}
         </div>
+      )}
+        </>
       )}
 
       {/* 屋企電腦 GPU 伺服器（C3 · 關機自動離線降級） */}
@@ -952,61 +1113,7 @@ export function SettingsOcrLearningPanel() {
         )}
       </div>
 
-      {/* 已學版式規則清單 */}
-      <button
-        type="button"
-        onClick={() => setExpandedRules((v) => !v)}
-        className="flex w-full items-center justify-between rounded-xl bg-[#F2F2F7] px-3 py-2 text-[11.5px] font-semibold text-[#1D1D1F] dark:bg-[#1C1C1E] dark:text-white"
-      >
-        <span>檢視已學版式規則清單（共 {rules.length} 條）</span>
-        {expandedRules ? (
-          <ChevronUp className="h-4 w-4 text-[#8E8E93]" />
-        ) : (
-          <ChevronDown className="h-4 w-4 text-[#8E8E93]" />
-        )}
-      </button>
-
-      {expandedRules && (
-        <div className="max-h-60 space-y-1.5 overflow-y-auto pr-0.5">
-          {rules.map((rule) => {
-            const badge = SOURCE_BADGE[rule.source];
-            return (
-              <div
-                key={rule.id}
-                className="flex items-start justify-between gap-2 rounded-xl bg-[#F2F2F7]/70 px-2.5 py-2 dark:bg-[#1C1C1E]"
-              >
-                <div className="min-w-0 space-y-0.5">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="truncate text-[12px] font-semibold text-[#1D1D1F] dark:text-white">
-                      {rule.name}
-                    </span>
-                    <span className={`rounded px-1.5 py-0.5 text-[9.5px] font-bold ${badge.cls}`}>
-                      {badge.label}
-                    </span>
-                    {rule.hitCount > 0 && (
-                      <span className="text-[9.5px] tabular-nums text-[#8E8E93]">
-                        命中 {rule.hitCount} 次
-                      </span>
-                    )}
-                  </div>
-                  <p className="truncate text-[10px] text-[#8E8E93]">
-                    識別：{rule.brandKeywords.join('、')}
-                    {rule.totalLabels.length > 0 ? ` · 總額：${rule.totalLabels.join('/')}` : ''}
-                  </p>
-                </div>
-                {rule.source !== 'builtin' && (
-                  <button
-                    type="button"
-                    aria-label={`刪除規則 ${rule.name}`}
-                    onClick={() => handleDeleteRule(rule.id)}
-                    className="shrink-0 rounded-lg p-1 text-[#FF3B30] hover:bg-[#FF3B30]/10 dark:text-[#FF453A]"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-            );
-          })}
+      {/* 結束進階摺疊區 */}
         </div>
       )}
     </section>

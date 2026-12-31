@@ -12,6 +12,47 @@ export const OCR_TEMPLATE_RULES_STORAGE_KEY = 'ledgerflow-ocr-template-rules-v1'
 export const OCR_ROUTING_MODE_STORAGE_KEY = 'ledgerflow-ocr-routing-mode-v1';
 export const OCR_STATS_STORAGE_KEY = 'ledgerflow-ocr-stats-v1';
 export const OCR_GLOBAL_HINTS_STORAGE_KEY = 'ledgerflow-ocr-global-hints-v1';
+export const OCR_ADMIN_MODE_STORAGE_KEY = 'ledgerflow-ocr-admin-mode-v1';
+
+let memoryAdminModeFallback = false;
+
+export function isOcrAdminModeUnlocked(): boolean {
+  const storage = getStorage();
+  if (!storage) return memoryAdminModeFallback;
+  try {
+    return storage.getItem(OCR_ADMIN_MODE_STORAGE_KEY) === '1';
+  } catch {
+    return memoryAdminModeFallback;
+  }
+}
+
+export function setOcrAdminModeUnlocked(enabled: boolean): void {
+  memoryAdminModeFallback = Boolean(enabled);
+  const storage = getStorage();
+  if (!storage) return;
+  try {
+    if (enabled) {
+      storage.setItem(OCR_ADMIN_MODE_STORAGE_KEY, '1');
+    } else {
+      storage.removeItem(OCR_ADMIN_MODE_STORAGE_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function shouldShowOcrAdminQueue(opts: {
+  hasHomeGpuUrl: boolean;
+  adminModeUnlocked: boolean;
+}): boolean {
+  return Boolean(opts.hasHomeGpuUrl || opts.adminModeUnlocked);
+}
+
+export function mapRoutingModeToSimplePreset(mode: OcrRoutingMode): 'auto' | 'offline' | 'ai' {
+  if (mode === 'local_only') return 'offline';
+  if (mode === 'ai_text_first' || mode === 'cloud_vision_first') return 'ai';
+  return 'auto';
+}
 
 export const DEFAULT_COMMUNITY_OCR_PACK_URL =
   'https://raw.githubusercontent.com/TerryChow0515/ledgerflow/main/apps/web/public/community-ocr-rules.json';
@@ -858,6 +899,7 @@ export function clearOcrTemplateLearningForTesting(): void {
   memoryRulesFallback = [];
   memoryGlobalHintsFallback = {};
   memoryModeFallback = 'smart_cascade';
+  memoryAdminModeFallback = false;
   memoryStatsFallback = {
     localHits: 0,
     aiTextHits: 0,
@@ -873,6 +915,7 @@ export function clearOcrTemplateLearningForTesting(): void {
     storage.removeItem(OCR_GLOBAL_HINTS_STORAGE_KEY);
     storage.removeItem(OCR_ROUTING_MODE_STORAGE_KEY);
     storage.removeItem(OCR_STATS_STORAGE_KEY);
+    storage.removeItem(OCR_ADMIN_MODE_STORAGE_KEY);
   } catch {
     // ignore
   }

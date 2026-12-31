@@ -63,7 +63,9 @@ import {
   SettingsWarrantyPanel,
 } from '../components/settings/SettingsLedgersAndTrashPanel';
 import { SettingsMerchantRulesTab } from '../components/settings/SettingsMerchantRulesTab';
+import { SettingsOcrLearningPanel } from '../components/settings/SettingsOcrLearningPanel';
 import { SettingsRecurringTab } from '../components/settings/SettingsRecurringTab';
+import { isOcrAdminModeUnlocked, setOcrAdminModeUnlocked } from '../lib/ocr-template-learning';
 import { SettingsSharedSettlementPanel } from '../components/settings/SettingsSharedSettlementPanel';
 import { SettingsShortcutWizardPanel } from '../components/settings/SettingsShortcutWizardPanel';
 
@@ -115,7 +117,7 @@ const SUBVIEW_TITLES: Record<Exclude<SettingsSubView, 'hub'>, string> = {
   hk_tax: '香港薪俸稅與扣稅估算',
   settlement: '情侶／家庭月結對數單',
   recurring: '固定開支與訂閱',
-  rules: '商戶自動歸類規則',
+  rules: '自動規則與收據讀單',
   shortcut: 'Apple Pay 捷徑自動記帳',
   trash: '最近刪除（30 天還原）',
   warranty: '保養期追蹤',
@@ -157,6 +159,8 @@ export function SettingsPage({
   const [trashCount, setTrashCount] = useState(0);
   const [warrantyCount, setWarrantyCount] = useState(0);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [rulesSubTab, setRulesSubTab] = useState<'merchant' | 'ocr'>('merchant');
+  const [versionTapCount, setVersionTapCount] = useState(0);
 
   const ledgers = listLedgers();
   const activeLedger = getActiveLedgerMeta();
@@ -287,11 +291,14 @@ export function SettingsPage({
     },
     {
       key: 'rules',
-      title: '商戶規則',
-      subtitle: `${settings.merchantRules.length} 條自動歸類`,
+      title: '自動規則與讀單',
+      subtitle: `${settings.merchantRules.length} 條分類 · 收據讀單設定`,
       icon: Sparkles,
       iconBg: 'bg-[#AF52DE]/14 text-[#AF52DE] dark:bg-[#BF5AF2]/22 dark:text-[#DA8FFF]',
-      onClick: () => setSubView('rules'),
+      onClick: () => {
+        setRulesSubTab('merchant');
+        setSubView('rules');
+      },
     },
     {
       key: 'voice',
@@ -682,12 +689,32 @@ export function SettingsPage({
             onAppLockChanged={onAppLockChanged}
             onLockNow={onLockNow}
             onCloudPulled={onCloudPulled}
+            onOpenOcrRules={() => {
+              setRulesSubTab('ocr');
+              setSubView('rules');
+            }}
           />
 
           {/* 版本與公開私隱／條款連結（符合 Google OAuth 驗證規範） */}
           <div className="space-y-1.5 pb-2 text-center text-[11px] text-[#8E8E93]">
             <p className="flex items-center justify-center gap-2">
-              <span>智帳通 LedgerFlow v{getDisplayAppVersion()} · 零伺服器本機優先版</span>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = versionTapCount + 1;
+                  if (next >= 5) {
+                    const toggled = !isOcrAdminModeUnlocked();
+                    setOcrAdminModeUnlocked(toggled);
+                    setVersionTapCount(0);
+                    showToast(toggled ? '已開啟站長審批模式' : '已關閉站長審批模式');
+                  } else {
+                    setVersionTapCount(next);
+                  }
+                }}
+                className="cursor-default select-none"
+              >
+                智帳通 LedgerFlow v{getDisplayAppVersion()} · 零伺服器本機優先版
+              </button>
               <button
                 type="button"
                 disabled={checkingUpdate}
@@ -824,14 +851,44 @@ export function SettingsPage({
       )}
 
       {subView === 'rules' && (
-        <SettingsMerchantRulesTab
-          settings={settings}
-          saving={saving}
-          setSaving={setSaving}
-          setError={setError}
-          showToast={showToast}
-          onUpdated={onUpdated}
-        />
+        <div className="space-y-3">
+          <div className="ios-segmented grid grid-cols-2">
+            <button
+              type="button"
+              onClick={() => setRulesSubTab('merchant')}
+              className={`py-1.5 text-[12px] font-semibold transition ${
+                rulesSubTab === 'merchant'
+                  ? 'ios-segmented-item-active'
+                  : 'text-[#6E6E73] dark:text-[#98989D]'
+              }`}
+            >
+              商戶自動分類
+            </button>
+            <button
+              type="button"
+              onClick={() => setRulesSubTab('ocr')}
+              className={`py-1.5 text-[12px] font-semibold transition ${
+                rulesSubTab === 'ocr'
+                  ? 'ios-segmented-item-active'
+                  : 'text-[#6E6E73] dark:text-[#98989D]'
+              }`}
+            >
+              收據讀單設定
+            </button>
+          </div>
+          {rulesSubTab === 'merchant' ? (
+            <SettingsMerchantRulesTab
+              settings={settings}
+              saving={saving}
+              setSaving={setSaving}
+              setError={setError}
+              showToast={showToast}
+              onUpdated={onUpdated}
+            />
+          ) : (
+            <SettingsOcrLearningPanel />
+          )}
+        </div>
       )}
 
       {subView === 'shortcut' && (

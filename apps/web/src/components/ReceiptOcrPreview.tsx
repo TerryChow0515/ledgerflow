@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowLeftRight, CheckCircle2, ShieldCheck, Sparkles, X, Zap } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowLeftRight,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  ShieldCheck,
+  Sparkles,
+  X,
+  Zap,
+} from 'lucide-react';
 import {
   doesAccountMatchInstitutionKey,
   formatForeignAmount,
@@ -144,6 +154,7 @@ export function ReceiptOcrPreview({
   onDismiss,
 }: ReceiptOcrPreviewProps) {
   const [hideAmounts] = usePrivacyMode();
+  const [showEngineSwitcher, setShowEngineSwitcher] = useState(false);
   const batchFpsMatches = useMemo(() => {
     const items = draft.batchItems ?? [];
     if (items.length < 2) return new Map<string, JournalEntryDto>();
@@ -378,71 +389,103 @@ export function ReceiptOcrPreview({
         </button>
       </div>
 
-      {/* 快捷切換分流方案／改用其他引擎重讀同一張單 */}
+      {/* 快捷切換分流方案／改用其他引擎重讀同一張單（預設收合保持預覽清爽） */}
       {(onChangeRoutingMode || onRetryLocal || (hasHomeGpu && onRetryWithHomeGpu) || (hasByokKey && (onRetryWithAiText || onRetryWithCloudVision))) && (
-        <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-[#F2F2F7]/75 px-2.5 py-1.5 dark:bg-[#1C1C1E]/85">
-          {activeRoutingMode && onChangeRoutingMode && (
-            <select
-              aria-label="選擇 OCR 分流方案"
-              value={activeRoutingMode}
-              disabled={posting}
-              onChange={(e) => onChangeRoutingMode(e.target.value as OcrRoutingMode)}
-              className="rounded-lg bg-white px-2 py-0.5 text-[10px] font-semibold text-[#1D1D1F] outline-none disabled:opacity-50 dark:bg-[#2C2C2E] dark:text-white"
-            >
-              {OCR_ROUTING_SCHEMES.map((s) => (
-                <option key={s.value} value={s.value}>
-                  方案：{s.shortLabel}
-                </option>
-              ))}
-            </select>
-          )}
-          <span className="text-[9.5px] font-medium text-[#8E8E93]">重讀：</span>
-          {!isLocalOcr && onRetryLocal && (
-            <button
-              type="button"
-              disabled={posting}
-              onClick={onRetryLocal}
-              className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-[#6E6E73] disabled:opacity-50 dark:bg-[#2C2C2E] dark:text-[#AEAEB2]"
-            >
-              本機離線
-            </button>
-          )}
-          {hasHomeGpu &&
-            onRetryWithHomeGpu &&
-            draft.ocrTier !== 'home_gpu_vision' &&
-            draft.ocrTier !== 'home_gpu_text' && (
-              <button
-                type="button"
-                disabled={posting}
-                onClick={onRetryWithHomeGpu}
-                className="rounded-full bg-[#007AFF]/14 px-2 py-0.5 text-[10px] font-semibold text-[#007AFF] disabled:opacity-50 dark:bg-[#0A84FF]/22 dark:text-[#64D2FF]"
-              >
-                屋企 GPU
-              </button>
+        <div className="space-y-1.5">
+          <button
+            type="button"
+            disabled={posting}
+            onClick={() => setShowEngineSwitcher((v) => !v)}
+            className="inline-flex items-center gap-1 rounded-full bg-[#F2F2F7] px-2.5 py-1 text-[10px] font-semibold text-[#6E6E73] disabled:opacity-50 dark:bg-[#1C1C1E] dark:text-[#AEAEB2]"
+          >
+            <span>換個方式重讀</span>
+            {showEngineSwitcher ? (
+              <ChevronUp className="h-3 w-3" />
+            ) : (
+              <ChevronDown className="h-3 w-3" />
             )}
-          {hasByokKey && onRetryWithAiText && draft.ocrTier !== 'ai_redacted_text' && (
-            <button
-              type="button"
-              disabled={posting}
-              onClick={onRetryWithAiText}
-              className="rounded-full bg-[#5856D6]/14 px-2 py-0.5 text-[10px] font-semibold text-[#5856D6] disabled:opacity-50 dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]"
-            >
-              AI 去敏文字
-            </button>
+          </button>
+          {showEngineSwitcher && (
+            <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-[#F2F2F7]/75 px-2.5 py-1.5 dark:bg-[#1C1C1E]/85">
+              {activeRoutingMode && onChangeRoutingMode && (
+                <select
+                  aria-label="選擇 OCR 分流方案"
+                  value={activeRoutingMode}
+                  disabled={posting}
+                  onChange={(e) => {
+                    setShowEngineSwitcher(false);
+                    onChangeRoutingMode(e.target.value as OcrRoutingMode);
+                  }}
+                  className="rounded-lg bg-white px-2 py-0.5 text-[10px] font-semibold text-[#1D1D1F] outline-none disabled:opacity-50 dark:bg-[#2C2C2E] dark:text-white"
+                >
+                  {OCR_ROUTING_SCHEMES.map((s) => (
+                    <option key={s.value} value={s.value}>
+                      方案：{s.shortLabel}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <span className="text-[9.5px] font-medium text-[#8E8E93]">重讀：</span>
+              {!isLocalOcr && onRetryLocal && (
+                <button
+                  type="button"
+                  disabled={posting}
+                  onClick={() => {
+                    setShowEngineSwitcher(false);
+                    onRetryLocal();
+                  }}
+                  className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-[#6E6E73] disabled:opacity-50 dark:bg-[#2C2C2E] dark:text-[#AEAEB2]"
+                >
+                  本機離線
+                </button>
+              )}
+              {hasHomeGpu &&
+                onRetryWithHomeGpu &&
+                draft.ocrTier !== 'home_gpu_vision' &&
+                draft.ocrTier !== 'home_gpu_text' && (
+                  <button
+                    type="button"
+                    disabled={posting}
+                    onClick={() => {
+                      setShowEngineSwitcher(false);
+                      onRetryWithHomeGpu();
+                    }}
+                    className="rounded-full bg-[#007AFF]/14 px-2 py-0.5 text-[10px] font-semibold text-[#007AFF] disabled:opacity-50 dark:bg-[#0A84FF]/22 dark:text-[#64D2FF]"
+                  >
+                    屋企 GPU
+                  </button>
+                )}
+              {hasByokKey && onRetryWithAiText && draft.ocrTier !== 'ai_redacted_text' && (
+                <button
+                  type="button"
+                  disabled={posting}
+                  onClick={() => {
+                    setShowEngineSwitcher(false);
+                    onRetryWithAiText();
+                  }}
+                  className="rounded-full bg-[#5856D6]/14 px-2 py-0.5 text-[10px] font-semibold text-[#5856D6] disabled:opacity-50 dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]"
+                >
+                  AI 去敏文字
+                </button>
+              )}
+              {hasByokKey &&
+                !hasPrivacyShieldBlock &&
+                onRetryWithCloudVision &&
+                draft.ocrTier !== 'ai_vision' && (
+                  <button
+                    type="button"
+                    disabled={posting}
+                    onClick={() => {
+                      setShowEngineSwitcher(false);
+                      onRetryWithCloudVision();
+                    }}
+                    className="rounded-full bg-[#FF9500]/14 px-2 py-0.5 text-[10px] font-semibold text-[#C93400] disabled:opacity-50 dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]"
+                  >
+                    AI 視覺
+                  </button>
+                )}
+            </div>
           )}
-          {hasByokKey &&
-            !hasPrivacyShieldBlock &&
-            onRetryWithCloudVision &&
-            draft.ocrTier !== 'ai_vision' && (
-              <button
-                type="button"
-                disabled={posting}
-                onClick={onRetryWithCloudVision}
-                className="rounded-full bg-[#FF9500]/14 px-2 py-0.5 text-[10px] font-semibold text-[#C93400] disabled:opacity-50 dark:bg-[#FF9F0A]/20 dark:text-[#FF9F0A]"
-              >
-                AI 視覺
-              </button>
-            )}
         </div>
       )}
 

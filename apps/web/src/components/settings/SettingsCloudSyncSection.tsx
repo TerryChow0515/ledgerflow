@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { SettingsOcrLearningPanel } from './SettingsOcrLearningPanel';
+import { getOcrRoutingMode, OCR_ROUTING_SCHEMES } from '../../lib/ocr-template-learning';
 import {
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Cloud,
   CloudDownload,
@@ -73,6 +74,7 @@ interface SettingsCloudSyncSectionProps {
   onAppLockChanged?: (cfg: AppLockConfig | null) => void;
   onLockNow?: () => void;
   onCloudPulled?: () => void;
+  onOpenOcrRules?: () => void;
 }
 
 export function SettingsCloudSyncSection({
@@ -81,6 +83,7 @@ export function SettingsCloudSyncSection({
   onAppLockChanged,
   onLockNow,
   onCloudPulled,
+  onOpenOcrRules,
 }: SettingsCloudSyncSectionProps) {
   // 1. Google Drive 雲端同步狀態
   const [driveSnap, setDriveSnap] = useState<DriveSyncSnapshot>(() => getDriveSyncSnapshot());
@@ -1026,8 +1029,34 @@ export function SettingsCloudSyncSection({
         )}
       </section>
 
-      {/* 2.5 OCR 智慧分級與社群規則學習中心 */}
-      <SettingsOcrLearningPanel />
+      {/* 2.5 精簡入口：收據讀單與自動規則（統一收斂至「自動規則與收據讀單」子頁，減少主設定頁雜亂感） */}
+      {onOpenOcrRules && (() => {
+        const activeMode = getOcrRoutingMode();
+        const activeLabel =
+          OCR_ROUTING_SCHEMES.find((s) => s.value === activeMode)?.shortLabel ?? '智慧分級';
+        return (
+          <button
+            type="button"
+            onClick={onOpenOcrRules}
+            className="ios-card flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition active:scale-[0.99]"
+          >
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#5856D6]/14 text-[#5856D6] dark:bg-[#5E5CE6]/22 dark:text-[#A5A4FF]">
+                <Sparkles className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-[14px] font-semibold text-[#1D1D1F] dark:text-white">
+                  收據讀單與自動規則
+                </p>
+                <p className="mt-0.5 truncate text-[11px] text-[#8E8E93]">
+                  目前：{activeLabel} · 商戶分類、離線與進階自架設定
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="h-4 w-4 shrink-0 text-[#8E8E93]" />
+          </button>
+        );
+      })()}
 
       {/* 3. Face ID / 安全密碼鎖 */}
       <section className="ios-card space-y-3 p-4">

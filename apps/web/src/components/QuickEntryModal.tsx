@@ -52,7 +52,6 @@ import { readHomeGpuOcrConfig } from '../lib/home-gpu-ocr';
 import {
   getOcrRoutingMode,
   learnOcrRuleFromUserCorrection,
-  OCR_ROUTING_SCHEMES,
   setOcrRoutingMode,
   type OcrRoutingMode,
 } from '../lib/ocr-template-learning';
@@ -2818,26 +2817,6 @@ export function QuickEntryModal({
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
-                <select
-                  aria-label="讀單分流方案"
-                  value={ocrRoutingMode}
-                  disabled={parsingOcr || uploadingReceipt}
-                  onChange={(e) => {
-                    const next = e.target.value as OcrRoutingMode;
-                    setOcrRoutingMode(next);
-                    setOcrRoutingModeState(next);
-                    if (receiptKey && ocrDraft) {
-                      void runOcrForReceiptKey(receiptKey, next);
-                    }
-                  }}
-                  className="max-w-[92px] rounded-full bg-[#F2F2F7] px-2 py-1 text-[10.5px] font-semibold text-[#1D1D1F] outline-none disabled:opacity-50 dark:bg-[#1C1C1E] dark:text-white"
-                >
-                  {OCR_ROUTING_SCHEMES.map((s) => (
-                    <option key={s.value} value={s.value}>
-                      {s.shortLabel}
-                    </option>
-                  ))}
-                </select>
                 <button
                   type="button"
                   disabled={parsingOcr || uploadingReceipt}

@@ -322,6 +322,14 @@ export interface AnalyticsTopMerchantDto {
   sharePct: number;
 }
 
+export interface AnalyticsDailySpendPointDto {
+  dateKey: string;
+  dayLabel: string;
+  spentCents: number;
+  txCount: number;
+  entries?: JournalEntryDto[];
+}
+
 export interface AnalyticsResponseDto {
   cycleOffset: number;
   cycleKey: string;
@@ -339,6 +347,9 @@ export interface AnalyticsResponseDto {
   topMerchants?: AnalyticsTopMerchantDto[];
   trend: AnalyticsTrendPointDto[];
   topExpenses: JournalEntryDto[];
+  dailySpendSeries?: AnalyticsDailySpendPointDto[];
+  dailyBudgetGuideCents?: number;
+  categoryEntries?: Record<string, JournalEntryDto[]>;
   tagBreakdown?: TagBreakdownDto[];
   foreignCurrencySummary?: ForeignCurrencySummaryItemDto[];
 }

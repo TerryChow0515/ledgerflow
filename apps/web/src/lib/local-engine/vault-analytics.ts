@@ -10,6 +10,7 @@ import {
   resolveCategoryIcon,
   type AnalyticsCategoryComparisonDto,
   type AnalyticsCategorySliceDto,
+  type AnalyticsDailySpendPointDto,
   type AnalyticsResponseDto,
   type AnalyticsTopMerchantDto,
   type AnalyticsTrendPointDto,
@@ -664,6 +665,17 @@ export async function computeLocalAnalytics(
 
   const catTotals = new Map<string, { spentCents: number; txCount: number }>();
   const prevCatTotals = new Map<string, number>();
+  const catEntryMap = new Map<string, JournalEntryDto[]>();
+  const dailyMap = new Map<string, AnalyticsDailySpendPointDto>();
+  for (const dk of cycle.cycleDates) {
+    dailyMap.set(dk, {
+      dateKey: dk,
+      dayLabel: String(Number(dk.slice(8, 10))),
+      spentCents: 0,
+      txCount: 0,
+      entries: [],
+    });
+  }
   const cycleExpenses: JournalEntryDto[] = [];
 
   for (const e of vault.entries) {
@@ -677,12 +689,26 @@ export async function computeLocalAnalytics(
         cycleExpenses.push(e);
       }
       if (e.txKind === 'expense' || e.txKind === 'refund') {
+        const dk = getHkDateKey(e.occurredAt);
+        const dayBucket = dailyMap.get(dk);
+        if (dayBucket) {
+          dayBucket.spentCents += e.txKind === 'expense' ? e.amountCents : -e.amountCents;
+          if (e.txKind === 'expense') dayBucket.txCount += 1;
+          dayBucket.entries!.push(e);
+        }
+        const seenCatIdsForEntry = new Set<string>();
         for (const l of e.lines) {
           if (l.accountKind === 'expense') {
             const cur = catTotals.get(l.accountId) ?? { spentCents: 0, txCount: 0 };
             cur.spentCents += l.deltaCents;
             cur.txCount += 1;
             catTotals.set(l.accountId, cur);
+            if (!seenCatIdsForEntry.has(l.accountId)) {
+              seenCatIdsForEntry.add(l.accountId);
+              const list = catEntryMap.get(l.accountId) ?? [];
+              list.push(e);
+              catEntryMap.set(l.accountId, list);
+            }
           }
         }
       }
@@ -788,6 +814,35 @@ export async function computeLocalAnalytics(
       sharePct: totalMerchSpend > 0 ? Math.round((m.totalCents / totalMerchSpend) * 100) : 0,
     }));
 
+  const dailySpendSeries: AnalyticsDailySpendPointDto[] = cycle.cycleDates.map((dk) => {
+    const bucket = dailyMap.get(dk)!;
+    const sortedEntries = (bucket.entries ?? [])
+      .slice()
+      .sort((a, b) => toEpochMs(b.occurredAt) - toEpochMs(a.occurredAt))
+      .slice(0, 20);
+    return {
+      dateKey: bucket.dateKey,
+      dayLabel: bucket.dayLabel,
+      spentCents: bucket.spentCents,
+      txCount: bucket.txCount,
+      entries: sortedEntries,
+    };
+  });
+
+  const categoryEntries: Record<string, JournalEntryDto[]> = {};
+  for (const [accId, list] of catEntryMap.entries()) {
+    categoryEntries[accId] = list
+      .slice()
+      .sort((a, b) => toEpochMs(b.occurredAt) - toEpochMs(a.occurredAt))
+      .slice(0, 30);
+  }
+
+  const totalBudgetCents = envelopes.reduce((s, e) => s + Math.max(0, e.allocatedCents), 0);
+  const dailyBudgetGuideCents =
+    totalBudgetCents > 0 && cycle.totalDaysInCycle > 0
+      ? Math.trunc(totalBudgetCents / cycle.totalDaysInCycle)
+      : 0;
+
   return {
     cycleOffset,
     cycleKey: cycle.cycleKey,
@@ -805,6 +860,9 @@ export async function computeLocalAnalytics(
     topMerchants,
     trend,
     topExpenses,
+    dailySpendSeries,
+    dailyBudgetGuideCents,
+    categoryEntries,
     tagBreakdown: computeTagBreakdownLocal(vault.entries, cycle.startIso, cycle.endExclusiveIso),
     foreignCurrencySummary: computeForeignSummaryInRange(
       vault.entries,

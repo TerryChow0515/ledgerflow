@@ -93,7 +93,10 @@ export function AnalyticsPage({
   const [viewMode, setViewMode] = useState<'cycle' | 'assets_fx' | 'forecast'>('cycle');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [showAllCategories, setShowAllCategories] = useState(false);
-  const [trendMode, setTrendMode] = useState<'expense' | 'compare'>('expense');
+  const [categorySortMode, setCategorySortMode] = useState<'latest' | 'amount'>('latest');
+  const [showAllDrilldownEntries, setShowAllDrilldownEntries] = useState(false);
+  const [chartViewMode, setChartViewMode] = useState<'daily' | 'expense' | 'compare'>('daily');
+  const [selectedDailyDateKey, setSelectedDailyDateKey] = useState<string | null>(null);
   const [activeReportTool, setActiveReportTool] = useState<'ai' | 'pdf' | null>(null);
   const [showMoreCycleInsights, setShowMoreCycleInsights] = useState(false);
   const [showMoreAssetInsights, setShowMoreAssetInsights] = useState(false);
@@ -135,12 +138,12 @@ export function AnalyticsPage({
     let maxVal = 0;
     for (const pt of points) {
       maxVal = Math.max(maxVal, pt.expenseCents);
-      if (trendMode === 'compare') {
+      if (chartViewMode === 'compare') {
         maxVal = Math.max(maxVal, pt.incomeCents);
       }
     }
     return maxVal > 0 ? maxVal : 100;
-  }, [analytics, trendMode]);
+  }, [analytics, chartViewMode]);
 
   const segmentedSwitch = (
     <div className="ios-segmented no-print grid grid-cols-3">
@@ -266,6 +269,8 @@ export function AnalyticsPage({
         onClick={() => {
           setSelectedCategoryId(null);
           setShowAllCategories(false);
+          setShowAllDrilldownEntries(false);
+          setSelectedDailyDateKey(null);
           onChangeCycleOffset(cycleOffset - 1);
         }}
         className="flex h-11 w-11 items-center justify-center rounded-full text-[#007AFF] transition active:bg-black/[0.05] disabled:text-[#C7C7CC] dark:text-[#0A84FF] dark:disabled:text-[#48484A]"
@@ -289,6 +294,8 @@ export function AnalyticsPage({
               onClick={() => {
                 setSelectedCategoryId(null);
                 setShowAllCategories(false);
+                setShowAllDrilldownEntries(false);
+                setSelectedDailyDateKey(null);
                 onChangeCycleOffset(0);
               }}
               className="rounded-full bg-[#007AFF]/12 px-2 py-0.5 text-[10px] font-semibold text-[#007AFF] active:opacity-60 dark:bg-[#0A84FF]/20 dark:text-[#0A84FF]"
@@ -308,6 +315,8 @@ export function AnalyticsPage({
         onClick={() => {
           setSelectedCategoryId(null);
           setShowAllCategories(false);
+          setShowAllDrilldownEntries(false);
+          setSelectedDailyDateKey(null);
           onChangeCycleOffset(Math.min(0, cycleOffset + 1));
         }}
         className="flex h-11 w-11 items-center justify-center rounded-full text-[#007AFF] transition active:bg-black/[0.05] disabled:text-[#C7C7CC] dark:text-[#0A84FF] dark:disabled:text-[#48484A]"
@@ -592,7 +601,11 @@ export function AnalyticsPage({
               >
                 {netText}
               </p>
-              <p className="mt-1 text-[10px] text-[#8E8E93]">收入 − 支出</p>
+              <p className="mt-1 text-[10px] tabular-nums text-[#8E8E93]">
+                {analytics.totalIncomeCents > 0
+                  ? `儲蓄率 ${hideAmounts ? '••%' : `${Math.round((analytics.netCashflowCents / analytics.totalIncomeCents) * 100)}%`}`
+                  : '收入 − 支出'}
+              </p>
             </div>
           </section>
         );
@@ -716,11 +729,12 @@ export function AnalyticsPage({
                     <button
                       key={slice.expenseAccountId}
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        setShowAllDrilldownEntries(false);
                         setSelectedCategoryId((prev) =>
                           prev === slice.expenseAccountId ? null : slice.expenseAccountId,
-                        )
-                      }
+                        );
+                      }}
                       className={`-mx-2 w-[calc(100%+1rem)] rounded-2xl px-2.5 py-2.5 text-left transition ${
                         isSelected
                           ? 'bg-[#007AFF]/8 dark:bg-[#0A84FF]/15'
@@ -794,40 +808,372 @@ export function AnalyticsPage({
                   )}
                 </button>
               )}
+
+              {activeSlice && (() => {
+                const rawEntries = analytics.categoryEntries?.[activeSlice.expenseAccountId] ?? [];
+                const sortedEntries = rawEntries.slice().sort((a, b) => {
+                  if (categorySortMode === 'amount') {
+                    return b.amountCents - a.amountCents;
+                  }
+                  return Date.parse(b.occurredAt) - Date.parse(a.occurredAt);
+                });
+                const shownEntries = showAllDrilldownEntries
+                  ? sortedEntries
+                  : sortedEntries.slice(0, 8);
+                const comp = analytics.categoryComparison?.find(
+                  (c) => c.expenseAccountId === activeSlice.expenseAccountId,
+                );
+                const remainingBudget =
+                  activeSlice.allocatedCents > 0
+                    ? activeSlice.allocatedCents - activeSlice.spentCents
+                    : null;
+
+                return (
+                  <div className="mt-3 rounded-2xl bg-[#F2F2F7]/85 p-3 animate-fade-in dark:bg-black/35">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-[12.5px] font-bold text-[#1D1D1F] dark:text-white">
+                          {activeSlice.expenseAccountName} 明細（{sortedEntries.length} 筆）
+                        </p>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
+                          {comp && comp.deltaPercent !== null && (
+                            <span
+                              className={`rounded-full px-2 py-0.5 tabular-nums ${
+                                comp.deltaCents > 0
+                                  ? 'bg-[#FF3B30]/12 text-[#D70015] dark:bg-[#FF453A]/20 dark:text-[#FF453A]'
+                                  : 'bg-[#34C759]/12 text-[#248A3D] dark:bg-[#30D158]/20 dark:text-[#30D158]'
+                              }`}
+                            >
+                              比上期 {comp.deltaCents > 0 ? '+' : ''}
+                              {hideAmounts ? '••%' : `${comp.deltaPercent}%`}
+                            </span>
+                          )}
+                          {remainingBudget !== null && (
+                            <span
+                              className={`rounded-full px-2 py-0.5 tabular-nums ${
+                                remainingBudget < 0
+                                  ? 'bg-[#FF3B30]/12 text-[#D70015] dark:bg-[#FF453A]/20 dark:text-[#FF453A]'
+                                  : 'bg-[#007AFF]/10 text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#64D2FF]'
+                              }`}
+                            >
+                              {remainingBudget < 0 ? '超支 ' : '剩餘 '}
+                              {displayHkd(Math.abs(remainingBudget), hideAmounts, {
+                                hideZeroCents: true,
+                              })}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="ios-segmented inline-flex shrink-0 text-[10px] font-semibold">
+                        <button
+                          type="button"
+                          onClick={() => setCategorySortMode('latest')}
+                          className={`px-2 py-1 ${
+                            categorySortMode === 'latest'
+                              ? 'ios-segmented-item-active'
+                              : 'text-[#6E6E73] dark:text-[#98989D]'
+                          }`}
+                        >
+                          最新
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCategorySortMode('amount')}
+                          className={`px-2 py-1 ${
+                            categorySortMode === 'amount'
+                              ? 'ios-segmented-item-active'
+                              : 'text-[#6E6E73] dark:text-[#98989D]'
+                          }`}
+                        >
+                          大額
+                        </button>
+                      </div>
+                    </div>
+
+                    {shownEntries.length === 0 ? (
+                      <p className="py-3 text-center text-[11px] text-[#8E8E93]">
+                        此分類暫無明細紀錄
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-black/[0.06] dark:divide-white/[0.08]">
+                        {shownEntries.map((entry) => {
+                          const payLine = entry.lines.find(
+                            (l) => l.accountKind === 'asset' || l.accountKind === 'liability',
+                          );
+                          const isRefund = entry.txKind === 'refund';
+                          return (
+                            <button
+                              key={entry.id}
+                              type="button"
+                              onClick={() => onEditEntry(entry)}
+                              className="flex w-full items-center justify-between gap-2 py-2 text-left active:opacity-70"
+                            >
+                              <div className="min-w-0">
+                                <p className="truncate text-[12.5px] font-semibold text-[#1D1D1F] dark:text-white">
+                                  {entry.merchantName}
+                                </p>
+                                <p className="truncate text-[10.5px] text-[#8E8E93]">
+                                  {payLine ? `${payLine.accountName} · ` : ''}
+                                  {formatHkDateTime(entry.occurredAt)}
+                                </p>
+                              </div>
+                              <span
+                                className={`shrink-0 text-[12.5px] font-semibold tabular-nums ${
+                                  isRefund
+                                    ? 'text-[#34C759] dark:text-[#30D158]'
+                                    : 'text-[#1D1D1F] dark:text-white'
+                                }`}
+                              >
+                                {isRefund ? '+' : ''}
+                                {displayHkd(entry.amountCents, hideAmounts)}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {sortedEntries.length > 8 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllDrilldownEntries((v) => !v)}
+                        className="mt-2 w-full border-t border-black/[0.06] pt-2 text-center text-[11px] font-semibold text-[#007AFF] dark:border-white/[0.08] dark:text-[#64D2FF]"
+                      >
+                        {showAllDrilldownEntries
+                          ? '收合明細'
+                          : `展開全部（共 ${sortedEntries.length} 筆）`}
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
             </>
           )}
         </div>
       </section>
 
-      {/* 4. Apple Screen Time 風格 6 期趨勢長條圖 */}
+      {/* 4. Apple Screen Time 風格 每日支出 / 6 期趨勢長條圖 */}
       <section>
-        <div className="mb-2 flex items-center justify-between px-1.5">
+        <div className="mb-2 flex items-center justify-between gap-2 px-1.5">
           <h2 className="text-[13px] font-semibold text-[#6E6E73] dark:text-[#8E8E93]">
-            近 6 期收支趨勢
+            {chartViewMode === 'daily' ? '本期每日消費' : '近 6 期收支趨勢'}
           </h2>
-          <div className="ios-segmented inline-flex text-[11px] font-semibold">
+          <div className="ios-segmented inline-flex shrink-0 text-[11px] font-semibold">
             <button
               type="button"
-              onClick={() => setTrendMode('expense')}
-              className={`px-2.5 py-1 transition ${
-                trendMode === 'expense' ? 'ios-segmented-item-active' : 'text-[#6E6E73] dark:text-[#98989D]'
+              onClick={() => setChartViewMode('daily')}
+              className={`px-2 py-1 transition ${
+                chartViewMode === 'daily'
+                  ? 'ios-segmented-item-active'
+                  : 'text-[#6E6E73] dark:text-[#98989D]'
               }`}
             >
-              支出
+              每日
             </button>
             <button
               type="button"
-              onClick={() => setTrendMode('compare')}
-              className={`px-2.5 py-1 transition ${
-                trendMode === 'compare' ? 'ios-segmented-item-active' : 'text-[#6E6E73] dark:text-[#98989D]'
+              onClick={() => setChartViewMode('expense')}
+              className={`px-2 py-1 transition ${
+                chartViewMode === 'expense'
+                  ? 'ios-segmented-item-active'
+                  : 'text-[#6E6E73] dark:text-[#98989D]'
               }`}
             >
-              收支
+              6期支出
+            </button>
+            <button
+              type="button"
+              onClick={() => setChartViewMode('compare')}
+              className={`px-2 py-1 transition ${
+                chartViewMode === 'compare'
+                  ? 'ios-segmented-item-active'
+                  : 'text-[#6E6E73] dark:text-[#98989D]'
+              }`}
+            >
+              6期收支
             </button>
           </div>
         </div>
 
         <div className="ios-card p-4">
+          {chartViewMode === 'daily' ? (() => {
+            const series = analytics.dailySpendSeries ?? [];
+            const guideCents = analytics.dailyBudgetGuideCents ?? 0;
+            const maxDailyCents = Math.max(
+              guideCents,
+              ...series.map((d) => Math.max(0, d.spentCents)),
+              100,
+            );
+            const guidePct =
+              guideCents > 0 ? Math.min(95, Math.round((guideCents / maxDailyCents) * 100)) : 0;
+            const todayKey = new Date().toISOString().slice(0, 10);
+            const elapsedCount =
+              cycleOffset === 0
+                ? Math.max(1, series.filter((d) => d.dateKey <= todayKey).length)
+                : Math.max(1, series.length);
+            const totalDailyNet = series.reduce((s, d) => s + d.spentCents, 0);
+            const avgDailyCents = Math.trunc(totalDailyNet / elapsedCount);
+            const zeroSpendDays =
+              cycleOffset === 0
+                ? series.filter((d) => d.dateKey <= todayKey && d.spentCents <= 0).length
+                : series.filter((d) => d.spentCents <= 0).length;
+            const peakDay = series.reduce(
+              (best, d) => (d.spentCents > best.spentCents ? d : best),
+              series[0] ?? { dateKey: '', dayLabel: '-', spentCents: 0, txCount: 0, entries: [] },
+            );
+            const selectedDay = selectedDailyDateKey
+              ? (series.find((d) => d.dateKey === selectedDailyDateKey) ?? null)
+              : null;
+
+            return (
+              <>
+                <div className="relative h-32 pt-4">
+                  {guideCents > 0 && !hideAmounts && (
+                    <div
+                      className="pointer-events-none absolute inset-x-0 z-10 border-t border-dashed border-[#007AFF]/50 dark:border-[#64D2FF]/50"
+                      style={{ bottom: `calc(${guidePct}% * 0.72 + 18px)` }}
+                    >
+                      <span className="absolute -top-4 right-0 rounded-full bg-[#007AFF]/10 px-1.5 py-0.5 text-[9.5px] font-semibold tabular-nums text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#64D2FF]">
+                        日均預算 {displayHkd(guideCents, hideAmounts, { hideZeroCents: true })}
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="flex h-full items-end gap-[2px]">
+                    {series.map((d, idx) => {
+                      const isSelected = selectedDailyDateKey === d.dateKey;
+                      const positiveSpend = Math.max(0, d.spentCents);
+                      const barPct = hideAmounts
+                        ? d.spentCents > 0
+                          ? 28
+                          : 4
+                        : positiveSpend > 0
+                          ? Math.max(6, Math.round((positiveSpend / maxDailyCents) * 100))
+                          : 3;
+                      const overGuide = !hideAmounts && guideCents > 0 && d.spentCents > guideCents;
+                      const showLabel =
+                        idx === 0 ||
+                        idx === series.length - 1 ||
+                        idx % 5 === 0 ||
+                        isSelected;
+
+                      return (
+                        <button
+                          key={d.dateKey}
+                          type="button"
+                          onClick={() =>
+                            setSelectedDailyDateKey((prev) =>
+                              prev === d.dateKey ? null : d.dateKey,
+                            )
+                          }
+                          aria-label={`${d.dateKey} 支出`}
+                          className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1"
+                        >
+                          <div className="flex h-[72%] w-full items-end justify-center">
+                            <span
+                              className={`block w-full max-w-[10px] rounded-t-sm transition-colors ${
+                                isSelected
+                                  ? 'bg-[#5856D6] dark:bg-[#A5A4FF]'
+                                  : positiveSpend === 0
+                                    ? 'bg-[#C7C7CC]/60 dark:bg-[#48484A]/70'
+                                    : overGuide
+                                      ? 'bg-[#FF9500] dark:bg-[#FF9F0A]'
+                                      : 'bg-[#007AFF] dark:bg-[#0A84FF]'
+                              }`}
+                              style={{ height: `${barPct}%` }}
+                            />
+                          </div>
+                          <span
+                            className={`h-3 text-[8.5px] leading-none tabular-nums ${
+                              isSelected
+                                ? 'font-bold text-[#5856D6] dark:text-[#A5A4FF]'
+                                : 'text-[#8E8E93]'
+                            }`}
+                          >
+                            {showLabel ? d.dayLabel : ''}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="mt-3 grid grid-cols-3 gap-2 border-t border-black/[0.06] pt-3 text-center dark:border-white/[0.08]">
+                  <div>
+                    <p className="text-[10px] text-[#8E8E93]">日均支出</p>
+                    <p className="mt-0.5 text-[12px] font-bold tabular-nums text-[#1D1D1F] dark:text-white">
+                      {displayHkd(avgDailyCents, hideAmounts, { hideZeroCents: true })}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] text-[#8E8E93]">零消費日</p>
+                    <p className="mt-0.5 text-[12px] font-bold tabular-nums text-[#34C759] dark:text-[#30D158]">
+                      {zeroSpendDays} 天
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] text-[#8E8E93]">
+                      最高單日{peakDay.dayLabel !== '-' ? `（${peakDay.dayLabel}日）` : ''}
+                    </p>
+                    <p className="mt-0.5 text-[12px] font-bold tabular-nums text-[#FF9500] dark:text-[#FF9F0A]">
+                      {displayHkd(Math.max(0, peakDay.spentCents), hideAmounts, {
+                        hideZeroCents: true,
+                      })}
+                    </p>
+                  </div>
+                </div>
+
+                {selectedDay && (
+                  <div className="mt-3 rounded-2xl bg-[#F2F2F7]/85 p-3 animate-fade-in dark:bg-black/35">
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <p className="text-[12px] font-bold tabular-nums text-[#1D1D1F] dark:text-white">
+                        {selectedDay.dateKey}（{selectedDay.txCount} 筆消費）
+                      </p>
+                      <span className="text-[12px] font-bold tabular-nums text-[#007AFF] dark:text-[#64D2FF]">
+                        {displayHkd(selectedDay.spentCents, hideAmounts)}
+                      </span>
+                    </div>
+                    {(selectedDay.entries?.length ?? 0) === 0 ? (
+                      <p className="py-1.5 text-[11px] text-[#8E8E93]">當日無計入預算的交易紀錄</p>
+                    ) : (
+                      <div className="divide-y divide-black/[0.06] dark:divide-white/[0.08]">
+                        {(selectedDay.entries ?? []).map((entry) => {
+                          const isRefund = entry.txKind === 'refund';
+                          return (
+                            <button
+                              key={entry.id}
+                              type="button"
+                              onClick={() => onEditEntry(entry)}
+                              className="flex w-full items-center justify-between gap-2 py-1.5 text-left active:opacity-70"
+                            >
+                              <span className="truncate text-[12px] font-medium text-[#1D1D1F] dark:text-white">
+                                {entry.merchantName}
+                              </span>
+                              <span
+                                className={`shrink-0 text-[12px] font-semibold tabular-nums ${
+                                  isRefund
+                                    ? 'text-[#34C759] dark:text-[#30D158]'
+                                    : 'text-[#1D1D1F] dark:text-white'
+                                }`}
+                              >
+                                {isRefund ? '+' : ''}
+                                {displayHkd(entry.amountCents, hideAmounts)}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <p className="mt-2.5 text-center text-[11px] text-[#8E8E93]">
+                  點擊任意日期柱狀條查看當日明細
+                </p>
+              </>
+            );
+          })() : (
+          <>
           <div className="grid grid-cols-6 items-end gap-1.5 pt-2">
             {analytics.trend.map((pt) => {
               const isCurrent = pt.cycleOffset === analytics.cycleOffset;
@@ -847,6 +1193,8 @@ export function AnalyticsPage({
                   onClick={() => {
                     if (pt.cycleOffset !== analytics.cycleOffset) {
                       setSelectedCategoryId(null);
+                      setShowAllDrilldownEntries(false);
+                      setSelectedDailyDateKey(null);
                       onChangeCycleOffset(pt.cycleOffset);
                     }
                   }}
@@ -860,7 +1208,7 @@ export function AnalyticsPage({
                     {pt.expenseCents > 0 ? formatCompactAxisHkd(pt.expenseCents, hideAmounts) : '0'}
                   </span>
                   <div className="flex h-28 w-full items-end justify-center gap-1">
-                    {trendMode === 'compare' && (
+                    {chartViewMode === 'compare' && (
                       <div
                         className="w-2.5 rounded-t-md bg-[#34C759] transition-colors dark:bg-[#30D158]"
                         style={{ height: `${incPct}%` }}
@@ -869,7 +1217,7 @@ export function AnalyticsPage({
                     )}
                     <div
                       className={`${
-                        trendMode === 'compare' ? 'w-2.5' : 'w-6'
+                        chartViewMode === 'compare' ? 'w-2.5' : 'w-6'
                       } rounded-t-md transition-colors ${
                         isCurrent
                           ? 'bg-[#007AFF] dark:bg-[#0A84FF]'
@@ -894,6 +1242,8 @@ export function AnalyticsPage({
           <p className="mt-2.5 text-center text-[11px] text-[#8E8E93]">
             點擊任意長條可即時切換該週期報表
           </p>
+          </>
+          )}
         </div>
       </section>
 

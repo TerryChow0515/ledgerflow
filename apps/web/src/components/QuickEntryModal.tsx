@@ -5,6 +5,7 @@ import {
   Camera,
   ChevronDown,
   ChevronUp,
+  ClipboardPaste,
   Delete,
   ExternalLink,
   FileText,
@@ -79,6 +80,10 @@ import { compressReceiptImage } from '../lib/image';
 import { captureReceiptNativeFile, isNativeApp, triggerHaptic } from '../lib/native';
 import { displayHkd, maskAmountsInText, usePrivacyMode } from '../lib/privacy';
 import { prepareQuickEntrySubmission } from '../lib/quick-entry-draft';
+import {
+  extractRecentFrequentMerchants,
+  parsePastedQuickEntryText,
+} from '../lib/quick-paste-draft';
 import { useToast } from '../lib/useToast';
 import { parseCantoneseVoiceInput } from '../lib/voice';
 import { ModalSheet } from './ModalSheet';
@@ -254,12 +259,17 @@ export function QuickEntryModal({
   const [showInlineByokSetup, setShowInlineByokSetup] = useState(false);
   const [inlineApiKey, setInlineApiKey] = useState('');
   const [savingInlineKey, setSavingInlineKey] = useState(false);
+  const [pastePanelOpen, setPastePanelOpen] = useState(false);
+  const [pasteInputText, setPasteInputText] = useState('');
+  const [pastingBusy, setPastingBusy] = useState(false);
   const autoReceiptTriggeredRef = useRef(false);
 
   useEffect(() => {
     if (!open) {
       autoReceiptTriggeredRef.current = false;
       setWarrantyMonths(null);
+      setPastePanelOpen(false);
+      setPasteInputText('');
       return;
     }
     if (autoTriggerReceipt && !autoReceiptTriggeredRef.current) {
@@ -1833,6 +1843,91 @@ export function QuickEntryModal({
     }
   }
 
+  function applyPastedDraftToForm(draft: AiTransactionDraftItemDto) {
+    const draftCurrency = draft.originalCurrency || 'HKD';
+    const draftIsForeign = draftCurrency !== 'HKD';
+    const draftInputCents =
+      draftIsForeign && draft.originalAmountCents && draft.originalAmountCents > 0
+        ? draft.originalAmountCents
+        : draft.amountCents;
+    setTxKind(draft.txKind);
+    setCurrency(draftCurrency);
+    setFxRateText(
+      draftIsForeign
+        ? String(
+            draft.fxRate > 0 ? draft.fxRate : getCurrencyInfo(draftCurrency).defaultRateToHkd,
+          )
+        : '1',
+    );
+    setExpr(draftInputCents > 0 ? centsToInputStr(draftInputCents) : '');
+    setMerchantName(draft.merchantName || '');
+    setNote(draft.note ?? '');
+    setShowNoteInput(Boolean(draft.note));
+    setIncludeInBudget(!draft.excludeFromBudget);
+    setDatePreset('custom');
+    setCustomDateTimeLocal(toHkDateTimeLocalValue(draft.occurredAt || new Date().toISOString()));
+    if (draft.accountId) setAccountId(draft.accountId);
+    if (draft.counterAccountId) setCounterAccountId(draft.counterAccountId);
+    if (draft.expenseAccountId) setExpenseAccountId(draft.expenseAccountId);
+    if (draft.revenueAccountId) setRevenueAccountId(draft.revenueAccountId);
+    setTags(normalizeTags(draft.tags));
+    setSplitMode(false);
+    setSplitRows([]);
+    setRevealAppliedAmount(true);
+  }
+
+  async function handleParsePastedText(rawText: string) {
+    if (pastingBusy) return;
+    setError(null);
+    setPastingBusy(true);
+    try {
+      const vault = vaultSnapshot ?? (await loadVault());
+      const res = await parsePastedQuickEntryText(rawText, vault);
+      if (res.kind === 'draft') {
+        applyPastedDraftToForm(res.draft);
+        setPastePanelOpen(false);
+        setPasteInputText('');
+        triggerHaptic('success');
+        showBriefToast(
+          res.source === 'shortcut_url'
+            ? '已載入捷徑草稿，請核對後按完成'
+            : res.source === 'hk_sms'
+              ? '已本機解析短訊草稿，請核對後按完成'
+              : '已解析消費草稿，請核對後按完成',
+        );
+      } else {
+        setError(res.message);
+        setPastePanelOpen(true);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '解析剪貼簿內容失敗');
+      setPastePanelOpen(true);
+    } finally {
+      setPastingBusy(false);
+    }
+  }
+
+  async function handlePasteFromClipboard() {
+    setError(null);
+    if (pastePanelOpen) {
+      setPastePanelOpen(false);
+      return;
+    }
+    try {
+      const clipText =
+        typeof navigator !== 'undefined' && typeof navigator.clipboard?.readText === 'function'
+          ? (await navigator.clipboard.readText()).trim()
+          : '';
+      if (clipText) {
+        await handleParsePastedText(clipText);
+        return;
+      }
+    } catch {
+      // iOS 權限限制時改開內嵌貼上欄
+    }
+    setPastePanelOpen(true);
+  }
+
   return (
     <ModalSheet
       open={open}
@@ -1843,7 +1938,7 @@ export function QuickEntryModal({
       {/* 頂部標題與 iOS Segmented Control 4 模式切換 */}
       <div className="w-full min-w-0 shrink-0 border-b border-black/[0.06] px-4 pb-2.5 pt-1.5 dark:border-white/[0.08] sm:pt-4">
         <div className="mb-2 flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 items-center gap-1.5">
             <h2 className="truncate text-[17px] font-bold tracking-tight text-[#1D1D1F] dark:text-white">
               快速記帳
             </h2>
@@ -1859,6 +1954,16 @@ export function QuickEntryModal({
             >
               <Repeat className="h-3 w-3" />
               {continuousMode ? '連續記帳中' : '單筆'}
+            </button>
+            <button
+              type="button"
+              disabled={pastingBusy}
+              onClick={() => void handlePasteFromClipboard()}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#007AFF]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#007AFF] transition active:opacity-75 disabled:opacity-50 dark:bg-[#0A84FF]/20 dark:text-[#64D2FF]"
+              title="貼上 Siri AI 捷徑網址、銀行短訊或消費句"
+            >
+              <ClipboardPaste className="h-3 w-3" />
+              {pastingBusy ? '解析中' : '貼上'}
             </button>
           </div>
           <button
@@ -1890,6 +1995,34 @@ export function QuickEntryModal({
             );
           })}
         </div>
+
+        {pastePanelOpen && (
+          <div className="mt-2 flex w-full min-w-0 items-center gap-1.5 rounded-xl bg-[#F2F2F7] p-1.5 dark:bg-[#2C2C2E]">
+            <input
+              type="text"
+              value={pasteInputText}
+              onChange={(e) => setPasteInputText(e.target.value)}
+              placeholder="貼上 Siri AI 捷徑網址、銀行短訊或消費句..."
+              className="min-w-0 flex-1 rounded-lg bg-white px-2.5 py-1.5 text-xs text-[#1D1D1F] outline-none dark:bg-[#1C1C1E] dark:text-white"
+            />
+            <button
+              type="button"
+              disabled={pastingBusy || !pasteInputText.trim()}
+              onClick={() => void handleParsePastedText(pasteInputText)}
+              className="lf-accent-bg shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold disabled:opacity-50"
+            >
+              解析
+            </button>
+            <button
+              type="button"
+              onClick={() => setPastePanelOpen(false)}
+              aria-label="關閉貼上列"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#8E8E93] active:opacity-70"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* 1 秒入帳常用範本列（支援編輯、刪除與一鍵清理重複） */}
         <div className="no-scrollbar mt-2 flex w-full min-w-0 items-center gap-1.5 overflow-x-auto pb-0.5">
@@ -2232,6 +2365,44 @@ export function QuickEntryModal({
               className="min-w-0 w-full rounded-xl bg-[#F2F2F7] px-3 py-2 text-xs text-[#1D1D1F] outline-none dark:bg-[#2C2C2E] dark:text-white"
             />
           )}
+
+          {txKind === 'expense' && !merchantName.trim() && vaultSnapshot && (() => {
+            const recentList = extractRecentFrequentMerchants(vaultSnapshot.entries, {
+              lookbackDays: 45,
+              limit: 6,
+            });
+            if (recentList.length === 0) return null;
+            return (
+              <div className="no-scrollbar flex w-full min-w-0 items-center gap-1.5 overflow-x-auto pt-0.5">
+                <span className="shrink-0 text-[10px] font-semibold text-[#8E8E93]">最近常用：</span>
+                {recentList.map((item) => (
+                  <button
+                    key={item.merchantName}
+                    type="button"
+                    onClick={() => {
+                      setMerchantName(item.merchantName);
+                      if (
+                        item.lastExpenseAccountId &&
+                        expenseAccounts.some((a) => a.id === item.lastExpenseAccountId)
+                      ) {
+                        setExpenseAccountId(item.lastExpenseAccountId);
+                      }
+                      if (
+                        item.lastAccountId &&
+                        paymentAccounts.some((a) => a.id === item.lastAccountId)
+                      ) {
+                        setAccountId(item.lastAccountId);
+                      }
+                      triggerHaptic('light');
+                    }}
+                    className="shrink-0 rounded-full bg-[#F2F2F7] px-2.5 py-1 text-[10.5px] font-medium text-[#1D1D1F] active:opacity-70 dark:bg-[#3A3A3C] dark:text-[#EBEBF5]"
+                  >
+                    {item.merchantName}
+                  </button>
+                ))}
+              </div>
+            );
+          })()}
         </div>
 
           {/* 收入分類快選（v8.6：支援薪金、獎金、股息、兼職、其他收入） */}

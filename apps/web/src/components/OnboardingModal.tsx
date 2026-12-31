@@ -2,11 +2,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, CreditCard, ShieldCheck, Sparkles, Wallet, X } from 'lucide-react';
 import {
   centsToDecimalString,
+  getHkBillingCycle,
   parseHkdStringToCents,
   type AccountDto,
   type SettingsResponseDto,
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
+import { displayHkd, usePrivacyMode } from '../lib/privacy';
+import { distributeMonthlyBudgetAcrossEnvelopes } from '../lib/quick-paste-draft';
 import { EntityIcon } from './EntityIcon';
 import { ModalSheet } from './ModalSheet';
 import { ScreenshotAccountSetupPanel } from './ScreenshotAccountSetupPanel';
@@ -32,8 +35,10 @@ export function OnboardingModal({
   onCompleted,
   onAccountsChanged,
 }: OnboardingModalProps) {
+  const [hideAmounts] = usePrivacyMode();
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [payday, setPayday] = useState('7');
+  const [monthlyTotalBudget, setMonthlyTotalBudget] = useState('9700.00');
   const [savingsGoal, setSavingsGoal] = useState('0.00');
   const [balanceDrafts, setBalanceDrafts] = useState<Record<string, string>>({});
   const [envelopeDrafts, setEnvelopeDrafts] = useState<Record<string, string>>({});
@@ -82,10 +87,15 @@ export function OnboardingModal({
     setBalanceDrafts(nextBalances);
 
     const nextEnvelopes: Record<string, string> = {};
+    let editableTotalCents = 0;
     for (const env of settings.envelopes) {
       nextEnvelopes[env.expenseAccountId] = centsToDecimalString(env.allocatedCents);
+      if (env.expenseAccountName !== '待分類') {
+        editableTotalCents += Math.max(0, env.allocatedCents);
+      }
     }
     setEnvelopeDrafts(nextEnvelopes);
+    setMonthlyTotalBudget(centsToDecimalString(editableTotalCents));
 
     setError(null);
     setInitializedForOpen(true);
@@ -253,11 +263,60 @@ export function OnboardingModal({
 
   const showLoadingSkeleton = settings === null && settingsLoading;
 
+  function applyMonthlyTotalBudget(rawValue: string) {
+    setMonthlyTotalBudget(rawValue);
+    let parsedCents: number;
+    try {
+      parsedCents = parseHkdStringToCents(rawValue);
+    } catch {
+      return;
+    }
+    if (parsedCents < 0 || editableEnvelopes.length === 0) return;
+    const seedEnvelopes = editableEnvelopes.map((env) => ({
+      expenseAccountId: env.expenseAccountId,
+      expenseAccountName: env.expenseAccountName,
+      allocatedCents: env.allocatedCents,
+    }));
+    const dist = distributeMonthlyBudgetAcrossEnvelopes(parsedCents, seedEnvelopes);
+    setEnvelopeDrafts((prev) => {
+      const next = { ...prev };
+      for (const [accId, cents] of Object.entries(dist)) {
+        next[accId] = centsToDecimalString(cents);
+      }
+      return next;
+    });
+  }
+
+  const parsedPaydayNum = Number(payday);
+  const validPayday =
+    Number.isInteger(parsedPaydayNum) && parsedPaydayNum >= 1 && parsedPaydayNum <= 31
+      ? parsedPaydayNum
+      : 7;
+  const previewCycleDays = Math.max(1, getHkBillingCycle(validPayday).totalDaysInCycle);
+  const previewTotalBudgetCents = (() => {
+    try {
+      const c = parseHkdStringToCents(monthlyTotalBudget);
+      return c >= 0 ? c : 0;
+    } catch {
+      return 0;
+    }
+  })();
+  const previewEnvelopeSumCents = editableEnvelopes.reduce((sum, env) => {
+    try {
+      const c = parseHkdStringToCents(
+        envelopeDrafts[env.expenseAccountId] ?? centsToDecimalString(env.allocatedCents),
+      );
+      return sum + Math.max(0, c);
+    } catch {
+      return sum;
+    }
+  }, 0);
+
   return (
     <ModalSheet
       open={open}
       onClose={markDismissedAndClose}
-      ariaLabel="1 分鐘快速上手引導"
+      ariaLabel="30 秒快速開局"
       panelClassName="flex max-h-[92dvh] flex-col overflow-hidden"
     >
       {/* 頂部標題與進度指示 */}
@@ -269,7 +328,7 @@ export function OnboardingModal({
             </span>
             <div>
               <h2 className="text-[16px] font-bold text-[#1D1D1F] dark:text-white">
-                1 分鐘快速上手
+                30 秒快速開局
               </h2>
               <p className="text-[11px] text-[#8E8E93]">
                 步驟 {step} / 3 · 設定你的香港現金流基準
@@ -318,10 +377,10 @@ export function OnboardingModal({
           <div className="space-y-3.5 animate-fade-in">
             <div className="rounded-2xl bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:bg-[#2C2C2E]">
               <h3 className="text-[14px] font-bold text-[#1D1D1F] dark:text-white">
-                出糧日與每月儲蓄目標
+                出糧日與每月生活預算
               </h3>
               <p className="mt-1 text-[12px] leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
-                智帳通會以香港時間（UTC+8）按你的出糧週期計算「今日安全可花 (Safe-to-Spend)」。
+                智帳通會以香港時間（UTC+8）按你的出糧週期同生活預算計算「每日可支配額度」。
               </p>
 
               <div className="mt-4 space-y-3">
@@ -341,7 +400,41 @@ export function OnboardingModal({
 
                 <div>
                   <label className="mb-1 block text-[12px] font-semibold text-[#1D1D1F] dark:text-white">
-                    每月目標儲蓄金額 (HK$)
+                    每月生活總預算 (HK$)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={monthlyTotalBudget}
+                    onChange={(e) => applyMonthlyTotalBudget(e.target.value)}
+                    placeholder="例如：10000.00"
+                    className="w-full rounded-xl border border-black/[0.08] bg-[#F2F2F7] px-3 py-2.5 text-sm font-semibold tabular-nums text-[#1D1D1F] outline-none focus:border-[#007AFF] dark:border-white/[0.1] dark:bg-[#1C1C1E] dark:text-white dark:focus:border-[#0A84FF]"
+                  />
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {[6000, 10000, 15000, 20000].map((amt) => (
+                      <button
+                        key={amt}
+                        type="button"
+                        onClick={() => applyMonthlyTotalBudget(String(amt))}
+                        className="rounded-full bg-[#767680]/12 px-2.5 py-1 text-[11px] font-semibold tabular-nums text-[#1D1D1F] transition active:opacity-70 dark:bg-[#767680]/28 dark:text-white"
+                      >
+                        HK${amt.toLocaleString('en-US')}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="mt-2.5 rounded-xl bg-[#007AFF]/10 px-3 py-2 text-[11px] dark:bg-[#0A84FF]/18">
+                    <p className="font-semibold text-[#007AFF] dark:text-[#64D2FF]">
+                      預估每日可支配約 {displayHkd(Math.trunc(previewTotalBudgetCents / previewCycleDays), hideAmounts)} / 日
+                    </p>
+                    <p className="mt-0.5 leading-relaxed text-[#6E6E73] dark:text-[#AEAEB2]">
+                      帳戶初始化存款屬長期儲蓄，不會被直接除以日數當成每日可花額度；第 3 步可微調各分類上限。
+                    </p>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[12px] font-semibold text-[#1D1D1F] dark:text-white">
+                    每月目標儲蓄金額 (HK$ · 可留空或填 0)
                   </label>
                   <input
                     type="text"
@@ -370,7 +463,7 @@ export function OnboardingModal({
               <div className="mt-2.5 flex items-start gap-2 rounded-xl bg-[#34C759]/10 px-3 py-2 text-[11px] leading-relaxed text-[#248A3D] dark:bg-[#30D158]/16 dark:text-[#30D158]">
                 <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <span>
-                  完成後會自動鎖定為「現時餘額基準」：日後補匯入之前的月結單或舊收據，只會補齊交易與報表資料，不會扣減或改動現時餘額。
+                  完成後會自動鎖定為「現時餘額基準」：日後補匯入之前的月結單或舊收據，只會補齊交易與報表資料，不會扣減或改動現時餘額。你填寫的銀行存款會作為總資產基準，不會膨脹主頁的每日可支配額度。
                 </span>
               </div>
 
@@ -436,6 +529,24 @@ export function OnboardingModal({
               <p className="mt-1 text-[12px] leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
                 為常用生活開支分配預算上限，日後可隨時在「設定」微調。
               </p>
+
+              <div className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-[#007AFF]/10 px-3 py-2 text-[11px] dark:bg-[#0A84FF]/18">
+                <div className="min-w-0">
+                  <p className="font-semibold tabular-nums text-[#1D1D1F] dark:text-white">
+                    本週期總預算：{displayHkd(previewEnvelopeSumCents, hideAmounts)}
+                  </p>
+                  <p className="tabular-nums text-[#007AFF] dark:text-[#64D2FF]">
+                    平均每日額度：{displayHkd(Math.trunc(previewEnvelopeSumCents / previewCycleDays), hideAmounts)} / 日（÷ {previewCycleDays} 天）
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => applyMonthlyTotalBudget(monthlyTotalBudget)}
+                  className="shrink-0 rounded-full bg-white px-2.5 py-1 text-[10.5px] font-semibold text-[#007AFF] dark:bg-[#1C1C1E] dark:text-[#64D2FF]"
+                >
+                  按總預算重新分配
+                </button>
+              </div>
 
               <div className="mt-3 space-y-2">
                 {editableEnvelopes.map((env) => (

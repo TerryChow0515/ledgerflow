@@ -1018,6 +1018,9 @@ export async function askByokAiAssistant(
   if (isMaliciousOrPromptInjectionMessage(payload.message)) {
     return buildPromptInjectionRefusalResponse();
   }
+  if (payload.preferOffline === true) {
+    return askOfflineLocalAssistant(payload.message);
+  }
   const settings = readByokAiSettingsSync();
   const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
   if (!settings || isOffline) {

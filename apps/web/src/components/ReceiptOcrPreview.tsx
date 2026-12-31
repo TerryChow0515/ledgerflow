@@ -511,7 +511,44 @@ export function ReceiptOcrPreview({
       )}
 
       {isBatch ? (
-        <div className="max-h-60 space-y-1.5 overflow-y-auto pr-0.5">
+        <div className="space-y-1.5">
+          {batchRows.length >= 2 && (
+            <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
+              <button
+                type="button"
+                onClick={() =>
+                  setBatchRows((prev) => prev.map((r) => ({ ...r, selected: true })))
+                }
+                className="rounded-full bg-[#767680]/14 px-2.5 py-1 text-[#1D1D1F] active:opacity-70 dark:bg-[#767680]/28 dark:text-white"
+              >
+                全選
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setBatchRows((prev) =>
+                    prev.map((r) => ({
+                      ...r,
+                      selected: r.matchedBankEntryId ? true : !r.isDuplicate && !r.isPaymentNotice,
+                    })),
+                  )
+                }
+                className="rounded-full bg-[#007AFF]/10 px-2.5 py-1 text-[#007AFF] active:opacity-70 dark:bg-[#0A84FF]/20 dark:text-[#64D2FF]"
+              >
+                只選未重複
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setBatchRows((prev) => prev.map((r) => ({ ...r, selected: false })))
+                }
+                className="rounded-full bg-[#767680]/14 px-2.5 py-1 text-[#6E6E73] active:opacity-70 dark:bg-[#767680]/28 dark:text-[#AEAEB2]"
+              >
+                全不選
+              </button>
+            </div>
+          )}
+          <div className="max-h-60 space-y-1.5 overflow-y-auto pr-0.5">
           {batchRows.map((row, idx) => {
             const uncatAcc = expenseAccounts.find((c) => c.name === '待分類');
             const exceedsWalletBalance =
@@ -736,6 +773,7 @@ export function ReceiptOcrPreview({
               </div>
             );
           })}
+          </div>
         </div>
       ) : (
         <div className="flex items-baseline justify-between gap-2 rounded-xl bg-[#F2F2F7] px-3 py-2 dark:bg-[#1C1C1E]">
@@ -882,6 +920,33 @@ export function ReceiptOcrPreview({
               }`}
             />
           </button>
+        </div>
+      )}
+
+      {!isBatch && draft.confidence === 'low' && (
+        <div className="space-y-1.5 rounded-xl bg-[#FF9500]/10 px-2.5 py-2 text-[10.5px] text-[#C93400] dark:bg-[#FF9F0A]/15 dark:text-[#FF9F0A]">
+          <p className="leading-relaxed">
+            辨識信心偏低：點「套用至表單」修正商戶或分類並入帳，系統會自動記住版式，下次免 Token 秒速讀單。
+          </p>
+          {hasHomeGpu && onRetryWithHomeGpu && draft.ocrTier !== 'home_gpu_vision' ? (
+            <button
+              type="button"
+              disabled={posting}
+              onClick={onRetryWithHomeGpu}
+              className="rounded-lg bg-[#007AFF] px-2.5 py-1 text-[10.5px] font-semibold text-white active:opacity-80 disabled:opacity-50 dark:bg-[#0A84FF]"
+            >
+              改用屋企 GPU 視覺重讀 ($0)
+            </button>
+          ) : hasByokKey && onRetryWithAiText ? (
+            <button
+              type="button"
+              disabled={posting}
+              onClick={onRetryWithAiText}
+              className="rounded-lg bg-[#5856D6] px-2.5 py-1 text-[10.5px] font-semibold text-white active:opacity-80 disabled:opacity-50 dark:bg-[#5E5CE6]"
+            >
+              改用 AI 去敏重讀
+            </button>
+          ) : null}
         </div>
       )}
 

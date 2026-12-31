@@ -20,7 +20,13 @@ import {
   type ManualTransactionInput,
 } from '@ledgerflow/shared';
 import { api } from '../lib/api';
-import { buildAiAssistantContextObject, readByokAiSettingsSync } from '../lib/byok-ai';
+import {
+  buildAiAssistantContextObject,
+  BYOK_PROVIDER_PRESETS,
+  readByokAiSettingsSync,
+  type ByokAiSettings,
+} from '../lib/byok-ai';
+import { probeHomeGpuHealth } from '../lib/home-gpu-ocr';
 import { displayHkd, maskAmountsInText } from '../lib/privacy';
 import { ModalSheet } from './ModalSheet';
 import { SafeMarkdownText } from './SafeMarkdownText';
@@ -122,7 +128,12 @@ export function AiAssistantModal({
   const [showPayloadPreview, setShowPayloadPreview] = useState(false);
   const [payloadPreviewObj, setPayloadPreviewObj] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const hasExternalByok = Boolean(readByokAiSettingsSync());
+  const [activeByok, setActiveByok] = useState<ByokAiSettings | null>(() =>
+    readByokAiSettingsSync(),
+  );
+  const [preferOffline, setPreferOffline] = useState(false);
+  const [homeGpuOnline, setHomeGpuOnline] = useState<'checking' | 'online' | 'offline' | null>(null);
+  const hasExternalByok = Boolean(activeByok) && !preferOffline;
 
   const listEndRef = useRef<HTMLDivElement | null>(null);
   const recognitionRef = useRef<any>(null);
@@ -131,9 +142,42 @@ export function AiAssistantModal({
     if (!open) {
       recognitionRef.current?.stop?.();
       setListening(false);
+      setHomeGpuOnline(null);
       return;
     }
     setError(null);
+    const current = readByokAiSettingsSync();
+    setActiveByok(current);
+    if (current?.provider === 'home_gpu') {
+      let cancelled = false;
+      setHomeGpuOnline('checking');
+      const healthBase = current.baseUrl
+        .replace(/\/+$/, '')
+        .replace(/\/v1\/chat\/completions$/i, '')
+        .replace(/\/v1$/i, '');
+      void probeHomeGpuHealth({
+        enabled: true,
+        baseUrl: healthBase,
+        apiToken: current.apiKey,
+        model: current.model,
+        healthTimeoutMs: 2500,
+        allowVisionForNonSensitive: true,
+      })
+        .then((res) => {
+          if (!cancelled) {
+            setHomeGpuOnline(res.online ? 'online' : 'offline');
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setHomeGpuOnline('offline');
+          }
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+    setHomeGpuOnline(null);
   }, [open]);
 
   useEffect(() => {
@@ -171,6 +215,7 @@ export function AiAssistantModal({
         history,
         includeMerchants,
         includeNotes,
+        preferOffline,
       });
       const assistantTurn: ChatTurn = {
         id: `a_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -297,30 +342,65 @@ export function AiAssistantModal({
         {/* P1-13: AI 傳送範圍與商戶／備註去敏開關及即時預覽 */}
         <div className="space-y-2 rounded-2xl border border-black/[0.06] bg-white/95 p-3 text-[11px] dark:border-white/[0.08] dark:bg-[#2C2C2E]">
           <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <span className="inline-flex items-center gap-1 font-semibold text-[#1D1D1F] dark:text-white">
-              <ShieldCheck className="h-3.5 w-3.5 text-[#34C759] dark:text-[#30D158]" />
-              {hasExternalByok
-                ? '外部 BYOK 模式：傳送週期摘要＋近 20 筆紀錄'
-                : '100% 離線本機模式：資料絕不離開此裝置'}
+            <span className="inline-flex min-w-0 items-center gap-1.5 font-semibold text-[#1D1D1F] dark:text-white">
+              <span
+                className={`h-2 w-2 shrink-0 rounded-full ${
+                  !activeByok || preferOffline
+                    ? 'bg-[#34C759] dark:bg-[#30D158]'
+                    : activeByok.provider === 'home_gpu'
+                      ? homeGpuOnline === 'online'
+                        ? 'bg-[#34C759] dark:bg-[#30D158]'
+                        : homeGpuOnline === 'offline'
+                          ? 'bg-[#FF9500] dark:bg-[#FF9F0A]'
+                          : 'bg-[#007AFF] dark:bg-[#64D2FF]'
+                      : 'bg-[#007AFF] dark:bg-[#64D2FF]'
+                }`}
+              />
+              <span className="truncate">
+                {!activeByok || preferOffline
+                  ? '100% 離線本機粵語助手（資料不離開裝置）'
+                  : activeByok.provider === 'home_gpu'
+                    ? homeGpuOnline === 'online'
+                      ? `屋企 GPU（${activeByok.model}）· 在線 ($0)`
+                      : homeGpuOnline === 'offline'
+                        ? '屋企 GPU · 離線（提問將自動轉本機助手）'
+                        : `屋企 GPU（${activeByok.model}）· 連線探測中...`
+                    : `${BYOK_PROVIDER_PRESETS[activeByok.provider].label.split('（')[0]}（${activeByok.model}）`}
+              </span>
             </span>
-            <button
-              type="button"
-              onClick={async () => {
-                const next = !showPayloadPreview;
-                setShowPayloadPreview(next);
-                if (next) {
-                  const obj = await buildAiAssistantContextObject({
-                    includeMerchants,
-                    includeNotes,
-                  });
-                  setPayloadPreviewObj(obj);
-                }
-              }}
-              className="inline-flex items-center gap-1 font-semibold text-[#007AFF] dark:text-[#64D2FF]"
-            >
-              <Eye className="h-3 w-3" />
-              {showPayloadPreview ? '收起傳送預覽' : '預覽傳送內容'}
-            </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {activeByok && (
+                <button
+                  type="button"
+                  onClick={() => setPreferOffline((v) => !v)}
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold transition ${
+                    preferOffline
+                      ? 'bg-[#34C759]/16 text-[#248A3D] dark:bg-[#30D158]/22 dark:text-[#30D158]'
+                      : 'bg-[#767680]/14 text-[#6E6E73] dark:bg-[#767680]/28 dark:text-[#AEAEB2]'
+                  }`}
+                >
+                  本次純離線
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={async () => {
+                  const next = !showPayloadPreview;
+                  setShowPayloadPreview(next);
+                  if (next) {
+                    const obj = await buildAiAssistantContextObject({
+                      includeMerchants,
+                      includeNotes,
+                    });
+                    setPayloadPreviewObj(obj);
+                  }
+                }}
+                className="inline-flex items-center gap-1 font-semibold text-[#007AFF] dark:text-[#64D2FF]"
+              >
+                <Eye className="h-3 w-3" />
+                {showPayloadPreview ? '收起傳送預覽' : '預覽傳送內容'}
+              </button>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#6E6E73] dark:text-[#AEAEB2]">

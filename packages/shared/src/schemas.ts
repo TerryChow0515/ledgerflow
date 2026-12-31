@@ -596,6 +596,7 @@ export const aiAssistantRequestSchema = z.object({
     .optional(),
   includeMerchants: z.boolean().optional(),
   includeNotes: z.boolean().optional(),
+  preferOffline: z.boolean().optional(),
 });
 
 export const manualBatchTransactionsSchema = z.object({

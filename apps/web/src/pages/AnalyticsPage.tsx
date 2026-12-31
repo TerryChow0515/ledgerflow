@@ -90,11 +90,14 @@ export function AnalyticsPage({
   refreshNonce = 0,
 }: AnalyticsPageProps) {
   const [featureModules] = useFeatureModules();
-  const [viewMode, setViewMode] = useState<'cycle' | 'forecast' | 'annual' | 'details'>('cycle');
+  const [viewMode, setViewMode] = useState<'cycle' | 'assets_fx' | 'forecast'>('cycle');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [showAllCategories, setShowAllCategories] = useState(false);
   const [trendMode, setTrendMode] = useState<'expense' | 'compare'>('expense');
   const [activeReportTool, setActiveReportTool] = useState<'ai' | 'pdf' | null>(null);
+  const [showMoreCycleInsights, setShowMoreCycleInsights] = useState(false);
+  const [showMoreAssetInsights, setShowMoreAssetInsights] = useState(false);
+  const [fxSubTab, setFxSubTab] = useState<'portfolio' | 'spend'>('portfolio');
   const [plannerOpen, setPlannerOpen] = useState(false);
 
   const donutGeometry = useMemo(() => {
@@ -140,50 +143,39 @@ export function AnalyticsPage({
   }, [analytics, trendMode]);
 
   const segmentedSwitch = (
-    <div className="ios-segmented no-print grid grid-cols-4">
+    <div className="ios-segmented no-print grid grid-cols-3">
       <button
         type="button"
         onClick={() => setViewMode('cycle')}
-        className={`py-1.5 text-[11px] font-semibold transition ${
+        className={`py-1.5 text-[11.5px] font-semibold transition ${
           viewMode === 'cycle'
             ? 'ios-segmented-item-active'
             : 'text-[#6E6E73] dark:text-[#98989D]'
         }`}
       >
-        本週期
+        本月收支
+      </button>
+      <button
+        type="button"
+        onClick={() => setViewMode('assets_fx')}
+        className={`py-1.5 text-[11.5px] font-semibold transition ${
+          viewMode === 'assets_fx'
+            ? 'ios-segmented-item-active'
+            : 'text-[#6E6E73] dark:text-[#98989D]'
+        }`}
+      >
+        資產與外幣
       </button>
       <button
         type="button"
         onClick={() => setViewMode('forecast')}
-        className={`py-1.5 text-[11px] font-semibold transition ${
+        className={`py-1.5 text-[11.5px] font-semibold transition ${
           viewMode === 'forecast'
             ? 'ios-segmented-item-active'
             : 'text-[#6E6E73] dark:text-[#98989D]'
         }`}
       >
-        30日預測
-      </button>
-      <button
-        type="button"
-        onClick={() => setViewMode('annual')}
-        className={`py-1.5 text-[11px] font-semibold transition ${
-          viewMode === 'annual'
-            ? 'ios-segmented-item-active'
-            : 'text-[#6E6E73] dark:text-[#98989D]'
-        }`}
-      >
-        年度
-      </button>
-      <button
-        type="button"
-        onClick={() => setViewMode('details')}
-        className={`py-1.5 text-[11px] font-semibold transition ${
-          viewMode === 'details'
-            ? 'ios-segmented-item-active'
-            : 'text-[#6E6E73] dark:text-[#98989D]'
-        }`}
-      >
-        標籤外幣
+        預測與目標
       </button>
     </div>
   );
@@ -217,6 +209,11 @@ export function AnalyticsPage({
         <div className="lf-card-rise lf-stagger-1">
           <CashflowForecastView hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
         </div>
+        {featureModules.savingsPlanning && (
+          <div className="lf-card-rise lf-stagger-2">
+            <EmergencyFireCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
+          </div>
+        )}
         <Suspense fallback={null}>
           {plannerOpen && (
             <PurchasePlannerModal
@@ -226,36 +223,6 @@ export function AnalyticsPage({
             />
           )}
         </Suspense>
-      </div>
-    );
-  }
-
-  if (viewMode === 'annual') {
-    return (
-      <div className="space-y-5">
-        {segmentedSwitch}
-        <div className="lf-card-rise">
-          <NetWorthTrendCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
-        </div>
-        <div className="lf-card-rise lf-stagger-1">
-          <AnnualSummaryView
-            hideAmounts={hideAmounts}
-            onEditEntry={onEditEntry}
-            refreshNonce={refreshNonce}
-          />
-        </div>
-        <div className="lf-card-rise lf-stagger-2">
-          <AnnualMilestonesCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
-        </div>
-        <div className="lf-card-rise lf-stagger-3">
-          <SavingsRateTrendCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
-        </div>
-        {/* v4.4 + v7.3: 緊急備用金與 FIRE 受「儲蓄與大額規劃」模組控制 */}
-        {featureModules.savingsPlanning && (
-          <div className="lf-card-rise lf-stagger-3">
-            <EmergencyFireCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
-          </div>
-        )}
       </div>
     );
   }
@@ -351,45 +318,96 @@ export function AnalyticsPage({
     </section>
   );
 
-  if (viewMode === 'details') {
+  if (viewMode === 'assets_fx') {
     return (
       <div className="space-y-5">
         {segmentedSwitch}
-        <div className="lf-card-rise">{cycleSwitcher}</div>
-        {featureModules.creditCards && (
-          <div className="lf-card-rise lf-stagger-1">
-            <CardSpendGoalsCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
-          </div>
-        )}
+        <div className="lf-card-rise">
+          <NetWorthTrendCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
+        </div>
+        <div className="lf-card-rise lf-stagger-1">
+          <AnnualSummaryView
+            hideAmounts={hideAmounts}
+            onEditEntry={onEditEntry}
+            refreshNonce={refreshNonce}
+          />
+        </div>
         {featureModules.travelFx && (
           <>
-            <div className="lf-card-rise lf-stagger-1">
+            <section className="space-y-2.5 lf-card-rise lf-stagger-2">
+              <div className="ios-segmented grid grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => setFxSubTab('portfolio')}
+                  className={`py-1.5 text-[11.5px] font-semibold transition ${
+                    fxSubTab === 'portfolio'
+                      ? 'ios-segmented-item-active'
+                      : 'text-[#6E6E73] dark:text-[#98989D]'
+                  }`}
+                >
+                  外幣資產組合
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFxSubTab('spend')}
+                  className={`py-1.5 text-[11.5px] font-semibold transition ${
+                    fxSubTab === 'spend'
+                      ? 'ios-segmented-item-active'
+                      : 'text-[#6E6E73] dark:text-[#98989D]'
+                  }`}
+                >
+                  本期外幣消費
+                </button>
+              </div>
+              {fxSubTab === 'portfolio' ? (
+                <FxPortfolioSection hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
+              ) : (
+                <FxSummarySection
+                  items={analytics.foreignCurrencySummary ?? []}
+                  hideAmounts={hideAmounts}
+                  periodLabel={analytics.cycleLabel}
+                  showEmpty={true}
+                />
+              )}
+            </section>
+            <div className="lf-card-rise lf-stagger-3">
               <TripBudgetSection
                 hideAmounts={hideAmounts}
                 refreshNonce={refreshNonce}
                 onQuickAddTripExpense={onQuickAddDraft}
               />
             </div>
-            <div className="lf-card-rise lf-stagger-2">
-              <FxPortfolioSection hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
-            </div>
           </>
         )}
-        <div className="lf-card-rise lf-stagger-3">
-          <TagStatsSection
-            cycleTagBreakdown={analytics.tagBreakdown ?? []}
-            hideAmounts={hideAmounts}
-            refreshNonce={refreshNonce}
-          />
-        </div>
-        {featureModules.travelFx && (
-          <div className="lf-card-rise lf-stagger-4">
-            <FxSummarySection
-              items={analytics.foreignCurrencySummary ?? []}
-              hideAmounts={hideAmounts}
-              periodLabel={analytics.cycleLabel}
-              showEmpty={true}
-            />
+
+        <button
+          type="button"
+          onClick={() => setShowMoreAssetInsights((v) => !v)}
+          aria-expanded={showMoreAssetInsights}
+          className="ios-card flex w-full items-center justify-between gap-2 px-4 py-3 text-left transition active:scale-[0.99]"
+        >
+          <div className="min-w-0">
+            <p className="text-[13px] font-semibold text-[#1D1D1F] dark:text-white">
+              更多年度與信用卡統計
+            </p>
+            <p className="mt-0.5 truncate text-[11px] text-[#8E8E93]">
+              年度里程碑 · 儲蓄率趨勢{featureModules.creditCards ? ' · 信用卡簽賬目標' : ''}
+            </p>
+          </div>
+          {showMoreAssetInsights ? (
+            <ChevronUp className="h-4 w-4 shrink-0 text-[#8E8E93]" />
+          ) : (
+            <ChevronDown className="h-4 w-4 shrink-0 text-[#8E8E93]" />
+          )}
+        </button>
+
+        {showMoreAssetInsights && (
+          <div className="space-y-4 animate-fade-in">
+            <AnnualMilestonesCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
+            <SavingsRateTrendCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
+            {featureModules.creditCards && (
+              <CardSpendGoalsCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
+            )}
           </div>
         )}
       </div>
@@ -466,26 +484,6 @@ export function AnalyticsPage({
             defaultHideAmounts={hideAmounts}
           />
         </div>
-      )}
-
-      {/* v6.4 + v7.3 + v7.4: 零消費日、每週正向週報與隱形小額拿鐵因子（受「習慣與深度洞察」模組控制） */}
-      {featureModules.habitsInsights && (
-        <>
-          <WeeklyRecapCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
-          <NoSpendPulseCard
-            cycleStartDate={analytics.cycleStartDate}
-            cycleEndDate={analytics.cycleEndDate}
-            hideAmounts={hideAmounts}
-            refreshNonce={refreshNonce}
-          />
-          <LatteFactorCard
-            cycleStartDate={analytics.cycleStartDate}
-            cycleEndDate={analytics.cycleEndDate}
-            hideAmounts={hideAmounts}
-            refreshNonce={refreshNonce}
-            onSelectMerchant={onSelectMerchant}
-          />
-        </>
       )}
 
       {/* v4.4: 消費異常提醒（0 異常時完全隱藏不佔位；偵測到重複扣款或開支飆升立即提示） */}
@@ -601,15 +599,7 @@ export function AnalyticsPage({
       })()}
 
       {/* 3. Apple Health 風格分類圓餅圖 */}
-      <div className="lf-card-rise lf-stagger-3">
-        <CycleComparisonCard
-          comparisons={analytics.categoryComparison}
-          categoryBreakdown={analytics.categoryBreakdown}
-          hideAmounts={hideAmounts}
-        />
-      </div>
-
-      <section className="lf-card-rise lf-stagger-4">
+      <section className="lf-card-rise lf-stagger-3">
         <div className="mb-2 flex items-center justify-between px-1.5">
           <h2 className="text-[13px] font-semibold text-[#6E6E73] dark:text-[#8E8E93]">
             分類支出分佈
@@ -907,14 +897,7 @@ export function AnalyticsPage({
         </div>
       </section>
 
-      {/* 5. v4.1: 本期商戶消費排行（點擊直達帳本搜尋） */}
-      <TopMerchantsCard
-        merchants={analytics.topMerchants}
-        hideAmounts={hideAmounts}
-        onSelectMerchant={onSelectMerchant}
-      />
-
-      {/* 6. Top 5 最大單筆消費（iOS Inset Grouped List） */}
+      {/* 5. Top 5 最大單筆消費（iOS Inset Grouped List） */}
       <section>
         <div className="mb-2 flex items-center justify-between px-1.5">
           <h2 className="text-[13px] font-semibold text-[#6E6E73] dark:text-[#8E8E93]">
@@ -980,6 +963,66 @@ export function AnalyticsPage({
           )}
         </div>
       </section>
+
+      {/* 6. 可展開更多消費洞察（降低首屏卡片疲勞） */}
+      <button
+        type="button"
+        onClick={() => setShowMoreCycleInsights((v) => !v)}
+        aria-expanded={showMoreCycleInsights}
+        className="ios-card no-print flex w-full items-center justify-between gap-2 px-4 py-3 text-left transition active:scale-[0.99]"
+      >
+        <div className="min-w-0">
+          <p className="text-[13px] font-semibold text-[#1D1D1F] dark:text-white">
+            更多消費洞察
+          </p>
+          <p className="mt-0.5 truncate text-[11px] text-[#8E8E93]">
+            商戶排行 · 上期對比 · 標籤統計{featureModules.habitsInsights ? ' · 習慣與週報' : ''}
+          </p>
+        </div>
+        {showMoreCycleInsights ? (
+          <ChevronUp className="h-4 w-4 shrink-0 text-[#8E8E93]" />
+        ) : (
+          <ChevronDown className="h-4 w-4 shrink-0 text-[#8E8E93]" />
+        )}
+      </button>
+
+      {showMoreCycleInsights && (
+        <div className="space-y-4 animate-fade-in">
+          <CycleComparisonCard
+            comparisons={analytics.categoryComparison}
+            categoryBreakdown={analytics.categoryBreakdown}
+            hideAmounts={hideAmounts}
+          />
+          <TopMerchantsCard
+            merchants={analytics.topMerchants}
+            hideAmounts={hideAmounts}
+            onSelectMerchant={onSelectMerchant}
+          />
+          <TagStatsSection
+            cycleTagBreakdown={analytics.tagBreakdown ?? []}
+            hideAmounts={hideAmounts}
+            refreshNonce={refreshNonce}
+          />
+          {featureModules.habitsInsights && (
+            <>
+              <WeeklyRecapCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
+              <NoSpendPulseCard
+                cycleStartDate={analytics.cycleStartDate}
+                cycleEndDate={analytics.cycleEndDate}
+                hideAmounts={hideAmounts}
+                refreshNonce={refreshNonce}
+              />
+              <LatteFactorCard
+                cycleStartDate={analytics.cycleStartDate}
+                cycleEndDate={analytics.cycleEndDate}
+                hideAmounts={hideAmounts}
+                refreshNonce={refreshNonce}
+                onSelectMerchant={onSelectMerchant}
+              />
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }

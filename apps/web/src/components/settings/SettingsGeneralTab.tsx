@@ -5,14 +5,12 @@ import {
   Compass,
   Download,
   FileJson,
-  FileSpreadsheet,
-  FileText,
   Info,
   Lock,
-  Mail,
   Pencil,
   Sparkles,
   Trash2,
+  Upload,
   X,
   Zap,
 } from 'lucide-react';
@@ -42,6 +40,7 @@ import {
 import { ModalSheet } from '../ModalSheet';
 import { ScreenshotAccountSetupPanel } from '../ScreenshotAccountSetupPanel';
 import { SinkingFundsSection } from '../SinkingFundsSection';
+import { UnifiedImportHubModal } from '../UnifiedImportHubModal';
 
 interface SettingsGeneralTabProps {
   section?: 'budget' | 'backup' | 'all';
@@ -55,6 +54,7 @@ interface SettingsGeneralTabProps {
   onTemplatesChanged?: () => void;
   onOpenCsvImport?: () => void;
   onOpenPdfImport?: () => void;
+  onOpenSmsImport?: () => void;
   onOpenGmailImport?: () => void;
   onOpenJsonRestore: () => void;
   onOpenOnboarding?: () => void;
@@ -72,6 +72,7 @@ export function SettingsGeneralTab({
   onTemplatesChanged,
   onOpenCsvImport,
   onOpenPdfImport,
+  onOpenSmsImport,
   onOpenGmailImport,
   onOpenJsonRestore,
   onOpenOnboarding,
@@ -100,6 +101,7 @@ export function SettingsGeneralTab({
   const [cleaningOrphans, setCleaningOrphans] = useState(false);
   const [cleanupSummary, setCleanupSummary] = useState<string | null>(null);
   const [screenshotSetupOpen, setScreenshotSetupOpen] = useState(false);
+  const [importHubOpen, setImportHubOpen] = useState(false);
 
   const [tplIcon, setTplIcon] = useState('zap');
   const [tplTitle, setTplTitle] = useState('');
@@ -600,45 +602,12 @@ export function SettingsGeneralTab({
 
           <button
             type="button"
-            onClick={() => setScreenshotSetupOpen(true)}
-            className="lf-accent-soft flex w-full items-center justify-center gap-1.5 rounded-[12px] py-2.5 text-[12px] font-semibold transition active:opacity-70"
+            onClick={() => setImportHubOpen(true)}
+            className="lf-accent-bg flex w-full items-center justify-center gap-1.5 rounded-[12px] py-3 text-[13px] font-semibold transition active:opacity-80"
           >
-            <Camera className="h-3.5 w-3.5" />
-            截圖一鍵開戶／對齊餘額（支援貼上文字）
+            <Upload className="h-4 w-4" />
+            匯入帳單與紀錄（PDF / CSV / 短訊 / Gmail / 截圖一鍵開戶／對齊餘額）
           </button>
-
-          {onOpenPdfImport && (
-            <button
-              type="button"
-              onClick={onOpenPdfImport}
-              className="lf-accent-soft flex w-full items-center justify-center gap-1.5 rounded-[12px] py-2.5 text-[12px] font-semibold transition active:opacity-70"
-            >
-              <FileText className="h-3.5 w-3.5" />
-              讀取整份 PDF 銀行／信用卡月結單（本機免費）
-            </button>
-          )}
-
-          {onOpenGmailImport && (
-            <button
-              type="button"
-              onClick={onOpenGmailImport}
-              className="flex w-full items-center justify-center gap-1.5 rounded-[12px] bg-[#5856D6]/12 py-2.5 text-[12px] font-semibold text-[#5856D6] transition active:opacity-70 dark:bg-[#5E5CE6]/20 dark:text-[#A5A4FF]"
-            >
-              <Mail className="h-3.5 w-3.5" />
-              掃描 Gmail 銀行／AlipayHK 交易通知電郵
-            </button>
-          )}
-
-          {onOpenCsvImport && (
-            <button
-              type="button"
-              onClick={onOpenCsvImport}
-              className="flex w-full items-center justify-center gap-1.5 rounded-[12px] bg-[#34C759]/12 py-2.5 text-[12px] font-semibold text-[#248A3D] transition active:opacity-70 dark:bg-[#30D158]/20 dark:text-[#30D158]"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5" />
-              批次匯入銀行 / 電子錢包 CSV 帳單
-            </button>
-          )}
 
           <button
             type="button"
@@ -999,6 +968,15 @@ export function SettingsGeneralTab({
         </div>
       </section>
       )}
+      <UnifiedImportHubModal
+        open={importHubOpen}
+        onClose={() => setImportHubOpen(false)}
+        onOpenPdfImport={onOpenPdfImport}
+        onOpenCsvImport={onOpenCsvImport}
+        onOpenSmsImport={onOpenSmsImport}
+        onOpenGmailImport={onOpenGmailImport}
+        onOpenScreenshotSetup={() => setScreenshotSetupOpen(true)}
+      />
       <ModalSheet
         open={screenshotSetupOpen}
         onClose={() => setScreenshotSetupOpen(false)}

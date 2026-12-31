@@ -12,7 +12,6 @@ import {
   Download,
   FolderKanban,
   HeartHandshake,
-  Mic,
   Palette,
   Repeat,
   Shield,
@@ -138,7 +137,6 @@ export function SettingsPage({
   onOpenSmsImport,
   onRestored,
   onOpenOnboarding,
-  onOpenVoiceEntry,
   onAppLockChanged,
   onLockNow,
   onCloudPulled,
@@ -298,20 +296,6 @@ export function SettingsPage({
       onClick: () => {
         setRulesSubTab('merchant');
         setSubView('rules');
-      },
-    },
-    {
-      key: 'voice',
-      title: '語音記帳',
-      subtitle: '免 AI 本機粵語',
-      icon: Mic,
-      iconBg: 'bg-[#FF2D55]/14 text-[#FF2D55] dark:bg-[#FF375F]/22 dark:text-[#FF6482]',
-      onClick: () => {
-        if (onOpenVoiceEntry) {
-          onOpenVoiceEntry();
-        } else {
-          showToast('請點擊主頁底部麥克風按鈕立即開始');
-        }
       },
     },
     {
@@ -785,6 +769,7 @@ export function SettingsPage({
           onTemplatesChanged={onTemplatesChanged}
           onOpenCsvImport={onOpenCsvImport}
           onOpenPdfImport={onOpenPdfImport}
+          onOpenSmsImport={onOpenSmsImport}
           onOpenGmailImport={onOpenGmailImport}
           onOpenJsonRestore={() => setJsonRestoreOpen(true)}
           onOpenOnboarding={onOpenOnboarding}

@@ -1,5 +1,19 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarDays, ChevronRight, CopyCheck, CreditCard, Image as ImageIcon, List, Puzzle, Scale, Users, Wallet } from 'lucide-react';
+import {
+  CalendarDays,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  CopyCheck,
+  CreditCard,
+  Image as ImageIcon,
+  List,
+  Puzzle,
+  Scale,
+  SlidersHorizontal,
+  Users,
+  Wallet,
+} from 'lucide-react';
 import {
   getHkDateKey,
   parseHkdStringToCents,
@@ -103,6 +117,7 @@ export function LedgerPage({
   const [viewMode, setViewMode] = useState<'list' | 'accounts' | 'heatmap' | 'gallery'>('list');
   const [batchReconcileOpen, setBatchReconcileOpen] = useState(false);
   const [puzzleModalOpen, setPuzzleModalOpen] = useState(false);
+  const [cleanupDrawerOpen, setCleanupDrawerOpen] = useState(false);
   const [mergingDupAccounts, setMergingDupAccounts] = useState(false);
   const [showAaHistory, setShowAaHistory] = useState(false);
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
@@ -671,6 +686,189 @@ export function LedgerPage({
         </button>
       </div>
 
+      {/* 統一帳本整理與對數單一入口（取代原本分散多處嘅橫額與按鈕） */}
+      {(() => {
+        if (viewMode === 'gallery') return null;
+        const uncatCount = ledger.entries.filter(isEntryUncategorized).length;
+        const dupAccGroups = findDuplicateAccountGroups([
+          ...activePaymentAccounts,
+          ...ledger.expenseAccounts,
+        ]);
+        const dupAccExtraCount = dupAccGroups.reduce((s, g) => s + (g.accounts.length - 1), 0);
+        const canQuickReconcile =
+          featureModules.billingReconcile && activePaymentAccounts.length > 0;
+        const attentionParts: string[] = [];
+        if (uncatCount > 0) attentionParts.push(`${uncatCount} 筆待分類`);
+        if (duplicateGroups.length > 0) attentionParts.push(`${duplicateGroups.length} 組疑似重複`);
+        if (dupAccExtraCount > 0) attentionParts.push(`${dupAccExtraCount} 個重複帳戶`);
+        const attentionCount =
+          (uncatCount > 0 ? 1 : 0) +
+          (duplicateGroups.length > 0 ? 1 : 0) +
+          (dupAccExtraCount > 0 ? 1 : 0);
+        if (!canQuickReconcile && attentionCount === 0) return null;
+
+        return (
+          <section className="ios-card overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setCleanupDrawerOpen((v) => !v)}
+              aria-expanded={cleanupDrawerOpen}
+              className="flex w-full items-center justify-between gap-2.5 px-4 py-3 text-left transition active:opacity-80"
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
+                    attentionCount > 0
+                      ? 'bg-[#FF9500]/14 text-[#C93400] dark:bg-[#FF9F0A]/22 dark:text-[#FF9F0A]'
+                      : 'bg-[#007AFF]/12 text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#64D2FF]'
+                  }`}
+                >
+                  <SlidersHorizontal className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate text-[13px] font-bold text-[#1D1D1F] dark:text-white">
+                      帳本整理與對數
+                    </span>
+                    {attentionCount > 0 && (
+                      <span className="rounded-full bg-[#FF9500]/16 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-[#C93400] dark:bg-[#FF9F0A]/22 dark:text-[#FF9F0A]">
+                        {attentionCount} 項待處理
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-0.5 truncate text-[11px] text-[#8E8E93]">
+                    {attentionParts.length > 0
+                      ? attentionParts.join(' · ')
+                      : '快速對數 · 待分類整理 · 查重合併'}
+                  </p>
+                </div>
+              </div>
+              {cleanupDrawerOpen ? (
+                <ChevronUp className="h-4 w-4 shrink-0 text-[#8E8E93]" />
+              ) : (
+                <ChevronDown className="h-4 w-4 shrink-0 text-[#8E8E93]" />
+              )}
+            </button>
+
+            {cleanupDrawerOpen && (
+              <div className="divide-y divide-black/[0.06] border-t border-black/[0.06] px-4 py-1 dark:divide-white/[0.08] dark:border-white/[0.08]">
+                {canQuickReconcile && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCleanupDrawerOpen(false);
+                      setBatchReconcileOpen(true);
+                    }}
+                    className="flex w-full items-center justify-between gap-2.5 py-2.5 text-left"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <Scale className="h-4 w-4 shrink-0 text-[#007AFF] dark:text-[#64D2FF]" />
+                      <div className="min-w-0">
+                        <p className="text-[12.5px] font-semibold text-[#1D1D1F] dark:text-white">
+                          30 秒一頁快速對數
+                        </p>
+                        <p className="truncate text-[10.5px] text-[#8E8E93]">
+                          核對全部 {activePaymentAccounts.length} 個銀行／錢包／信用卡結餘
+                        </p>
+                      </div>
+                    </div>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-[#C7C7CC] dark:text-[#636366]" />
+                  </button>
+                )}
+
+                {uncatCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCleanupDrawerOpen(false);
+                      setPuzzleModalOpen(true);
+                    }}
+                    className="flex w-full items-center justify-between gap-2.5 py-2.5 text-left"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <Puzzle className="h-4 w-4 shrink-0 text-[#5856D6] dark:text-[#A5A4FF]" />
+                      <div className="min-w-0">
+                        <p className="text-[12.5px] font-semibold text-[#1D1D1F] dark:text-white">
+                          待分類拼圖拆解（{uncatCount} 筆）
+                        </p>
+                        <p className="truncate text-[10.5px] text-[#8E8E93]">
+                          查閱同金額歷史線索，或丟入截圖拼圖合併
+                        </p>
+                      </div>
+                    </div>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-[#C7C7CC] dark:text-[#636366]" />
+                  </button>
+                )}
+
+                {duplicateGroups.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCleanupDrawerOpen(false);
+                      setDuplicateMergeOpen(true);
+                    }}
+                    className="flex w-full items-center justify-between gap-2.5 py-2.5 text-left"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <CopyCheck className="h-4 w-4 shrink-0 text-[#C93400] dark:text-[#FF9F0A]" />
+                      <div className="min-w-0">
+                        <p className="text-[12.5px] font-semibold text-[#1D1D1F] dark:text-white">
+                          合併疑似重複付款（{duplicateGroups.length} 組）
+                        </p>
+                        <p className="truncate text-[10.5px] text-[#8E8E93]">
+                          {duplicateGroups[0]!.merchantSummary} ·{' '}
+                          {displayHkd(duplicateGroups[0]!.amountCents, hideAmounts)} ×{' '}
+                          {duplicateGroups[0]!.entries.length}
+                        </p>
+                      </div>
+                    </div>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-[#C7C7CC] dark:text-[#636366]" />
+                  </button>
+                )}
+
+                {dupAccExtraCount > 0 && (
+                  <button
+                    type="button"
+                    disabled={mergingDupAccounts}
+                    onClick={async () => {
+                      if (mergingDupAccounts) return;
+                      setMergingDupAccounts(true);
+                      try {
+                        const res = await localDeduplicateAccounts();
+                        onChanged('all');
+                        showToast(
+                          res.mergedAccountsCount > 0
+                            ? `已無損合併 ${res.mergedAccountsCount} 個重複帳戶並重算餘額`
+                            : '目前沒有需要合併的重複帳戶',
+                        );
+                      } finally {
+                        setMergingDupAccounts(false);
+                      }
+                    }}
+                    className="flex w-full items-center justify-between gap-2.5 py-2.5 text-left disabled:opacity-50"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <Wallet className="h-4 w-4 shrink-0 text-[#C93400] dark:text-[#FF9F0A]" />
+                      <div className="min-w-0">
+                        <p className="text-[12.5px] font-semibold text-[#1D1D1F] dark:text-white">
+                          一鍵合併重複同名帳戶（{dupAccExtraCount} 個）
+                        </p>
+                        <p className="truncate text-[10.5px] text-[#8E8E93]">
+                          {dupAccGroups.slice(0, 3).map((g) => g.name).join('、')}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="shrink-0 rounded-full bg-[#FF9500]/14 px-2.5 py-1 text-[10.5px] font-bold text-[#C93400] dark:bg-[#FF9F0A]/22 dark:text-[#FF9F0A]">
+                      {mergingDupAccounts ? '合併中...' : '合併'}
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+        );
+      })()}
+
       {/* 流水頁頂部：精簡一行淨資產摘要（點擊直達「帳戶」分頁） */}
       {viewMode === 'list' && (
         <button
@@ -802,72 +1000,6 @@ export function LedgerPage({
               hideAmounts={hideAmounts}
             />
           </section>
-
-          {(() => {
-            const dupAccGroups = findDuplicateAccountGroups([
-              ...activePaymentAccounts,
-              ...ledger.expenseAccounts,
-            ]);
-            if (dupAccGroups.length === 0) return null;
-            const extraCount = dupAccGroups.reduce((s, g) => s + (g.accounts.length - 1), 0);
-            return (
-              <div className="lf-bento-tile lf-card-rise flex items-center justify-between gap-3 border border-[#FF9500]/30 bg-[#FF9500]/10 px-4 py-3 dark:border-[#FF9F0A]/30 dark:bg-[#FF9F0A]/14">
-                <div className="min-w-0 flex-1">
-                  <p className="text-[13px] font-bold text-[#C93400] dark:text-[#FF9F0A]">
-                    偵測到 {extraCount} 個重複同名帳戶（{dupAccGroups.slice(0, 3).map((g) => g.name).join('、')}{dupAccGroups.length > 3 ? ' 等' : ''}）
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-[#6E6E73] dark:text-[#AEAEB2]">
-                    一鍵無損合併所有重複帳戶與交易紀錄，餘額自動重算平衡
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={mergingDupAccounts}
-                  onClick={async () => {
-                    if (mergingDupAccounts) return;
-                    setMergingDupAccounts(true);
-                    try {
-                      const res = await localDeduplicateAccounts();
-                      onChanged('all');
-                      showToast(
-                        res.mergedAccountsCount > 0
-                          ? `已無損合併 ${res.mergedAccountsCount} 個重複帳戶並重算餘額`
-                          : '目前沒有需要合併的重複帳戶',
-                      );
-                    } finally {
-                      setMergingDupAccounts(false);
-                    }
-                  }}
-                  className="shrink-0 rounded-full bg-[#FF9500] px-3 py-1.5 text-[11px] font-bold text-white shadow-xs transition active:scale-95 disabled:opacity-50 dark:bg-[#FF9F0A] dark:text-[#1D1D1F]"
-                >
-                  {mergingDupAccounts ? '合併中...' : '一鍵合併'}
-                </button>
-              </div>
-            );
-          })()}
-
-          {featureModules.billingReconcile && activePaymentAccounts.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setBatchReconcileOpen(true)}
-              className="lf-bento-tile lf-card-rise flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
-            >
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#007AFF]/12 text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#0A84FF]">
-                  <Scale className="h-4.5 w-4.5" />
-                </span>
-                <div>
-                  <p className="text-[13px] font-bold text-[#1D1D1F] dark:text-white">
-                    30 秒一頁快速對數
-                  </p>
-                  <p className="text-[11px] text-[#8E8E93]">
-                    一頁過核對全部 {activePaymentAccounts.length} 個銀行／錢包／信用卡結餘
-                  </p>
-                </div>
-              </div>
-              <ChevronRight className="h-4 w-4 shrink-0 text-[#C7C7CC] dark:text-[#48484A]" />
-            </button>
-          )}
 
           <LedgerAccountsSection
             activePaymentAccounts={activePaymentAccounts}
@@ -1058,63 +1190,6 @@ export function LedgerPage({
 
       {viewMode === 'gallery' && (
         <ReceiptGalleryView hideAmounts={hideAmounts} onEditEntry={onEditEntry} />
-      )}
-
-      {(() => {
-        if (viewMode !== 'list' && viewMode !== 'heatmap') return null;
-        const uncatCount = ledger.entries.filter(isEntryUncategorized).length;
-        if (uncatCount === 0) return null;
-        return (
-          <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-[#5856D6]/28 bg-[#5856D6]/10 px-3.5 py-2.5 dark:border-[#5E5CE6]/32 dark:bg-[#5E5CE6]/16">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#5856D6]/18 text-[#5856D6] dark:bg-[#5E5CE6]/28 dark:text-[#A5A4FF]">
-                <Puzzle className="h-4 w-4" />
-              </span>
-              <div className="min-w-0">
-                <p className="text-[12px] font-bold text-[#1D1D1F] dark:text-white">
-                  尚有 {uncatCount} 筆「待分類」（如 FPS／神秘商戶）
-                </p>
-                <p className="truncate text-[11px] text-[#6E6E73] dark:text-[#AEAEB2]">
-                  查閱同金額歷史線索，或丟入 AlipayHK／PayMe／Keeta 截圖拼圖合併
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setPuzzleModalOpen(true)}
-              className="shrink-0 rounded-full bg-[#5856D6] px-3 py-1.5 text-[11px] font-bold text-white transition active:scale-[0.97] dark:bg-[#5E5CE6]"
-            >
-              拼圖拆解
-            </button>
-          </div>
-        );
-      })()}
-
-      {(viewMode === 'list' || viewMode === 'heatmap') && duplicateGroups.length > 0 && (
-        <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-[#FF9500]/28 bg-[#FF9500]/10 px-3.5 py-2.5 dark:border-[#FF9F0A]/28 dark:bg-[#FF9F0A]/14">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FF9500]/18 text-[#C93400] dark:bg-[#FF9F0A]/22 dark:text-[#FF9F0A]">
-              <CopyCheck className="h-4 w-4" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-[12px] font-bold text-[#1D1D1F] dark:text-white">
-                偵測到 {duplicateGroups.length} 組疑似同一筆付款
-              </p>
-              <p className="truncate text-[11px] text-[#6E6E73] dark:text-[#AEAEB2]">
-                {duplicateGroups[0]!.merchantSummary} ·{' '}
-                {displayHkd(duplicateGroups[0]!.amountCents, hideAmounts)} ×{' '}
-                {duplicateGroups[0]!.entries.length}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setDuplicateMergeOpen(true)}
-            className="shrink-0 rounded-full bg-[#FF9500] px-3 py-1.5 text-[11px] font-bold text-white transition active:scale-[0.97] dark:bg-[#FF9F0A] dark:text-[#1D1D1F]"
-          >
-            查看／處理
-          </button>
-        </div>
       )}
 
       {(viewMode === 'list' || viewMode === 'heatmap') && (

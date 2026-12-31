@@ -406,37 +406,45 @@ export function SettingsPage({
               </span>
             </div>
             <div className="ios-segmented grid grid-cols-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setUiMode('simple');
-                  setFeatureModules(MINIMAL_MODULES_PRESET);
-                  setShowAdvancedTools(false);
-                  showToast('已套用「日常極簡」：只保留核心記帳與習慣洞察');
-                }}
-                className={`py-1.5 text-[12px] font-semibold transition ${
-                  uiMode === 'simple'
-                    ? 'ios-segmented-item-active'
-                    : 'text-[#6E6E73] dark:text-[#98989D]'
-                }`}
-              >
-                日常極簡
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setUiMode('pro');
-                  setFeatureModules(ALL_MODULES_ENABLED);
-                  showToast('已套用「全能理財」：開啟全部 6 大理財模組');
-                }}
-                className={`py-1.5 text-[12px] font-semibold transition ${
-                  uiMode === 'pro'
-                    ? 'ios-segmented-item-active'
-                    : 'text-[#6E6E73] dark:text-[#98989D]'
-                }`}
-              >
-                全能理財（全開）
-              </button>
+              {(() => {
+                const allModulesEnabled = Object.values(featureModules).every(Boolean);
+                const showProActive = uiMode === 'pro' || allModulesEnabled;
+                return (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUiMode('simple');
+                        setFeatureModules(MINIMAL_MODULES_PRESET);
+                        setShowAdvancedTools(false);
+                        showToast('已套用「日常極簡」：只保留核心記帳與習慣洞察');
+                      }}
+                      className={`py-1.5 text-[12px] font-semibold transition ${
+                        !showProActive
+                          ? 'ios-segmented-item-active'
+                          : 'text-[#6E6E73] dark:text-[#98989D]'
+                      }`}
+                    >
+                      日常極簡
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUiMode('pro');
+                        setFeatureModules(ALL_MODULES_ENABLED);
+                        showToast('已套用「全能理財」：開啟全部 6 大理財模組');
+                      }}
+                      className={`py-1.5 text-[12px] font-semibold transition ${
+                        showProActive
+                          ? 'ios-segmented-item-active'
+                          : 'text-[#6E6E73] dark:text-[#98989D]'
+                      }`}
+                    >
+                      全能理財（全開）
+                    </button>
+                  </>
+                );
+              })()}
             </div>
 
             <button

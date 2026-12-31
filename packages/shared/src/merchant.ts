@@ -46,20 +46,23 @@ const NON_BRANCH_PARENS_RE =
   /^(?:hk|hkg|hong\s*kong|ltd\.?|limited|co\.?|inc\.?|asia|china|hk\s*ltd|the\s+second|usj専用|卡|銀行|信用卡|轉數快|八達通|\d+)$/i;
 
 function cleanExtractedBranch(rawBranch: string): string | null {
-  let b = rawBranch
-    .normalize('NFKC')
-    .trim()
-    .replace(/^[\s()（）\-–—:：/·,]+/, '')
-    .replace(/[\s()（）\-–—:：/·,]+$/, '')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
-  if (!b) return null;
-
-  // 移除獨立地區／公司尾碼（避免把 "SUSHIRO HONG KONG" 當成「分店：HONG KONG」）
-  b = b
-    .replace(/\s+(?:HKG|HK|HONG\s+KONG|LTD\.?|LIMITED|CO\.?)\s*$/i, '')
-    .replace(/\s+(?:HKG|HK|HONG\s+KONG)\s*$/i, '')
-    .trim();
+  let b = rawBranch.normalize('NFKC').trim();
+  for (let i = 0; i < 3; i += 1) {
+    const prev = b;
+    b = b
+      .replace(/^[\s()（）\-–—:：/·,]+/, '')
+      .replace(/[\s()（）\-–—:：/·,]+$/, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    // 移除獨立地區／公司尾碼（避免把 "SUSHIRO HONG KONG" 或 "(HONG KONG) LTD" 當成分店）
+    b = b
+      .replace(/\s+(?:HKG|HK|HONG\s+KONG|LTD\.?|LIMITED|CO\.?)\s*$/i, '')
+      .replace(/^(?:HKG|HK|HONG\s+KONG)\s+/i, '')
+      .replace(/^[\s()（）\-–—:：/·,]+/, '')
+      .replace(/[\s()（）\-–—:：/·,]+$/, '')
+      .trim();
+    if (b === prev) break;
+  }
   if (!b) return null;
   if (NON_BRANCH_PARENS_RE.test(b)) return null;
   if (/^\d{1,5}$/.test(b)) return null;

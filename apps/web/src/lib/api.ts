@@ -51,7 +51,6 @@ import type {
   UpdateSinkingFundInput,
   UpdateTransactionInput,
 } from '@ledgerflow/shared';
-import { askByokAiAssistant, parseReceiptWithByokAi } from './byok-ai';
 import type { OcrRoutingMode } from './ocr-template-learning';
 import {
   localApplyFpsPassThroughUpgrades,
@@ -447,7 +446,10 @@ export const api = {
       onProgress?: (msg: string) => void;
     },
   ): Promise<ReceiptOcrDraftDto> {
-    return runLocal(() => parseReceiptWithByokAi(receiptKey, options));
+    return runLocal(async () => {
+      const { parseReceiptWithByokAi } = await import('./byok-ai');
+      return parseReceiptWithByokAi(receiptKey, options);
+    });
   },
 
   applyFpsPassThroughUpgrades(
@@ -463,7 +465,10 @@ export const api = {
   },
 
   askAiAssistant(payload: AiAssistantRequestInput): Promise<AiAssistantResponseDto> {
-    return runLocal(() => askByokAiAssistant(payload));
+    return runLocal(async () => {
+      const { askByokAiAssistant } = await import('./byok-ai');
+      return askByokAiAssistant(payload);
+    });
   },
 
   createManualBatch(payload: ManualBatchTransactionsInput): Promise<{

@@ -21,9 +21,9 @@ const LOCK_SCREEN_ACTIONS: Array<{ id: string; icon: string; label: string; desc
 ];
 
 const DEFAULT_PRESET_SHORTCUTS: Array<{ id: string; icon: string; title: string; merchant: string; amount: string; category: string }> = [
-  { id: 'hk_breakfast', icon: 'coffee', title: '茶記早餐', merchant: '早餐', amount: '42', category: '飲食' },
+  { id: 'hk_breakfast', icon: 'coffee', title: '茶記早餐', merchant: '早餐', amount: '42', category: '餐飲' },
   { id: 'hk_mtr', icon: 'transport', title: '港鐵通勤', merchant: '港鐵 MTR', amount: '14', category: '交通' },
-  { id: 'hk_coffee', icon: 'drinks', title: '日常咖啡', merchant: '咖啡', amount: '38', category: '飲食' },
+  { id: 'hk_coffee', icon: 'drinks', title: '日常咖啡', merchant: '咖啡', amount: '38', category: '餐飲' },
 ];
 
 export function SettingsShortcutWizardPanel({
@@ -271,7 +271,7 @@ export function SettingsShortcutWizardPanel({
                 : 'text-[#6E6E73] dark:text-[#98989D]'
             }`}
           >
-            Apple Intelligence 捷徑（字典）
+            Apple Intelligence 字典
           </button>
           <button
             type="button"
@@ -385,8 +385,8 @@ export function SettingsShortcutWizardPanel({
         </div>
 
         <div className="rounded-2xl bg-[#1C1C1E] p-3 text-[11px] text-[#F2F2F7] dark:bg-black">
-          <div className="mb-1.5 flex items-center justify-between gap-2 text-[#98989D]">
-            <span className="min-w-0 truncate">iOS 捷徑「打開 URL」範本</span>
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[#98989D]">
+            <span>iOS 捷徑「打開 URL」範本</span>
             <div className="flex shrink-0 items-center gap-2.5">
               <button
                 type="button"
@@ -506,8 +506,12 @@ export function SettingsShortcutWizardPanel({
           </p>
           <ol className="list-decimal space-y-1 pl-4">
             <li>打開「捷徑 → 自動化」→「+」→ 選擇「訊息（Message）」。</li>
-            <li>「訊息包含」填入常用關鍵字（例如 `HK$`、`HKD`、`消費` 或 `付款`）→ 選「立即執行」。</li>
-            <li>先加「URL 編碼」把「捷徑輸入（訊息內容）」編碼，再加「打開 URL」並貼上上方網址（取代 `訊息內容`）。</li>
+            <li>
+              「訊息包含」填入常用關鍵字（例如 <code className="font-mono">HK$</code>、<code className="font-mono">HKD</code>、<code className="font-mono">消費</code> 或 <code className="font-mono">付款</code>）→ 選「立即執行」。
+            </li>
+            <li>
+              先加「URL 編碼」把「捷徑輸入（訊息內容）」編碼，再加「打開 URL」並貼上上方網址（取代 <code className="font-mono">訊息內容</code>）。
+            </li>
             <li>完成！收到 OTP 驗證碼／保安編碼會於本機自動攔截略過，絕不寫入帳本亦不保留原文。</li>
           </ol>
         </div>
@@ -638,7 +642,7 @@ export function SettingsShortcutWizardPanel({
                         <IconBadge icon={p.icon} size="sm" tone="accent" />
                         <div className="min-w-0">
                           <p className="truncate text-[12px] font-semibold text-[#1D1D1F] dark:text-white">
-                            {p.title} · HK${p.amount}
+                            {p.title} · {displayHkd(Number(p.amount) * 100, hideAmounts, { hideZeroCents: true })}
                           </p>
                           <p className="truncate text-[10px] text-[#8E8E93]">
                             一按即入帳至「{p.category}」

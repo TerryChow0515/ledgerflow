@@ -182,7 +182,7 @@ export function AnalyticsPage({
 
   if (viewMode === 'forecast') {
     return (
-      <div className="space-y-5">
+      <div className="space-y-5 pb-28">
         {segmentedSwitch}
         {featureModules.savingsPlanning && (
           <button
@@ -320,7 +320,7 @@ export function AnalyticsPage({
 
   if (viewMode === 'assets_fx') {
     return (
-      <div className="space-y-5">
+      <div className="space-y-5 pb-28">
         {segmentedSwitch}
         <div className="lf-card-rise">
           <NetWorthTrendCard hideAmounts={hideAmounts} refreshNonce={refreshNonce} />
@@ -419,7 +419,7 @@ export function AnalyticsPage({
     : donutGeometry.segments.slice(0, 5);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 pb-28">
       {segmentedSwitch}
       {/* 1. 歷史記帳週期切換列 */}
       <div className="lf-card-rise">{cycleSwitcher}</div>

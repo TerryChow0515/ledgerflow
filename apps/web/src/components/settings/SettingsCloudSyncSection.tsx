@@ -777,7 +777,7 @@ export function SettingsCloudSyncSection({
               </button>
             </div>
             <p className="text-[11px] text-[#8E8E93]">
-              帳本與收據儲存在你 Google Drive 的私人隱藏空間（appDataFolder），零第三方伺服器、不收月費。舊版用戶可於下方「從完整 JSON 備份一鍵還原」直接匯入舊資料。
+              帳本與收據儲存在你 Google Drive 的私人隱藏空間（appDataFolder），零第三方伺服器、不收月費。舊版用戶可於上方「匯入與備份 → 從完整 JSON 備份一鍵還原」直接匯入舊資料。
             </p>
           </div>
         )}

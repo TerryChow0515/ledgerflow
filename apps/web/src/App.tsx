@@ -38,7 +38,6 @@ import { EntityIcon } from './components/EntityIcon';
 import { GoogleSignInScreen } from './components/GoogleSignInScreen';
 import { api, type RefreshScope } from './lib/api';
 import { hydrateAppLock, readAppLockSync, type AppLockConfig } from './lib/app-lock';
-import { hydrateByokAiSettings } from './lib/byok-ai';
 import { hydrateLocalCryptConfig } from './lib/local-data-encryption';
 import { autoSyncCommunityOcrRulesIfStale } from './lib/ocr-template-learning';
 import {
@@ -69,7 +68,6 @@ import {
   classifyIncomingFiles,
   consumePendingSharedFiles,
 } from './lib/share-target-inbox';
-import { resolveShortcutAutoEntryUrl } from './lib/shortcut-auto-entry';
 import {
   applyAccentTheme,
   applyThemeMode,
@@ -637,7 +635,7 @@ export function App() {
       .then(() =>
         Promise.all([
           initGoogleDriveSync(),
-          hydrateByokAiSettings(),
+          import('./lib/byok-ai').then((m) => m.hydrateByokAiSettings()),
           hydrateAppLock(),
           hydrateThemePrefs(),
         ]),
@@ -664,7 +662,7 @@ export function App() {
   useEffect(() => {
     if (!bootReady || isAppLocked) return;
     // 解鎖本機 PIN／Face ID 後重新載入加密儲存的 Gemini / BYOK API Key，避免重開 App 後遺失
-    void hydrateByokAiSettings();
+    void import('./lib/byok-ai').then((m) => m.hydrateByokAiSettings());
     void refreshCore('all');
     void loadTemplates();
     void materializeRecurringIfNeeded(true);
@@ -745,7 +743,9 @@ export function App() {
     const searchToRun = pendingShortcutSearch;
     setPendingShortcutSearch(null);
     setGuestDismissed(true);
-    void resolveShortcutAutoEntryUrl(searchToRun).then((res) => {
+    void import('./lib/shortcut-auto-entry')
+      .then((m) => m.resolveShortcutAutoEntryUrl(searchToRun))
+      .then((res) => {
       if (!res) return;
       if (res.mode === 'committed') {
         setShortcutToast(res.result.summaryText);

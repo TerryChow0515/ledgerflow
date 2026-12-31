@@ -262,6 +262,7 @@ export function QuickEntryModal({
   const [pastePanelOpen, setPastePanelOpen] = useState(false);
   const [pasteInputText, setPasteInputText] = useState('');
   const [pastingBusy, setPastingBusy] = useState(false);
+  const pasteInputRef = useRef<HTMLInputElement | null>(null);
   const autoReceiptTriggeredRef = useRef(false);
 
   useEffect(() => {
@@ -1913,19 +1914,38 @@ export function QuickEntryModal({
       setPastePanelOpen(false);
       return;
     }
+    // 立即展開內嵌貼上欄並聚焦，絕不因瀏覽器剪貼簿權限彈窗卡死 UI
+    setPastePanelOpen(true);
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(() => pasteInputRef.current?.focus());
+    }
+
+    if (typeof navigator === 'undefined' || typeof navigator.clipboard?.readText !== 'function') {
+      return;
+    }
     try {
-      const clipText =
-        typeof navigator !== 'undefined' && typeof navigator.clipboard?.readText === 'function'
-          ? (await navigator.clipboard.readText()).trim()
-          : '';
+      if (typeof navigator.permissions?.query === 'function') {
+        const perm = await navigator.permissions
+          .query({ name: 'clipboard-read' as PermissionName })
+          .catch(() => null);
+        if (perm?.state === 'denied') return;
+      }
+      const clipText = await Promise.race([
+        navigator.clipboard
+          .readText()
+          .then((t) => (t ?? '').trim())
+          .catch(() => ''),
+        new Promise<string>((resolve) => {
+          window.setTimeout(() => resolve(''), 350);
+        }),
+      ]);
       if (clipText) {
+        setPasteInputText(clipText);
         await handleParsePastedText(clipText);
-        return;
       }
     } catch {
-      // iOS 權限限制時改開內嵌貼上欄
+      // ignore permission or timeout errors; user can paste directly into the open input
     }
-    setPastePanelOpen(true);
   }
 
   return (
@@ -1999,9 +2019,28 @@ export function QuickEntryModal({
         {pastePanelOpen && (
           <div className="mt-2 flex w-full min-w-0 items-center gap-1.5 rounded-xl bg-[#F2F2F7] p-1.5 dark:bg-[#2C2C2E]">
             <input
+              ref={pasteInputRef}
               type="text"
               value={pasteInputText}
               onChange={(e) => setPasteInputText(e.target.value)}
+              onPaste={(e) => {
+                const pasted = e.clipboardData?.getData('text')?.trim() ?? '';
+                if (!pasted) return;
+                if (
+                  /auto=1|action=auto-entry/i.test(pasted) ||
+                  (pasted.length >= 12 && /\d/.test(pasted))
+                ) {
+                  e.preventDefault();
+                  setPasteInputText(pasted);
+                  void handleParsePastedText(pasted);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && pasteInputText.trim()) {
+                  e.preventDefault();
+                  void handleParsePastedText(pasteInputText);
+                }
+              }}
               placeholder="貼上 Siri AI 捷徑網址、銀行短訊或消費句..."
               className="min-w-0 flex-1 rounded-lg bg-white px-2.5 py-1.5 text-xs text-[#1D1D1F] outline-none dark:bg-[#1C1C1E] dark:text-white"
             />

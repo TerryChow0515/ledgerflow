@@ -36,6 +36,7 @@ describe('v11.12 Stage 1 UX speed, PWA clipboard paste, and budget onboarding', 
         expect(res.draft.merchantName).toBe('壽司郎');
         expect(res.draft.originalCurrency).toBe('JPY');
         expect(res.draft.originalAmountCents).toBe(940_000);
+        expect(res.draft.expenseAccountName).toBe('餐飲');
         expect(res.draft.note).toContain('分店：Jordan JD Mall');
       }
       const after = await loadVault();
@@ -52,6 +53,7 @@ describe('v11.12 Stage 1 UX speed, PWA clipboard paste, and budget onboarding', 
         expect(res.source).toBe('shortcut_url');
         expect(res.draft.merchantName).toBe('Cafe');
         expect(res.draft.amountCents).toBe(5800);
+        expect(res.draft.expenseAccountName).toBe('餐飲');
       }
     });
 
